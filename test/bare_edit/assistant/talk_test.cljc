@@ -1,0 +1,158 @@
+(ns bare-edit.assistant.talk-test
+  "Tests what follows from the facts of a session.
+  That is the moment, the cut, the messages sent, the cost and the exit."
+  (:require [bare-edit.assistant.talk :as talk]
+            [clojure.test :refer [are deftest is testing]]))
+
+(def ^:private doc
+  "The document of the session, as every call sent it."
+  "# Exploration\n\n## Assumptions\n\n- My notes hold good questions.\n")
+
+(defn- call
+  "A talk call with the id `id` and the cut `from`, the id of the first talk call it sent."
+  [id from]
+  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from
+   :message {:role "user" :content [{:type "text" :text (str "message " id)}]}})
+
+(defn- reply
+  "The reply to the call `id`, with `input` tokens read from the cache."
+  [id input]
+  {:t id :call id :stop-reason "end_turn" :stopped false
+   :usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
+   :content [{:type "thinking" :thinking "" :signature (str "sig" id)}
+             {:type "text" :text (str "reply " id)}]})
+
+(def ^:private session
+  "A session of three talk calls, the last with a suggestion that is still pending."
+  {:changes []
+   :reads [{:t 1 :op :read :path "a.md"} {:t 2 :op :read :path "b.md"} {:t 3 :op :forget :path "a.md"}]
+   :talk [{:t 10 :role :developer :call 1 :text "Hi"}
+          {:t 11 :role :assistant :call 1 :move :restate :text "So ..." :suggestion nil}
+          {:t 20 :role :developer :call 2 :text "Yes"}
+          {:t 21 :role :assistant :call 2 :move :ask :text "Why?" :suggestion 1}
+          {:t 30 :role :developer :call 3 :text "Because"}
+          {:t 31 :role :assistant :call 3 :move :challenge :text "Then ..." :suggestion 2}]
+   :notes []
+   :calls [(call 1 1) (call 2 1) (call 3 1)]
+   :replies [(reply 1 1000) (reply 2 2000) (reply 3 3000)]
+   :suggestions [{:t 22 :id 1 :call 2 :source :move :section "Assumptions" :op :add :find ""
+                  :text "- x" :version 0 :at [60 60]}
+                 {:t 32 :id 2 :call 3 :source :move :section "Assumptions" :op :replace
+                  :find "good questions" :text "marked parts" :version 0 :at [45 59]}]
+   :decisions [{:t 25 :suggestion 1 :decision :accepted :version 0}]
+   :reviews []})
+
+(deftest computed
+  (testing "an empty session has every key, no facts, and version 0"
+    (is (= 0 (talk/next-t talk/empty-session)))
+    (is (= 0 (talk/version talk/empty-session)))
+    (is (every? #(contains? talk/empty-session %) (keys session))))
+  (testing "the next time mark counts every fact, decisions included"
+    (is (= 18 (talk/next-t session))))
+  (testing "the version is that of the latest change"
+    (is (= 7 (talk/version (assoc session :changes [{:version 6} {:version 7}])))))
+  (testing "no call runs while every call has a reply"
+    (is (nil? (talk/running session)))
+    (is (= 4 (:id (talk/running (update session :calls conj (call 4 1)))))))
+  (testing "a failed call ends, and is left out of the talk"
+    (let [failed (-> session (update :calls conj (call 4 1)) (update :replies conj {:t 40 :call 4 :error "busy"}))]
+      (is (nil? (talk/running failed)))
+      (is (= [1 2 3] (map :id (talk/talk-calls failed))))))
+  (testing "the files read now follow read and forget, in the order of their latest read"
+    (is (= ["b.md"] (talk/files-now (:reads session))))
+    (is (= ["b.md" "a.md"] (talk/files-now (conj (:reads session) {:t 4 :op :read :path "a.md"}))))))
+
+(deftest the-moment
+  (testing "a bare yes answers the suggestion of the latest reply while it is pending"
+    (is (= {:latest 2 :exit-question? false} (talk/input-context session))))
+  (testing "once it is answered, or when the latest reply made none, there is none"
+    (is (nil? (talk/latest-pending (update session :decisions conj {:t 40 :suggestion 2 :decision :rejected}))))
+    (is (nil? (talk/latest-pending (assoc-in session [:talk 5 :suggestion] nil)))))
+  (testing "the exit question is the moment only while it is the latest thing in the pane"
+    (let [asked (update session :notes conj {:t 40 :text "3 pending" :kind :exit-question})]
+      (is (:exit-question? (talk/input-context asked)))
+      (is (not (:exit-question? (talk/input-context
+                                 (update asked :talk conj {:t 41 :role :developer :call 5 :text "wait"})))))))
+  (testing "what became of the latest reply's suggestion, as data"
+    (is (= {:id 2 :status :pending} (talk/last-result session)))
+    (is (nil? (talk/last-result (assoc-in session [:talk 5 :suggestion] nil))))))
+
+(deftest decisions
+  (testing "the latest decision on a suggestion counts, and earlier ones stay as facts"
+    (let [twice (update session :decisions conj {:t 40 :suggestion 1 :decision :rejected :version 0})]
+      (is (= :rejected (:decision (talk/decision-of twice 1))))
+      (is (= 2 (count (:decisions twice)))))))
+
+(deftest conflicts
+  (testing "a point that overlaps an earlier point of the same call conflicts, before its review ends"
+    (let [p1 {:t 60 :id 7 :call 9 :source :review :op :replace :find "a" :text "b" :version 0 :at [10 20]}
+          p2 {:t 61 :id 8 :call 9 :source :review :op :replace :find "c" :text "d" :version 0 :at [15 25]}
+          p3 {:t 62 :id 9 :call 10 :source :review :op :replace :find "c" :text "d" :version 0 :at [15 25]}
+          s (update session :suggestions into [p1 p2 p3])]
+      (is (= {:status :conflicting :with 7} (talk/suggestion-status s p2)))
+      (is (= :pending (:status (talk/suggestion-status s p1))))
+      (is (= :pending (:status (talk/suggestion-status s p3)))))))
+
+(deftest the-cut
+  (testing "it is the id of a call, and stays while the last call's input is under the limit"
+    (is (= 1 (talk/next-from session 10000 4))))
+  (testing "past the limit it moves a quarter of the calls after it, at least one"
+    (is (= 2 (talk/next-from session 3000 4))))
+  (testing "it always keeps the last call"
+    (let [one (-> session (update :calls subvec 2) (update :replies subvec 2))]
+      (is (= 3 (talk/next-from one 10 4)))))
+  (testing "with many calls it moves by a quarter"
+    (let [many (assoc session
+                      :calls (mapv #(call % 1) (range 1 13))
+                      :replies (mapv #(reply % 99999) (range 1 13)))]
+      (is (= 4 (talk/next-from many 1000 13)))))
+  (testing "with no earlier call the cut is the new call itself"
+    (is (= 1 (talk/next-from talk/empty-session 10 1)))))
+
+(deftest thinking
+  (are [made request ok] (= ok (talk/thinking-valid? made request))
+    {:prompt "talk" :from 1} {:prompt "talk" :from 1} true
+    {:prompt "talk" :from 1} {:prompt "talk" :from 2} false
+    {:prompt "talk" :from 1} {:prompt "exit" :from 1} false))
+
+(deftest earlier-messages
+  (let [prompt-of {:talk "talk" :exit-check "exit"}
+        types (fn [request] (map #(mapv :type (:content %))
+                                 (talk/earlier-messages session request prompt-of)))]
+    (testing "every earlier call sends its message and its reply, thinking included"
+      (is (= 6 (count (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
+      (is (= (:message (call 1 nil)) (first (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
+      (is (= [["text"] ["thinking" "text"] ["text"] ["thinking" "text"] ["text"] ["thinking" "text"]]
+             (types {:prompt "talk" :from 1}))))
+    (testing "after the cut moved, the calls before it are left out and the rest lose their thinking"
+      (is (= [["text"] ["text"] ["text"] ["text"]] (types {:prompt "talk" :from 2}))))
+    (testing "under another system prompt, no reply keeps its thinking"
+      (is (= [["text"] ["text"] ["text"] ["text"] ["text"] ["text"]] (types {:prompt "exit" :from 1}))))
+    (testing "a reply that did not finish goes without its thinking"
+      (let [stopped (-> session
+                        (assoc-in [:replies 1 :stopped] true)
+                        (assoc-in [:replies 2 :stop-reason] "max_tokens"))]
+        (is (= [["text"] ["thinking" "text"] ["text"] ["text"] ["text"] ["text"]]
+               (map #(mapv :type (:content %))
+                    (talk/earlier-messages stopped {:prompt "talk" :from 1} prompt-of))))))
+    (testing "when the cut is the new call itself there are no earlier messages"
+      (is (empty? (talk/earlier-messages session {:prompt "talk" :from 4} prompt-of))))))
+
+(deftest usage-and-cost
+  (let [u (talk/usage session)]
+    (is (= {:input 12 :cache-read 6000 :cache-write 300 :cache-write-1h 0 :output 900} u))
+    (let [prices {:input 4.0 :cache-read 0.2 :cache-write 5.0 :cache-write-1h 8.0 :output 20.0}
+          want (+ (* 12 4.0) (* 6000 0.2) (* 300 5.0) (* 900 20.0))]
+      (is (< (Math/abs (- want (* 1e6 (talk/cost u prices)))) 1e-6)))
+    (is (nil? (talk/cost u nil)))))
+
+(deftest exit
+  (testing "with a suggestion pending, the exit asks, and counts the new ones"
+    (let [checked (-> session
+                      (update :calls conj (assoc (call 4 1) :recipe :exit-check))
+                      (update :suggestions conj {:t 50 :id 3 :call 4 :source :exit-check :section "Assumptions"
+                                                 :op :add :find "" :text "- y" :version 0 :at [60 60]}))]
+      (is (= {:pending 1 :new 0} (talk/exit-outcome session)))
+      (is (= {:pending 2 :new 1} (talk/exit-outcome checked)))))
+  (testing "with nothing pending, the session can close"
+    (is (= :close (talk/exit-outcome (update session :decisions conj {:t 40 :suggestion 2 :decision :rejected}))))))
