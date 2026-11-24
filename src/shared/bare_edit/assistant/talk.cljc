@@ -16,7 +16,8 @@
     when the call failed
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
-  - `:reviews`, `{:t :id :call :scope :points :readiness}` for each review
+  - `:reviews`, `{:t :id :call :readiness}` for each review that ended. Its scope is on
+    its call, and its points are the suggestions its call made, see [[points-of]]
 
   Every fact holds `:t`, its place in the session. Nothing here is stored: a mode, the
   running call, the cut, the current files, the usage and the latest review are all
@@ -69,6 +70,20 @@
   "The latest review in `session`, or `nil`."
   [session]
   (last (:reviews session)))
+
+(defn points-of
+  "The ids of the suggestions that the call `call-id` made in `session`, in order.
+  For a review or an exit check, these are its points."
+  [session call-id]
+  (vec (for [s (:suggestions session) :when (= call-id (:call s))] (:id s))))
+
+(defn latest-points
+  "The latest call in `session` that answers with points, a review or an exit check, or `nil`.
+  A call that failed is left out. `yes all` and `no all` answer its points."
+  [session]
+  (last (filter #(and (#{:review :exit-check} (:recipe %))
+                      (not (:error (reply-of session (:id %)))))
+                (:calls session))))
 
 ;; ── Suggestions ────────────────────────────────────────────────────────
 

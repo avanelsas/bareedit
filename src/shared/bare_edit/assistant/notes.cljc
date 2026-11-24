@@ -47,6 +47,7 @@
   - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
     `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
   - `:no-review` and `:none-stale`, an answer with nothing to answer
+  - `:no-changes`, a review of the changes when nothing changed since the last one
   - `:unplaced`, a suggestion that could not be placed, with its `:section` and `:find`,
     and the `:reason` and `:count` of the problem
   - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
@@ -56,17 +57,20 @@
   - `:closed`, the document is in no tab, with its `:path` and what it was `:for`,
     `:talk` or `:accept`
   - `:not-connected` and `:stopped`
+  - `:exit-question`, with the number of suggestions still `:pending` and how many of
+    them are `:new` from the exit check
   - `:problem` and `:error`, with the server's `:message`"
   [{:keys [kind ids path paths message section find reason] :as note}]
   (case kind
-    :privacy       "The exploration document, the talk and the files you point to are sent to the model's API."
+    :privacy       "The exploration document, the chat and the files you point to are sent to the model's API."
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :accepted      (str "Accepted " (ids-text ids) ".")
     :rejected      (str "Rejected " (ids-text ids) ".")
     :skipped       (str "Skipped " (ids-text ids) ": it overlaps one accepted with it.")
     :not-answered  (not-answered-text note)
-    :no-review     "There is no review to answer."
+    :no-review     "There is no review or exit check to answer."
     :none-stale    "No suggestion is stale."
+    :no-changes    "Nothing changed since the last review."
     :unplaced      (if (= :no-section reason)
                      (str "Could not place a suggestion: there is no section " section ".")
                      (str "Could not place a suggestion for " section ": \"" find "\" occurs "
@@ -85,6 +89,11 @@
     :closed        (str "Open " path (if (= :accept (:for note)) " to accept a suggestion." " to go on."))
     :not-connected "Not connected to bareedit. Restart it to keep editing."
     :stopped       "Stopped."
+    :exit-question (let [{n :pending k :new} note]
+                     (str n (if (= 1 n) " suggestion is" " suggestions are") " pending"
+                          (when (pos? k) (str ", " k " of them new from our chat"))
+                          ". Type discard to reject " (if (= 1 n) "it" "them")
+                          " and exit, or answer " (if (= 1 n) "it" "them") " first."))
     (:problem :error) message))
 
 (defn tone

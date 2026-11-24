@@ -114,8 +114,9 @@
   .said, .reply .text, .note { white-space: pre-wrap; word-break: break-word; }
   .prompt, .muted, .note, .follows { color: var(--x-color-text-muted); }
   .note.error { color: var(--x-color-danger); }
-  .reply .move { font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; color: var(--x-color-primary); }
+  .move { font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; color: var(--x-color-primary); }
   .reply .cursor { color: var(--x-color-primary); }
+  .point .text { margin-top: 0.125rem; }
   .follows { font-style: italic; margin-top: 0.25rem; }
   .suggestion { margin: 0.5rem 0 0 2ch; }
   .suggestion-head { display: flex; gap: 1ch; }
@@ -130,6 +131,12 @@
   .suggestion:not(.pending) { opacity: 0.6; }
   .note .request { margin: 0.25rem 0 0 2ch; color: var(--x-color-text); white-space: pre-wrap; word-break: break-all; }
   .note .fold { margin-left: 2ch; cursor: pointer; text-decoration: underline; }
+  .points-head { display: flex; gap: 1ch; font-size: 0.8em; font-weight: 600; letter-spacing: 0.06em; }
+  .points-head .fill { flex: 1; }
+  .point { margin-top: 0.75rem; }
+  .points-foot, .readiness { margin-top: 0.75rem; }
+  .points-foot { color: var(--x-color-text-muted); }
+  .readiness .text { white-space: pre-wrap; }
   .cut { color: var(--x-color-text-muted); border-top: 1px dashed var(--x-color-border); padding-top: 0.25rem; }
   .input { flex: none; display: flex; align-items: flex-start; gap: 0.5ch; padding: 0.375rem 0.75rem;
            border-top: 1px solid var(--x-color-border); font-family: var(--x-font-family-mono, monospace); }
@@ -144,6 +151,12 @@
   .assistant-bar .path, .assistant-bar .pending { cursor: pointer; }
   .assistant-bar .path:hover, .assistant-bar .pending:hover { color: var(--x-color-text); }
   .assistant-bar .fill { flex: 1; }
+  .assistant-bar .busy { display: flex; align-items: center; gap: 0.5ch; color: var(--x-color-primary); }
+  .waiting { display: flex; align-items: center; gap: 1ch; color: var(--x-color-text-muted); font-style: italic; }
+  /* what the pane waits for you to answer, right above the box you answer in */
+  .awaiting { flex: none; padding: 0.25rem 0.75rem; color: var(--x-color-primary);
+              border-top: 1px solid var(--x-color-border);
+              background: color-mix(in srgb, var(--x-color-primary) 8%, transparent); }
 </style>
 </head>
 <body>

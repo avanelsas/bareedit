@@ -50,13 +50,19 @@
     (testing "it is asked for on connecting, until it arrives"
       (is (some #{[:send {:op :config :id 2}]} (:fx r))))
     (let [r2 (run s (reply-to (update r :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
-                              :ok {:config {:preset "ocean" :font-size 14} :problems ["one" "two"]}))]
+                              :ok {:config {:preset "ocean" :font-size 14} :assistant {:model "m"}
+                                   :problems ["one" "two"]}))]
       (testing "the reply is stored, and each problem is a warning toast"
         (is (= {:preset "ocean" :font-size 14} (get-in r2 [:state :config])))
         (is (= [[:toast :warning "one"] [:toast :warning "two"]] (:fx r2))))
       (testing "connecting again does not ask again"
         (let [r3 (run (:state r2) [:disconnected] [:connected])]
-          (is (not-any? #(= :config (:op (second %))) (:fx r3))))))))
+          (is (not-any? #(= :config (:op (second %))) (:fx r3)))))
+      (testing "the assistant's settings are stored with it"
+        (is (= {:model "m"} (get-in r2 [:state :assistant-settings])))))
+    (testing "a page that carries the look still asks, for the assistant's settings"
+      (let [r4 (run steps/initial-state [:page-config {:preset "ocean"}] [:connected])]
+        (is (some #(= :config (:op (second %))) (:fx r4)))))))
 
 (deftest opening-a-file
   (testing "a new buffer is loading and a :read is sent"

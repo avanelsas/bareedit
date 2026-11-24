@@ -79,8 +79,10 @@
   with nREPL's candidates, or with `nil` for the words of the open file. `[:focus-find]`
   gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
   command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
-  `[:reveal-hit]` scrolls the selected match of the project search into view."
-  #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit})
+  `[:reveal-hit]` scrolls the selected match of the project search into view.
+  `[:focus-assistant]` gives the exploration pane's input box the keyboard focus."
+  #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
+    :focus-assistant})
 
 ;; ── Results ─────────────────────────────────────────────────────────────────
 
@@ -499,6 +501,9 @@
    {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}
    {:id :start-exploration    :group :explore :label "Start exploration"}
    {:id :continue-exploration :group :explore :label "Continue exploration"}
+   {:id :suggest-next-step    :group :explore :label "Suggest next step"}
+   {:id :review-changes       :group :explore :label "Review changes"}
+   {:id :review-document      :group :explore :label "Review whole document"}
    {:id :exit-exploration     :group :explore :label "Exit exploration"}
    {:id :open-settings     :group :settings  :label "Open settings"}
    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
@@ -892,9 +897,10 @@
   (fn [_r event] (first event)))
 
 (defmethod step :connected [{s :state :as r} _]
-  ;; each is asked for until it arrives, so the look and feel's problems show once
+  ;; each is asked for until it arrives, so the look and feel's problems show once; the
+  ;; page may carry the look already, but the assistant's settings come only with the reply
   (cond-> (-> r (change assoc :conn :open) refresh)
-    (nil? (:config s))  (send :config {})
+    (or (nil? (:config s)) (nil? (:assistant-settings s))) (send :config {})
     (nil? (:project s)) (send :project {})))
 
 (defmethod step :disconnected [{s :state :as r} _]

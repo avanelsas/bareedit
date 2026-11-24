@@ -5,13 +5,13 @@
 
 (deftest answers
   (are [line ctx want] (= want (input/interpret line ctx))
-    "yes"          {:latest 12} {:answer :accepted :ids [12]}
-    " Y "          {:latest 12} {:answer :accepted :ids [12]}
-    "no"           {:latest 12} {:answer :rejected :ids [12]}
+    "yes"          {:latest 12} {:answer :accepted :ids [12] :said "yes"}
+    " Y "          {:latest 12} {:answer :accepted :ids [12] :said "Y"}
+    "no"           {:latest 12} {:answer :rejected :ids [12] :said "no"}
     "yes 3"        {}           {:answer :accepted :ids [3]}
     "no 2   4"     {}           {:answer :rejected :ids [2 4]}
-    "yes all"      {}           {:answer :accepted :which :review}
-    "No All"       {}           {:answer :rejected :which :review}
+    "yes all"      {}           {:answer :accepted :which :latest}
+    "No All"       {}           {:answer :rejected :which :latest}
     "no stale"     {}           {:answer :rejected :which :stale}
     "discard"      {:exit-question? true} {:answer :rejected :which :pending :exit true}))
 
@@ -25,7 +25,7 @@
 
 (deftest the-moment-resolves
   (testing "a bare answer takes the latest pending suggestion, or is talk"
-    (is (= {:answer :rejected :ids [5]} (input/in-context {:answer :rejected :bare true :text "no"} {:latest 5})))
+    (is (= {:answer :rejected :ids [5] :said "no"} (input/in-context {:answer :rejected :bare true :text "no"} {:latest 5})))
     (is (= {:talk "no"} (input/in-context {:answer :rejected :bare true :text "no"} {}))))
   (testing "anything else is unchanged"
     (is (= {:control :files} (input/in-context {:control :files} {:latest 5})))))

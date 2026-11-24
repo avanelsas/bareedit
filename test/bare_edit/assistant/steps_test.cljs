@@ -87,6 +87,16 @@
                                        :stop-reason "end_turn"
                                        :sent {:model "m"}})]))))
 
+(defn- answered
+  "The state after the bare answer `word`, `yes` or `no`, from the state `s`, and the reply.
+  A bare answer also goes to the model as a turn, and the model's reply asks a question."
+  [s word]
+  (let [r (run s [:assistant-send word])
+        req (request-of r :assistant/call)]
+    (:state (run (:state r) (reply-to req :ok {:value {:move "ask" :text "Who has it?" :suggestion nil}
+                                               :message {:role "user" :content []} :content []
+                                               :usage {} :stop-reason "end_turn" :sent {}})))))
+
 ;; ── Start and continue ─────────────────────────────────────────────────
 
 (deftest starting-an-exploration
@@ -237,11 +247,17 @@
     (testing "the decision is a fact, and a note says so"
       (is (= :accepted (:decision (talk/decision-of a 1))))
       (is (= {:kind :accepted :ids [1]} (last-note s2))))
+    (testing "it also goes to the model as the next turn, which hears what became of it"
+      (let [req (request-of (run s [:assistant-send "yes"]) :assistant/call)]
+        (is (= "yes" (get-in req [:parts :text])))
+        (is (= {:id 1 :status :accepted} (get-in req [:parts :result])))))
     (testing "a bare yes with nothing pending is talk"
-      (is (= "yes" (get-in (request-of (run s2 [:assistant-send "yes"]) :assistant/call) [:parts :text]))))))
+      (let [s3 (answered s "yes")]
+        (is (= "yes" (get-in (request-of (run s3 [:assistant-send "yes"]) :assistant/call) [:parts :text])))
+        (is (nil? (get-in (request-of (run s3 [:assistant-send "yes"]) :assistant/call) [:parts :result])))))))
 
 (deftest an-edit-is-a-change-by-the-developer
-  (let [accepted (:state (run (:state (replied (:state (started connected)) "Hi" idea)) [:assistant-send "yes"]))
+  (let [accepted (answered (:state (replied (:state (started connected)) "Hi" idea)) "yes")
         s (:state (replied accepted "Shorter?"
                            {:section "The idea as first stated" :op "replace" :find "Flashcards" :text "Cards"}))
         id (session/buffer-id s)
@@ -295,3 +311,121 @@
       (is (:assistant (:state (run (:state (run s [:assistant-send "Hi"])) [:command {:id :exit-exploration}])))))
     (testing "otherwise the session ends"
       (is (nil? (:assistant (:state (run s [:command {:id :exit-exploration}]))))))))
+
+;; ── Next step, reviews and the exit check ──────────────────────────────
+
+(defn- ended-ok
+  "The `:message` event that ends the call of the request `req` well, with `value`."
+  [req value]
+  (reply-to req :ok {:value value :message {:role "user" :content []}
+                     :content [{:type "thinking" :thinking "" :signature "sig"} {:type "text" :text "{}"}]
+                     :usage {:input 4 :output 10} :stop-reason "end_turn" :sent {}}))
+
+(def ^:private accepted-idea
+  "A session whose document holds the idea, accepted from the first reply."
+  (delay (answered (:state (replied (:state (started connected)) "Hi" idea)) "yes")))
+
+(def ^:private point-a
+  "A review point that replaces the idea's first word."
+  {:why "Complecting" :point "Two goals in one."
+   :edit {:section "The idea as first stated" :op "replace" :find "Flashcards" :text "Cards"}})
+
+(def ^:private point-b
+  "A review point that overlaps [[point-a]]."
+  {:why "Simplicity" :point "Shorter."
+   :edit {:section "The idea as first stated" :op "replace" :find "Flashcards from" :text "From"}})
+
+(deftest suggesting-a-next-step
+  (let [r (run @accepted-idea [:command {:id :suggest-next-step}])]
+    (testing "the words are a visible turn, sent as talk"
+      (is (= asteps/next-step-words (get-in (request-of r :assistant/call) [:parts :text])))
+      (is (= asteps/next-step-words (:text (last (get-in r [:state :assistant :talk]))))))
+    (testing "while a reply runs, the commands that call the model wait"
+      (let [r2 (run (:state r) [:command {:id :review-document}])]
+        (is (nil? (request-of r2 :assistant/call)))
+        (is (= [:toast :info "A reply is still running. Wait for it, or stop it with Esc."] (last (:fx r2))))))))
+
+(deftest a-review-of-the-whole-document
+  (let [r (run @accepted-idea [:command {:id :review-changes}])
+        req (request-of r :assistant/call)]
+    (testing "with no review yet, a review of the changes reviews the whole document"
+      (is (= :review (:recipe req)))
+      (is (= "whole" (get-in req [:parts :scope])))
+      (is (nil? (get-in req [:parts :diff]))))
+    (let [s (:state (run (:state r)
+                         (event (:id req) :assistant/point {:point point-a})
+                         (event (:id req) :assistant/point {:point point-b})
+                         (ended-ok req {:points [point-a point-b] :readiness "○ The problem is open."})))
+          a (:assistant s)
+          [sa sb] (take-last 2 (:suggestions a))]
+      (testing "each point is a suggestion of the review, and the review is a fact"
+        (is (= [:review "Complecting" "Two goals in one."] ((juxt :source :why :point) sa)))
+        (is (= {:call (:id req) :readiness "○ The problem is open."}
+               (select-keys (talk/latest-review a) [:call :readiness])))
+        (is (= [(:id sa) (:id sb)] (talk/points-of a (:id req)))))
+      (testing "a point that overlaps an earlier point of its review conflicts with it"
+        (is (= {:status :conflicting :with (:id sa)} (talk/suggestion-status a sb))))
+      (testing "yes all accepts the review's pending points"
+        (is (= {:kind :accepted :ids [(:id sa)]} (last-note (:state (run s [:assistant-send "yes all"])))))))))
+
+(deftest a-review-of-the-changes
+  (let [r (run @accepted-idea [:command {:id :review-document}])
+        req (request-of r :assistant/call)
+        s (:state (run (:state r) (ended-ok req {:points [] :readiness nil})))]
+    (testing "with nothing changed since the last review, nothing is sent"
+      (let [r2 (run s [:command {:id :review-changes}])]
+        (is (nil? (request-of r2 :assistant/call)))
+        (is (= {:kind :no-changes} (last-note (:state r2))))))
+    (testing "after an edit, the diff since the last review is sent"
+      (let [id (session/buffer-id s)
+            old (get-in s [:buffers id :state])
+            edited (editor/replaced old (str (document s) "\nMore.\n"))
+            req2 (request-of (run s [:editor-state old edited] [:command {:id :review-changes}]) :assistant/call)]
+        (is (= "changes" (get-in req2 [:parts :scope])))
+        (is (str/includes? (get-in req2 [:parts :diff]) "+ More."))))))
+
+(deftest exiting-after-a-talk
+  (let [s @accepted-idea
+        r (run s [:command {:id :exit-exploration}])
+        req (request-of r :assistant/call)
+        check {:why "From the chat" :point "A decision."
+               :edit {:section "Decisions" :op "add" :find "" :text "- Cards from marked parts."}}]
+    (testing "exit first asks what the talk found, without the thinking of the talk"
+      (is (= :exit-check (:recipe req)))
+      (is (= #{"text"} (set (map :type (mapcat :content (filter #(= "assistant" (:role %)) (get-in req [:parts :talk]))))))))
+    (let [s2 (:state (run (:state r) (ended-ok req {:points [check] :text "One thing."})))]
+      (testing "a point found asks before the session closes"
+        (is (= {:kind :exit-question :pending 1 :new 1} (last-note s2)))
+        (is (= :exit-check (:source (last (get-in s2 [:assistant :suggestions]))))))
+      (testing "yes all answers the exit check's points, the latest block of points"
+        (is (= {:kind :accepted :ids [2]} (last-note (:state (run s2 [:assistant-send "yes all"]))))))
+      (testing "discard rejects what is pending and closes"
+        (is (nil? (:assistant (:state (run s2 [:assistant-send "discard"]))))))
+      (testing "any other message goes on with the talk"
+        (is (= "Wait" (get-in (request-of (run s2 [:assistant-send "Wait"]) :assistant/call) [:parts :text]))))
+      (testing "accepting it, then exit again, finds nothing and closes"
+        (let [s3 (:state (run s2 [:assistant-send "yes 2"]))
+              r4 (run s3 [:command {:id :exit-exploration}])
+              req4 (request-of r4 :assistant/call)]
+          (is (= {:kind :accepted :ids [2]} (last-note s3)))
+          (is (= :exit-check (:recipe req4)))
+          (is (nil? (:assistant (:state (run (:state r4) (ended-ok req4 {:points [] :text "Nothing."})))))))))
+    (testing "with nothing found, the session closes at once"
+      (is (nil? (:assistant (:state (run (:state r) (ended-ok req {:points [] :text "Nothing."})))))))
+    (testing "a failed exit check does not keep the session open"
+      (is (nil? (:assistant (:state (run (:state r) (reply-to req :error {:message "The service is busy."})))))))))
+
+(deftest the-commands-put-the-focus-in-the-pane
+  (testing "after a command of the session, what is typed next goes to the pane"
+    (is (= [:focus-assistant] (last (:fx (started connected)))))
+    (is (= [:focus-assistant] (last (:fx (run @accepted-idea [:command {:id :review-document}])))))
+    (is (= [:focus-assistant] (last (:fx (run @accepted-idea [:command {:id :exit-exploration}]))))))
+  (testing "a refused command leaves the focus where it is"
+    (is (not-any? #{[:focus-assistant]} (:fx (run connected [:command {:id :review-document}]))))))
+
+(deftest a-bare-answer-while-a-reply-runs
+  (let [s (:state (replied (:state (started connected)) "Hi" idea))
+        r (run s [:assistant-send "Go on"] [:assistant-send "yes"])]
+    (testing "it answers the latest reply that ended, and is not queued for the next one"
+      (is (= :accepted (:decision (talk/decision-of (get-in r [:state :assistant]) 1))))
+      (is (nil? (get-in r [:state :assistant :queued]))))))

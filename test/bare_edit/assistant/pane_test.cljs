@@ -9,7 +9,7 @@
             [bare-edit.protocol :as p]
             [bare-edit.steps :as steps]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is testing]]))
+            [clojure.test :refer [are deftest is testing]]))
 
 (defn- run
   "The result of running `events` in order, starting from the state `s`."
@@ -72,6 +72,15 @@
                                                   :message {} :content [] :usage {}
                                                   :stop-reason "end_turn" :sent {}}))))))
 
+(defn- answered
+  "The state after a bare `yes` from the state `s`, which also goes to the model, and its reply."
+  [s]
+  (let [r (run s [:assistant-send "yes"])
+        req (request-of r :assistant/call)]
+    (:state (run (:state r) (message (p/reply (:id req) :ok {:value {:move "ask" :text "Who?" :suggestion nil}
+                                                             :message {} :content [] :usage {}
+                                                             :stop-reason "end_turn" :sent {}}))))))
+
 ;; ── The transcript ─────────────────────────────────────────────────────
 
 (deftest the-rows-of-the-transcript
@@ -98,9 +107,11 @@
                                                                           :stop-reason "end_turn" :sent {}}))))))]
       (is (= [:note :note :said :reply :note] (map :row rows)))
       (is (= :unplaced (get-in (last rows) [:note :kind])))))
-  (testing "a note after the reply comes after it"
+  (testing "a bare yes is noted after the reply, then goes on as the next turn"
     (let [rows (pane/transcript (:assistant (:state (run (replied started) [:assistant-send "yes"]))))]
-      (is (= {:kind :accepted :ids [1]} (dissoc (:note (last rows)) :t))))))
+      (is (= [:said :reply :note :said :reply] (take-last 5 (map :row rows))))
+      (is (= {:kind :accepted :ids [1]} (dissoc (:note (nth rows (- (count rows) 3))) :t)))
+      (is (:streaming? (last rows))))))
 
 (deftest the-cut-line
   (let [a {:talk [{:t 1 :role :developer :call 1 :text "a"} {:t 4 :role :developer :call 2 :text "b"}]
@@ -257,3 +268,112 @@
                                                     [:assistant :last-sent :call] 999)
                                           (fn [_])))
                          "no longer kept")))))
+
+(deftest the-cost-line
+  (let [prices {:input 4.0 :output 20.0 :cache-read 0.2 :cache-write 5.0 :cache-write-1h 8.0}]
+    (are [usage words] (= words (pane/cost-text usage prices))
+      {:input 0 :output 0}                                      "0 in, 0 out · ~$0.00"
+      {:input 4 :cache-read 38000 :cache-write-1h 9900 :output 6200} "48k in, 6k out · ~$0.21"
+      {:input 940 :output 12}                                   "940 in, 12 out · ~$0.00")
+    (is (= "1k in, 0 out" (pane/cost-text {:input 1200} nil)))))
+
+;; ── Reviews, the exit check and the cost line ──────────────────────────
+
+(defn- point
+  "A review point with the label `why` that adds `text` to the end of the section `section`."
+  [why section text]
+  {:why why :point (str why " point.") :edit {:section section :op "add" :find "" :text text}})
+
+(defn- reviewed
+  "The state after a whole-document review of the state `s`, which made `points`.
+  When `end?` is false, the review is still running."
+  [s points end?]
+  (let [r (run s [:command {:id :review-document}])
+        req (request-of r :assistant/call)
+        events (for [pt points] (message (p/event :assistant/point {:call (:id req) :point pt})))]
+    (:state (apply run (:state r)
+                   (concat events
+                           (when end?
+                             [(message (p/reply (:id req) :ok {:value {:points points :readiness "○ Open.\n✓ Done."}
+                                                                :message {} :content [] :usage {:input 1000 :output 200}
+                                                                :stop-reason "end_turn" :sent {}}))]))))))
+
+(deftest a-review-in-the-pane
+  (let [points [(point "Simplicity" "Assumptions" "- A.") (point "Complecting" "Unknowns" "- B.")]
+        h (fn [s] (page/page s (fn [_])))]
+    (testing "while it runs, its points show as they come, and the answers wait"
+      (let [running (h (reviewed (replied started) (take 1 points) false))]
+        (is (str/includes? (text (with-class running :div "points")) "REVIEW · whole document"))
+        (is (str/includes? (text (with-class running :div "points")) "Reviewing …"))
+        (is (empty? (with-class running :div "points-foot")))))
+    (let [done (h (reviewed (replied started) points true))
+          block (with-class done :div "points")]
+      (testing "once it has ended, every point shows its label, its sentence and its suggestion"
+        (is (str/includes? (text block) "2 points"))
+        (is (= ["SIMPLICITY" "COMPLECTING" "READY?"] (map text (with-class block :div "move"))))
+        (is (= 2 (count (with-class block :div "suggestion pending")))))
+      (testing "the footer names the answers, and the readiness ends it"
+        (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))
+        (is (str/includes? (text (with-class block :div "readiness")) "✓ Done."))))))
+
+(deftest a-review-of-the-changes-names-the-one-before
+  (let [s (reviewed (replied started) [] true)
+        id (session/buffer-id s)
+        old (get-in s [:buffers id :state])
+        s2 (:state (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]
+                        [:command {:id :review-changes}]))]
+    (is (str/includes? (text (with-class (page/page s2 (fn [_])) :div "points")) "REVIEW · changes since review 1"))))
+
+(deftest the-cost-line-in-the-bar
+  (let [s (-> (reviewed (replied started) [] true)
+              (assoc :assistant-settings {:model "m" :prices {"m" {:input 4.0 :output 20.0}}}))]
+    (is (= "1k in, 200 out · ~$0.01"
+           (text (with-class (page/page s (fn [_])) :span "cost"))))))
+
+(deftest only-the-latest-block-names-the-answers
+  (let [points [(point "Simplicity" "Assumptions" "- A.")]
+        s (reviewed (reviewed (replied started) points true) [(point "Tension" "Tensions" "- T.")] true)
+        blocks (with-class (page/page s (fn [_])) :div "points")]
+    (is (= 2 (count blocks)))
+    (is (empty? (with-class (first blocks) :div "points-foot")))
+    (is (seq (with-class (second blocks) :div "points-foot")))))
+
+;; ── Whose turn it is ───────────────────────────────────────────────────
+
+(deftest what-the-pane-waits-for
+  (let [s (replied started)]
+    (testing "nothing, before anything was suggested"
+      (is (nil? (pane/awaiting (:assistant started)))))
+    (testing "an answer to the suggestion of the latest reply"
+      (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated"} (pane/awaiting (:assistant s))))
+      (is (= "#1 Add to The idea as first stated: type yes or no" (pane/awaiting-text (pane/awaiting (:assistant s))))))
+    (testing "nothing, once it is answered"
+      (is (nil? (pane/awaiting (:assistant (:state (run s [:assistant-send "yes"])))))))
+    (testing "the open points of a review that has ended"
+      (let [a (:assistant (reviewed (answered s)
+                                    [(point "Simplicity" "Assumptions" "- A.") (point "Tension" "Tensions" "- T.")]
+                                    true))]
+        (is (= {:kind :points :ids [2 3]} (pane/awaiting a)))
+        (is (str/starts-with? (pane/awaiting-text (pane/awaiting a)) "2 points are open: type yes all"))))
+    (testing "the question at exit, with the number of open suggestions"
+      (is (= "3 suggestions are open: type discard to exit anyway, or answer them first"
+             (pane/awaiting-text {:kind :exit :count 3}))))
+    (testing "the line sits right above the input box, and the placeholder follows it"
+      (let [h (page/page s (fn [_]))]
+        (is (= "#1 Add to The idea as first stated: type yes or no" (text (with-class h :div "awaiting"))))
+        (is (= "yes or no, or type to talk" (:placeholder (second (first (elements h :x-text-area))))))))))
+
+(deftest a-call-that-waits
+  (let [r (run started [:assistant-send "Hi"])
+        h (page/page (:state r) (fn [_]))]
+    (testing "before anything arrives, the transcript says the model is thinking"
+      (is (= "Thinking …" (text (with-class h :div "waiting"))))
+      (is (seq (elements (with-class h :div "waiting") :x-spinner))))
+    (testing "the bar shows it too, also when the pane is minimized"
+      (let [hm (page/page (:state (run (:state r) [:assistant-minimize])) (fn [_]))]
+        (is (seq (elements (with-class hm :span "busy") :x-spinner)))
+        (is (= "thinking" (text (with-class hm :span "busy"))))))
+    (testing "once text arrives, the text shows instead"
+      (let [id (:id (request-of r :assistant/call))
+            h2 (page/page (:state (run (:state r) (message (p/event :assistant/text {:call id :text "So"})))) (fn [_]))]
+        (is (empty? (with-class h2 :div "waiting")))))))

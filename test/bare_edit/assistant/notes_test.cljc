@@ -28,7 +28,11 @@
     {:kind :no-file :path "notes/idee.md"}                       "No file notes/idee.md in the project."
     {:kind :closed :path "docs/e.md" :for :talk}                 "Open docs/e.md to go on."
     {:kind :closed :path "docs/e.md" :for :accept}               "Open docs/e.md to accept a suggestion."
-    {:kind :error :message "The service is busy."}               "The service is busy."))
+    {:kind :error :message "The service is busy."}               "The service is busy."
+    {:kind :exit-question :pending 3 :new 2}
+    "3 suggestions are pending, 2 of them new from our chat. Type discard to reject them and exit, or answer them first."
+    {:kind :exit-question :pending 1 :new 0}
+    "1 suggestion is pending. Type discard to reject it and exit, or answer it first."))
 
 (deftest every-kind-has-words
   (doseq [kind [:privacy :opening :no-review :none-stale :request :no-request :not-connected

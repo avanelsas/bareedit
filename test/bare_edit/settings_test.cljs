@@ -20,6 +20,8 @@
         (is (= (assoc (settings/preset-values "default") :preset "default" :ui-font-size 16 :ruler 80) theme))
         (is (= "#ff7b72" (get-in theme [:syntax :dark :keyword])))
         (is (= 16 (:font-size theme)))))
+    (testing "with the comment marks taken off, it holds the assistant's default settings"
+      (is (= p/default-assistant (:assistant (reader/read-string (uncommented text))))))
     (testing "it names every preset"
       (doseq [nm ["aurora" "default" "forest" "mono-ai" "neo-brutalist" "ocean" "sunset" "warm-mineral"]]
         (is (str/includes? text (pr-str nm)) nm)))))

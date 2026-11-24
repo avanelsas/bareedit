@@ -33,7 +33,8 @@
   - `{:answer :accepted :bare true :text t}`, or `:rejected`, for a bare `yes`, `y`, `no`
     or `n`, which [[in-context]] resolves
   - `{:answer :accepted :ids [...]}`, or `:rejected`, for `yes 12 14` or `no 3`
-  - `{:answer :accepted :which :review}`, or `:rejected`, for `yes all` and `no all`
+  - `{:answer :accepted :which :latest}`, or `:rejected`, for `yes all` and `no all`,
+    which answer the points of the latest review or exit check
   - `{:answer :rejected :which :stale}` for `no stale`
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
@@ -57,7 +58,7 @@
       {:answer verdict :bare true :text text}
 
       (and (#{"yes" "no"} w) (= more ["all"]))
-      {:answer verdict :which :review}
+      {:answer verdict :which :latest}
 
       (and (= w "no") (= more ["stale"]))
       {:answer :rejected :which :stale}
@@ -80,13 +81,14 @@
   "What the parsed line `parsed` means at a moment, given what the moment allows.
   `:latest` is the id of the latest reply's suggestion while it is pending, or `nil`.
   `:exit-question?` is true while the question at exit is the latest thing in the pane. A
-  bare answer becomes an answer for `:latest`, and `discard` an answer that rejects every
-  pending suggestion and ends the session. When the moment does not allow them, both are
-  talk. Anything else is unchanged."
+  bare answer becomes an answer for `:latest`, which keeps the typed word as `:said`:
+  it answers the latest reply, so it also goes to the model as the next turn. `discard`
+  becomes an answer that rejects every pending suggestion and ends the session. When the
+  moment does not allow them, both are talk. Anything else is unchanged."
   [parsed {:keys [latest exit-question?]}]
   (cond
     (:bare parsed)    (if latest
-                        {:answer (:answer parsed) :ids [latest]}
+                        {:answer (:answer parsed) :ids [latest] :said (:text parsed)}
                         {:talk (:text parsed)})
     (:discard parsed) (if exit-question?
                         {:answer :rejected :which :pending :exit true}

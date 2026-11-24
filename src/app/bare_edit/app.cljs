@@ -3,7 +3,8 @@
   All state lives in one atom. Every event goes through [[dispatch!]], which asks
   [[bare-edit.steps/advance]] for the new state and the effects, stores the state once, so the
   page renders once, and then runs the effects."
-  (:require [bare-edit.assistant.session :as session]
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
             [bare-edit.keys :as keys]
@@ -15,6 +16,7 @@
             [baredom.exports.x-checkbox :as x-checkbox]
             [baredom.exports.x-command-palette :as x-command-palette]
             [baredom.exports.x-form-field :as x-form-field]
+            [baredom.exports.x-spinner :as x-spinner]
             [baredom.exports.x-text-area :as x-text-area]
             [baredom.exports.x-modal :as x-modal]
             [baredom.exports.x-search-field :as x-search-field]
@@ -60,6 +62,13 @@
 
 (defmethod run-effect! :focus-editor [_]
   (some-> ^js (:view @editor-view) .focus))
+
+(defmethod run-effect! :focus-assistant [_]
+  ;; the text area is inside the component, so the focus goes to it there
+  (let [^js box (js/document.querySelector (str "." pane/input-class))]
+    (if-let [^js area (some-> box .-shadowRoot (.querySelector "textarea"))]
+      (.focus area)
+      (some-> box .focus))))
 
 (defmethod run-effect! :edit [[_ id]]
   (some-> ^js (:view @editor-view) (editor/run-command! id)))
@@ -219,7 +228,7 @@
   (doseq [init [x-theme/init x-split-pane/init x-tree/init x-tabs/init x-tab/init
                 x-modal/init x-button/init x-toast/init x-toaster/init
                 x-command-palette/init x-form-field/init x-search-field/init x-checkbox/init
-                x-text-area/init]]
+                x-text-area/init x-spinner/init]]
     (init)))
 
 (defn connect

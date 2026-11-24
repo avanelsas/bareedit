@@ -66,11 +66,31 @@
     (concat (block light-open (:light syntax) "}")
             (block dark-open (:dark syntax) "}}"))))
 
+(def ^:private assistant-keys
+  "The settings of the exploration assistant, in the order the settings file shows them."
+  [:model :key-env :effort :talk-limit :cache-ttl :prices])
+
+(defn- assistant-lines
+  "The lines of the settings file that show the assistant's default settings, as comments."
+  []
+  (let [width (apply max (map #(count (str %)) assistant-keys))
+        entry (fn [k] (str (.padEnd (str k) width) " " (pr-str (get p/default-assistant k))))
+        [e & more] (map entry assistant-keys)]
+    (concat
+     [" ;; The exploration assistant. It reads your API key from the environment variable"
+      " ;; that :key-env names, never from this file. :effort is low, medium, high, xhigh or"
+      " ;; max. :talk-limit is how many input tokens a talk may send before its oldest turns"
+      " ;; are left out. :cache-ttl is \"5m\" or \"1h\". :prices are dollars per million"
+      " ;; tokens, by model, for the cost line. Prices you set are added to these."
+      (str " ;; :assistant {" e)]
+     (map #(str " ;;             " %) (butlast more))
+     [(str " ;;             " (last more) "}")])))
+
 (defn default-text
   "The text of a new settings file for the preset named `preset`.
   Without `preset`, it is BareDOM's default preset. Only `:preset` is set. Every other
   setting is a comment with the preset's value, since a set colour or font stays when the
-  preset changes."
+  preset changes. The assistant's settings follow, as comments with their defaults."
   ([] (default-text theme/default-preset))
   ([preset]
    (let [{:keys [font-family font-size syntax]} (preset-values preset)]
@@ -102,5 +122,8 @@
        [""
         "  ;; The colours of code, for light and dark mode."]
        (map #(str "  ;; " %) (colour-lines syntax))
-       ["  }}"
+       ["  }"
+        ""]
+       (assistant-lines)
+       ["}"
         ""])))))

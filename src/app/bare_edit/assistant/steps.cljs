@@ -23,6 +23,7 @@
   [[bare-edit.assistant.talk]]. A note is data, see [[bare-edit.assistant.notes]]. Nothing
   here touches the page or the socket."
   (:require [bare-edit.assistant.anchors :as anchors]
+            [bare-edit.assistant.diff :as diff]
             [bare-edit.assistant.input :as input]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
@@ -39,6 +40,19 @@
 (def continue-words
   "The developer's words that continue a session on an existing document."
   "Where were we?")
+
+(def next-step-words
+  "The developer's words that Suggest next step sends, as a turn of the talk."
+  "Suggest a next step.")
+
+(def ^:private recipes
+  "What the browser knows of each recipe it calls, by recipe.
+  `:sends-talk?` says whether its calls send the talk before their newest message, and
+  `:source` is the source of the suggestions they make. What a reply of each does when it
+  ends is [[completed]]."
+  {:talk       {:sends-talk? true  :source :move}
+   :review     {:sends-talk? false :source :review}
+   :exit-check {:sends-talk? true  :source :exit-check}})
 
 (def pane-defaults
   "How the pane shows when a session starts.
@@ -81,10 +95,26 @@
       (steps/change assoc :assistant-pane pane-defaults)
       privacy))
 
+(defn- to-pane
+  "Returns the result `r` with the keyboard focus going to the pane's input box.
+  A command of the session ends with it, so what is typed next, such as an answer, goes
+  to the pane and not into the document."
+  [r]
+  (update r :fx conj [:focus-assistant]))
+
 (defn- end
   "Returns the result `r` with the session and its pane gone."
   [r]
   (steps/change r assoc :assistant nil :assistant-pane nil))
+
+(defn- close-session
+  "Returns the result `r` with the session ended.
+  Its document is saved first when it has unsaved changes."
+  [{s :state :as r}]
+  (let [id (session/buffer-id s)]
+    (-> r
+        (cond-> (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id))
+        end)))
 
 (defn- call-of
   "The call with the id `id` in the session `a`, or `nil`."
@@ -109,46 +139,55 @@
   (vec (for [{:keys [suggestion]} (talk/pending a)]
          (select-keys suggestion [:id :op :section :text]))))
 
-(defn- call-talk
-  "Returns the result `r` with `text` sent to the model as the next turn of the talk.
-  The call's id is the id of its request, so its events and its reply name it."
-  [{s :state :as r} text]
+(defn- cannot-call
+  "Why no call can be sent from the state `s` now, as `[kind values]` of a note, or `nil`."
+  [s]
+  (cond
+    (nil? (session/document-state s)) [:closed {:path (get-in s [:assistant :path]) :for :talk}]
+    (not (steps/connected? s))        [:not-connected nil]))
+
+(defn- call-model
+  "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
+  The call's id is the id of its request, so its events and its reply name it. A recipe
+  that sends the talk sends it from the cut, see [[bare-edit.assistant.talk/next-from]].
+  `parts-of` makes the parts from `{:a :from :document :files}`, and `extra` holds more
+  keys for the call, such as a review's `:scope`."
+  [{s :state :as r} recipe parts-of extra]
   (let [a (:assistant s)
         id (steps/next-request-id s)
         limit (get-in s [:assistant-settings :talk-limit] default-talk-limit)
-        from (talk/next-from a limit id)
+        from (if (get-in recipes [recipe :sends-talk?]) (talk/next-from a limit id) id)
         document (editor/text (session/document-state s))
-        files (talk/files-now (:reads a))
-        parts {:talk     (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
-               :result   (talk/last-result a)
-               :text     text
-               :files    files
-               :document document
-               :pending  (pending-part a)}]
+        files (talk/files-now (:reads a))]
     (-> r
-        (add :talk {:role :developer :call id :text text})
-        (add :calls {:id id :recipe :talk :version (talk/version a) :document document
-                     :files files :from from})
-        (steps/send :assistant/call {:recipe :talk :parts parts}))))
+        (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
+                                  :files files :from from}))
+        (steps/send :assistant/call {:recipe recipe
+                                     :parts (parts-of {:a a :from from :document document :files files})}))))
+
+(defn- talk-parts
+  "The parts of a talk call that says `text`, from what [[call-model]] gives."
+  [text {:keys [a from document files]}]
+  {:talk     (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+   :result   (talk/last-result a)
+   :text     text
+   :files    files
+   :document document
+   :pending  (pending-part a)})
 
 (defn- say
   "Returns the result `r` after the developer said `text` to the model.
-  While a reply runs, the text waits, after any text that waits already. Without the
-  document in a tab, or without a connection, a note says why nothing was sent."
+  While a reply runs, the text waits, after any text that waits already. When no call can
+  be sent, a note says why, see [[cannot-call]]."
   [{s :state :as r} text]
   (let [a (:assistant s)]
-    (cond
-      (talk/running a)
+    (if (talk/running a)
       (steps/change r update :assistant assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
-
-      (nil? (session/document-state s))
-      (note r :closed {:path (:path a) :for :talk})
-
-      (not (steps/connected? s))
-      (note r :not-connected)
-
-      :else
-      (call-talk r text))))
+      (if-let [[kind values] (cannot-call s)]
+        (note r kind values)
+        (-> r
+            (add :talk {:role :developer :call (steps/next-request-id s) :text text})
+            (call-model :talk #(talk-parts text %) nil))))))
 
 (defn- send-queued
   "Returns the result `r` with the waiting message sent, when there is one."
@@ -173,7 +212,8 @@
               (-> r
                   (steps/save-buffer (get-in r [:state :active]))
                   (begin path state)
-                  (note :opening)))
+                  (note :opening)
+                  to-pane))
     :cancel r))
 
 (defmethod steps/run-command :continue-exploration [{s :state :as r} _]
@@ -188,28 +228,90 @@
       :else
       (-> r
           (begin path state)
-          (say continue-words)))))
+          (say continue-words)
+          to-pane))))
 
-(defmethod steps/run-command :exit-exploration [{s :state :as r} _]
-  (let [a (:assistant s)]
-    (cond
-      (nil? a)          (steps/toast r :info "No exploration is open.")
-      (talk/running a)  (steps/toast r :info "A reply is still running. Wait for it, or stop it with Esc.")
-      :else             (let [id (session/buffer-id s)]
-                          (-> r
-                              (cond-> (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id))
-                              end)))))
+(defn- refusal
+  "Why a command of the session cannot run in the state `s` now, as a sentence, or `nil`.
+  It needs an open session, and no call that runs."
+  [s]
+  (cond
+    (nil? (:assistant s))           "No exploration is open."
+    (talk/running (:assistant s))   "A reply is still running. Wait for it, or stop it with Esc."))
+
+(defn- with-session
+  "Returns the result `r` after `f`, or with a toast when the session's commands cannot run.
+  See [[refusal]]. The focus then goes to the pane, see [[to-pane]]."
+  [{s :state :as r} f]
+  (if-let [why (refusal s)]
+    (steps/toast r :info why)
+    (to-pane (f r))))
+
+(defmethod steps/run-command :suggest-next-step [r _]
+  (with-session r #(say % next-step-words)))
+
+(defn- review
+  "Returns the result `r` with a review of the document sent, of `scope`, `:changes` or `:whole`.
+  A review of the changes sends the diff from the document the latest review read. With no
+  review yet, it reviews the whole document. When nothing changed since, a note says so
+  and nothing is sent."
+  [{s :state :as r} scope]
+  (let [a (:assistant s)
+        latest (talk/latest-review a)
+        scope (if latest scope :whole)
+        base (some->> latest :call (call-of a) :document)
+        changes (when (and (= :changes scope) (session/document-state s))
+                  (diff/text base (editor/text (session/document-state s))))]
+    (if-let [[kind values] (cannot-call s)]
+      (note r kind values)
+      (if (and (= :changes scope) (nil? changes))
+        (note r :no-changes)
+        (call-model r :review
+                    (fn [{:keys [document files]}]
+                      {:scope (name scope) :files files :document document :diff changes})
+                    {:scope scope})))))
+
+(defmethod steps/run-command :review-changes [r _]
+  (with-session r #(review % :changes)))
+
+(defmethod steps/run-command :review-document [r _]
+  (with-session r #(review % :whole)))
+
+(defn- finish-exit
+  "Returns the result `r` with the session closed, or with the exit question.
+  The session closes when nothing is pending. Otherwise the question is a note, see
+  [[bare-edit.assistant.talk/exit-outcome]]."
+  [{s :state :as r}]
+  (let [outcome (talk/exit-outcome (:assistant s))]
+    (if (= :close outcome)
+      (close-session r)
+      (note r :exit-question outcome))))
+
+(defmethod steps/run-command :exit-exploration [r _]
+  (with-session r
+    (fn [{s :state :as r}]
+      ;; with no talk there is nothing to check, and without a call the exit goes on with
+      ;; what the session holds
+      (if (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
+        (finish-exit r)
+        (call-model r :exit-check
+                    (fn [{:keys [a from document]}]
+                      {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
+                       :document document
+                       :pending  (pending-part a)})
+                    nil)))))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 
 (defn- add-suggestion
-  "Returns the result `r` with `value`, the suggestion the move of the call `call` made.
-  It is placed against the document the call sent. One that cannot be placed is kept
-  without `:at`, and a note says why."
-  [{s :state :as r} call value]
-  (let [sugg (assoc (select-keys value [:section :find :text])
+  "Returns the result `r` with `value`, an edit that the call `call` suggests.
+  `extra` holds more keys, a point's `:why` and `:point`. Its source follows from the
+  call's recipe. It is placed against the document the call sent. One that cannot be
+  placed is kept without `:at`, and a note says why."
+  [{s :state :as r} call value extra]
+  (let [sugg (assoc (merge (select-keys value [:section :find :text]) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
-                    :call (:id call) :source :move :op (keyword (:op value))
+                    :call (:id call) :source (get-in recipes [(:recipe call) :source]) :op (keyword (:op value))
                     :version (:version call))
         placed (anchors/place (:document call) sugg)]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
@@ -238,41 +340,80 @@
   (on-call r event #(scratch! %1 %2 assoc :follows? true)))
 
 (defmethod steps/on-event :assistant/suggestion [r event]
-  (on-call r event #(add-suggestion %1 %2 (:suggestion event))))
+  (on-call r event #(add-suggestion %1 %2 (:suggestion event) nil)))
+
+(defn- add-point
+  "Returns the result `r` with `point`, `{:why :point :edit}`, a suggestion of the call `call`."
+  [r call {:keys [edit] :as point}]
+  (add-suggestion r call edit (select-keys point [:why :point])))
+
+(defmethod steps/on-event :assistant/point [r event]
+  (on-call r event #(add-point %1 %2 (:point event))))
 
 ;; ── When a reply ends ──────────────────────────────────────────────────
 
-(defn- ended
-  "Returns the result `r` after the call `call` ended well with `reply`.
-  The reply becomes a fact, and the assistant turn too, from the reply's value, or from
-  the scratch when it has none. A suggestion in the value that did not arrive as an event
-  is added now. A problem and a stop are noted. The scratch of the call is dropped, and
-  the request as sent is kept as the last one, with the call it belongs to."
-  [r call {:keys [value problem stopped sent] :as reply}]
+(defn- with-points
+  "Returns the result `r` with the points of `value` that did not arrive as events added.
+  The points of the call `call` arrive in order, so those after the ones it has are new."
+  [{s :state :as r} call value]
+  (let [arrived (count (talk/points-of (:assistant s) (:id call)))]
+    (reduce #(add-point %1 call %2) r (drop arrived (:points value)))))
+
+(defmulti ^:private completed
+  "Returns the result `r` after the call `call` ended well with `value`, by its recipe.
+  A talk reply becomes an assistant turn, with its suggestion. A review becomes a review,
+  with its points as suggestions. The points of an exit check become suggestions, and the
+  exit goes on, unless it was stopped."
+  (fn [_r call _value _stopped?] (:recipe call)))
+
+(defmethod completed :talk [r call value _stopped?]
   (let [id (:id call)
         r (cond-> r
             (and (:suggestion value) (nil? (move-suggestion (get-in r [:state :assistant]) id)))
-            (add-suggestion call (:suggestion value)))
+            (add-suggestion call (:suggestion value) nil))
         a (get-in r [:state :assistant])
         sc (get-in a [:scratch id])]
+    (add r :talk {:role :assistant :call id
+                  :move (some-> (or (:move value) (:move sc)) keyword)
+                  :text (or (:text value) (:text sc) "")
+                  :suggestion (move-suggestion a id)})))
+
+(defmethod completed :review [r call value _stopped?]
+  (let [r (with-points r call value)
+        a (get-in r [:state :assistant])]
+    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :readiness (:readiness value)})))
+
+(defmethod completed :exit-check [r call value stopped?]
+  (cond-> (with-points r call value)
+    (not stopped?) finish-exit))
+
+(defn- ended
+  "Returns the result `r` after the call `call` ended well with `reply`.
+  The reply becomes a fact, then what follows from it by the call's recipe, see
+  [[completed]]. A problem and a stop are noted. The scratch of the call is dropped, and
+  the request as sent is kept as the last one, with the call it belongs to."
+  [r call {:keys [value problem stopped sent] :as reply}]
+  (let [id (:id call)]
     (-> r
         (add :replies (assoc (select-keys reply [:message :content :usage :stop-reason])
                              :call id :stopped (true? stopped)))
-        (add :talk {:role :assistant :call id
-                    :move (some-> (or (:move value) (:move sc)) keyword)
-                    :text (or (:text value) (:text sc) "")
-                    :suggestion (move-suggestion a id)})
         (cond-> problem (note :problem {:message problem})
                 stopped (note :stopped))
-        (steps/change update :assistant #(-> % (update :scratch dissoc id) (assoc :last-sent {:call id :body sent}))))))
+        (completed call value (true? stopped))
+        ;; an exit check may have closed the session
+        (steps/change update :assistant #(some-> % (update :scratch dissoc id)
+                                                 (assoc :last-sent {:call id :body sent}))))))
 
 (defn- failed
-  "Returns the result `r` after the call `call` failed with `message`."
+  "Returns the result `r` after the call `call` failed with `message`.
+  A failed exit check does not keep the session open: the exit goes on with what the
+  session holds."
   [r call message]
   (-> r
       (add :replies {:call (:id call) :error message})
       (note :error {:message message})
-      (steps/change update-in [:assistant :scratch] dissoc (:id call))))
+      (steps/change update-in [:assistant :scratch] dissoc (:id call))
+      (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
 (defmethod steps/on-reply :assistant/call [r {:keys [id]} {:keys [status message] :as reply}]
   (on-call r {:call id}
@@ -329,14 +470,15 @@
   The note says why there are none to answer."
   [a {:keys [ids which]}]
   (case which
-    :review (if-let [review (talk/latest-review a)] (:points review) :no-review)
-    :stale  (let [stale (for [s (:suggestions a)
-                              :when (= :stale (:status (talk/suggestion-status a s)))]
-                          (:id s))]
-              (if (seq stale) (vec stale) :none-stale))
+    :latest  (if-let [call (talk/latest-points a)] (talk/points-of a (:id call)) :no-review)
+    :stale   (let [stale (for [s (:suggestions a)
+                               :when (= :stale (:status (talk/suggestion-status a s)))]
+                           (:id s))]
+               (if (seq stale) (vec stale) :none-stale))
+    :pending (mapv (comp :id :suggestion) (talk/pending a))
     ids))
 
-(defn- answer-suggestions
+(defn- answer-ids-of
   "Returns the result `r` after the answer `meaning`, `{:answer :ids}` or `{:answer :which}`.
   Each id that cannot take the answer gets a note that says why. Accepting needs the
   document in a tab."
@@ -359,6 +501,17 @@
           :else
           (accept r (for [{:keys [suggestion status]} ok]
                       {:suggestion suggestion :range (:range status)})))))))
+
+(defn- answer-suggestions
+  "Returns the result `r` after the answer `meaning`, see [[answer-ids-of]].
+  An answer with `:said`, a bare yes or no to the latest reply, then goes to the model as
+  the next turn, so the talk goes on. It does so only while no call runs: a queued word
+  would go out after the next reply, against that reply's suggestion. An answer with
+  `:exit`, a `discard` after the exit question, closes the session after it."
+  [{s :state :as r} meaning]
+  (cond-> (answer-ids-of r meaning)
+    (and (:said meaning) (not (talk/running (:assistant s)))) (say (:said meaning))
+    (:exit meaning) close-session))
 
 ;; ── Controls ───────────────────────────────────────────────────────────
 
