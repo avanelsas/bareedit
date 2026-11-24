@@ -1,0 +1,26 @@
+;; What each call to the model holds.
+;; :prompt is the system prompt, a file next to this one. :schema names the shape of the
+;; reply in schemas.edn. :prefix names what goes before the newest message, where the
+;; cache holds it. :parts names the blocks of the newest message, in order, worded by
+;; parts.edn. A part that is nil is left out. :stream names what the page sees while the
+;; reply arrives: for each top-level key, whether it is sent once :complete, in pieces as
+;; it is :growing, or as its :items complete, under which event, and an event sent as soon
+;; as the value has :started.
+{:talk       {:prompt "talk.txt"
+              :schema :reply
+              :prefix [:talk]
+              :parts  [:result :text :files :document :pending]
+              :stream [{:key :move :send :complete :event :assistant/move}
+                       {:key :text :send :growing :event :assistant/text}
+                       {:key :suggestion :send :complete :event :assistant/suggestion
+                        :started :assistant/suggestion-follows}]}
+ :review     {:prompt "review.txt"
+              :schema :review
+              :prefix []
+              :parts  [:scope :files :document :diff]
+              :stream [{:key :points :send :items :event :assistant/point}]}
+ :exit-check {:prompt "exit-check.txt"
+              :schema :points
+              :prefix [:talk]
+              :parts  [:request :document :pending]
+              :stream [{:key :points :send :items :event :assistant/point}]}}

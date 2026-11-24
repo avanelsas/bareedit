@@ -3,7 +3,9 @@
   It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
-  (:require [bare-edit.config :as config]
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.transport :as transport]
+            [bare-edit.config :as config]
             [bare-edit.files :as files]
             [bare-edit.nrepl :as nrepl]
             [bare-edit.paths :as paths]
@@ -32,9 +34,18 @@
   [root rels]
   (first (remove #(paths/resolve-in root %) rels)))
 
-(defmethod handle :config [{:keys [config-file]} {:keys [id]}]
-  (let [{:keys [config problems]} (config/check (config/read-file config-file))]
-    (p/reply id :ok {:config config :problems (mapv config/problem-text problems)})))
+(defn- api-key
+  "The API key in the environment variable the assistant's `settings` name, or `nil`.
+  The environment is read through `:getenv` in `ctx` when tests give one."
+  [ctx settings]
+  (let [k ((or (:getenv ctx) #(System/getenv %)) (:key-env settings))]
+    (when-not (str/blank? k) k)))
+
+(defmethod handle :config [{:keys [config-file] :as ctx} {:keys [id]}]
+  (let [{:keys [config assistant problems]} (config/check (config/read-file config-file))]
+    (p/reply id :ok {:config    config
+                     :assistant (assoc assistant :has-key (some? (api-key ctx assistant)))
+                     :problems  (mapv config/problem-text problems)})))
 
 (defn- settings-place
   "The folder and the name of the settings file `config-file`, as `[folder name]`."
@@ -142,6 +153,73 @@
                                           (assoc (repl/fold-interrupt msgs (repl/interrupt-warning result))
                                                  :id id)))))
     (p/reply id :ok)))
+
+
+;; ── The exploration assistant ──────────────────────────────────────────────
+;; A call to the model answers later, through the connection's `:reply!`, and sends its
+;; events as they arrive. The running calls are kept by channel and id, to stop them.
+
+(defn- file-parts
+  "The files at the paths `rels` in the project at `root`, as `{:path :text}`.
+  A file that cannot be read says so in its text."
+  [root rels]
+  (vec (for [rel rels]
+         {:path rel
+          :text (try (slurp (str (paths/resolve-in root rel)))
+                     (catch Exception _ "(This file could not be read.)"))})))
+
+(defn- call-reply
+  "The reply to the call `id` from the transport's result `r`, and the request `built`.
+  A failure keeps its `:cause`, when there is one."
+  [id built r]
+  (if (:error r)
+    (cond-> (p/failure id :error (:error r)) (:cause r) (assoc :cause (:cause r)))
+    (p/reply id :ok (assoc (select-keys r [:value :content :usage :stop-reason :stopped :problem])
+                           :message (:message built)
+                           :sent (:body built)))))
+
+(defn- start-call!
+  "Starts the call `id` from the connection in `ctx` with the request `built`.
+  It is sent with the API key `key`, and streamed as `stream`, the recipe's stream
+  description. The call is among the running calls before it starts, so even one that
+  ends at once is added before it is removed. Its entry stops it once the transport has
+  given its stop function."
+  [{:keys [reply! channel assistant-calls assistant-url]} id built key stream]
+  (let [stop (promise)
+        k [channel id]]
+    (swap! assistant-calls assoc k #((deref stop)))
+    (deliver stop (transport/start!
+                   {:url      (or assistant-url transport/api-url)
+                    :key      key
+                    :body     (:body built)
+                    :stream   stream
+                    :on-event #(reply! (p/event (:event %) (assoc (dissoc % :event) :call id)))
+                    :on-done  (fn [r]
+                                (swap! assistant-calls dissoc k)
+                                (reply! (call-reply id built r)))}))))
+
+(defmethod handle :assistant/call [{:keys [root config-file assistant-data] :as ctx} {:keys [id recipe parts]}]
+  (let [settings (:assistant (config/check (config/read-file config-file)))
+        key (api-key ctx settings)
+        data @assistant-data
+        bad (outside root (:files parts))]
+    (if-let [problem (cond
+                       (not (contains? (:recipes data) recipe)) [:error (str "Unknown recipe: " recipe)]
+                       bad                                     [:error (str "Not a file in this project: " bad)]
+                       (nil? key)                              [:unavailable (str "No API key. Set the environment variable "
+                                                                                  (:key-env settings)
+                                                                                  " to your key, then start the editor again.")])]
+      (apply p/failure id problem)
+      (let [built (request/build recipe (update parts :files #(file-parts root %)) settings data)]
+        (if (:missing built)
+          (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
+          (do (start-call! ctx id built key (get-in data [:recipes recipe :stream]))
+              nil))))))
+
+(defmethod handle :assistant/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]
+  (when-let [stop! (get @assistant-calls [channel (:call req)])]
+    (stop!))
+  (p/reply id :ok))
 
 (defn respond
   "The reply to `text`, one incoming frame, or `nil` when there is nothing to answer now.
@@ -261,8 +339,9 @@
 (defn- ws-handler
   "Accepts the WebSocket request `req` when [[allowed?]] by `ctx`, and answers each frame.
   Each frame is handled with the channel and a `:reply!` for it in the context. When the
-  connection closes, its evaluations in flight are dropped without being stopped, and the
-  server stops if it was the last page, see [[page-closed!]]."
+  connection closes, its evaluations in flight are dropped without being stopped, its
+  calls to the model are stopped, and the server stops if it was the last page, see
+  [[page-closed!]]."
   [ctx req]
   (if-not (allowed? ctx req)
     {:status 403 :body "Forbidden"}
@@ -273,6 +352,7 @@
                        (some-> (respond (assoc ctx :channel ch :reply! reply!) text) reply!)))
        :on-close   (fn [ch _status]
                      (nrepl/forget-channel! (:repl ctx) ch)
+                     (doseq [[[c _] stop!] @(:assistant-calls ctx) :when (= c ch)] (stop!))
                      (page-closed! ctx ch))})))
 
 (defn- app
@@ -295,11 +375,14 @@
   `:config-file` the look and feel file, [[config/default-file]] unless given, and
   `:close-wait-ms` the wait after the last page closes, [[close-wait-ms]] unless given.
   Returns the context: `opts` with the canonical `:root`, and `:port`, `:token`, `:repl`,
-  the client for the project's nREPLs, `:url`, and `:stop`, a function that stops the
-  server and closes the REPL connections. Two entries are places, not values: `:pages`, an
-  atom of the open pages that each connection changes as it opens and closes, and
-  `:stopping`, a promise delivered once the last page has closed and none opened in the
-  wait."
+  the client for the project's nREPLs, `:assistant-data`, the data requests to the model
+  are built from, `:url`, and `:stop`, a function that stops the server and closes the
+  REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests, replace the
+  model's API address and the reading of the environment. Three entries are places, not
+  values: `:pages`, an atom of the open pages that each connection changes as it opens and
+  closes, `:assistant-calls`, an atom of the running calls to the model by channel and
+  id, and `:stopping`, a promise delivered once the last page has closed and none opened
+  in the wait."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
@@ -311,6 +394,8 @@
                             :config-file (or (:config-file opts) config/default-file)
                             :close-wait-ms (or (:close-wait-ms opts) close-wait-ms)
                             :pages (atom {:open #{} :closes 0})
+                            :assistant-calls (atom {})
+                            :assistant-data (delay (request/load-data))
                             :stopping (promise)))
     (assoc @ctx
            :url (str "http://127.0.0.1:" port "/?token=" token)

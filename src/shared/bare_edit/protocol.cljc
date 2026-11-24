@@ -59,7 +59,11 @@
    :boolean  {:valid? boolean?
               :words "true or false" :example true}
    :query    {:valid? search/query?
-              :words "a query (a map of :text, :case, :regexp and :word)" :example search/blank-query}})
+              :words "a query (a map of :text, :case, :regexp and :word)" :example search/blank-query}
+   :keyword  {:valid? keyword?
+              :words "a keyword" :example :talk}
+   :map      {:valid? map?
+              :words "a map" :example {}}})
 
 (defn unless-known
   "The file `disk`, `{:text :version}`, without its `:text` when `known` is its version.
@@ -72,6 +76,18 @@
   "The look and feel when the settings name nothing: the preset `\"default\"`.
   The fonts are then the preset's own."
   {:preset "default"})
+
+(def default-assistant
+  "The exploration assistant's settings when the settings file names none.
+  `:key-env` names the environment variable that holds the API key, never the key.
+  `:prices` are dollars per million tokens, by model, for each kind of token."
+  {:model      "claude-opus-5-5"
+   :key-env    "ANTHROPIC_API_KEY"
+   :effort     "high"
+   :talk-limit 100000
+   :cache-ttl  "1h"
+   :prices     {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
+                                   :cache-write 5.00 :cache-write-1h 8.00}}})
 
 (def ops
   "The operations, each with its request keys and their kinds, and its reply keys.
@@ -88,17 +104,25 @@
    :interrupt   {:request {:eval :int}                                   :reply #{}}
    :completions {:request {:prefix :string :ns :ns}                      :reply #{:candidates}}
    :lookup      {:request {:path :string :sym :string :ns :ns}           :reply #{:info}}
-   :config      {:request {}                                             :reply #{:config :problems}}
+   :config      {:request {}                                             :reply #{:config :assistant :problems}}
    :read-settings {:request {}                                           :reply #{:text :version}}
    :save-settings {:request {:text :string :version :version}            :reply #{:version}}
    :project     {:request {}                                             :reply #{:name}
                  :optional {:read-only :boolean}}
    :search      {:request {:query :query}
-                 :reply #{:matches :more}}})
+                 :reply #{:matches :more}}
+   :assistant/call {:request {:recipe :keyword :parts :map}
+                    :reply #{:value :message :content :usage :stop-reason :sent}}
+   :assistant/stop {:request {:call :int}                                :reply #{}}})
 
 (def events
-  "The events the server sends unasked."
-  #{:out})
+  "The events the server sends unasked.
+  The events of the exploration assistant each hold the `:call` they belong to, the id of
+  its `:assistant/call` request: `:assistant/move` with `:move`, `:assistant/text` with the
+  next piece of `:text`, `:assistant/suggestion-follows`, `:assistant/suggestion` with
+  `:suggestion`, and `:assistant/point` with `:point`."
+  #{:out :assistant/move :assistant/text :assistant/suggestion-follows
+    :assistant/suggestion :assistant/point})
 
 ;; ── Building messages ───────────────────────────────────────────────────────
 

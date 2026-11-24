@@ -1,9 +1,10 @@
 (ns bare-edit.config
-  "The user's look and feel, read from one EDN file and checked.
+  "The user's settings, read from one EDN file and checked.
   The file is `~/.config/bareedit/config.edn`, one per user, for every project. It holds a
   `:theme` map with a `:preset`, and optionally a `:ui-font-size`, a `:ruler`, a
-  `:font-family`, a `:font-size` and the `:syntax` colours for light and dark mode. A
-  missing file or key falls back to the default. A wrong value is left out and named in a
+  `:font-family`, a `:font-size` and the `:syntax` colours for light and dark mode. It may
+  hold an `:assistant` map, the settings of the exploration assistant. A missing file or
+  key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
   (:require [bare-edit.protocol :as p]
             [babashka.fs :as fs]
@@ -26,6 +27,25 @@
   {:keys (zipmap p/syntax-tokens
                  (repeat {:valid? css-value? :must "a CSS colour, such as \"#c678dd\""}))})
 
+(def ^:private price-keys
+  "The kinds of token a model's prices name, in dollars per million tokens."
+  #{:input :output :cache-read :cache-write :cache-write-1h})
+
+(defn- prices?
+  "Whether `x` maps model names to prices.
+  Each price map holds some of [[price-keys]], each with a number that is not negative."
+  [x]
+  (and (map? x)
+       (every? #(and (string? %) (not (str/blank? %))) (keys x))
+       (every? (fn [m] (and (map? m)
+                            (every? price-keys (keys m))
+                            (every? #(and (number? %) (not (neg? %))) (vals m))))
+               (vals x))))
+
+(def ^:private efforts
+  "The efforts the model accepts."
+  #{"low" "medium" "high" "xhigh" "max"})
+
 (def rules
   "What the file may hold, as nested rules keyed like the file.
   A rule with `:keys` is a map whose keys have rules of their own. Any other rule is a value,
@@ -45,7 +65,20 @@
                   :font-size   {:valid? #(and (number? %) (pos? %))
                                 :must   "a number of pixels, such as 14"}
                   :syntax      {:keys {:light mode-colours
-                                       :dark  mode-colours}}}}})
+                                       :dark  mode-colours}}}}
+   :assistant {:keys {:model      {:valid? #(and (string? %) (not (str/blank? %)))
+                                   :must   "a model name, such as \"claude-opus-5-5\""}
+                      :key-env    {:valid? #(and (string? %) (re-matches #"[A-Za-z_][A-Za-z0-9_]*" %))
+                                   :must   "the name of an environment variable, such as \"ANTHROPIC_API_KEY\""}
+                      :effort     {:valid? efforts
+                                   :must   (str "one of " (str/join ", " (map pr-str (sort efforts))))}
+                      :talk-limit {:valid? #(and (int? %) (<= 10000 % 1000000))
+                                   :must   "a number of tokens from 10000 to 1000000, such as 100000"}
+                      :cache-ttl  {:valid? #{"5m" "1h"}
+                                   :must   "\"5m\" or \"1h\""}
+                      :prices     {:valid? prices?
+                                   :must   (str "a map from a model name to its prices, such as "
+                                                "{\"claude-opus-5-5\" {:input 4.0 :output 20.0}}")}}}})
 
 (def default-file
   "Where the file is: `~/.config/bareedit/config.edn`."
@@ -82,10 +115,18 @@
           {:value {} :problems []}
           (sort-by (comp str key) m)))
 
+(defn- defaults
+  "The default settings, with `problems`."
+  [problems]
+  {:config p/default-config :assistant p/default-assistant :problems problems})
+
 (defn check
-  "The look and feel in `text`, the file's text, or `nil` when there is no file.
-  Returns `{:config config :problems problems}`. `config` is the `:theme` the file gives,
-  checked against [[rules]], over the `:preset` of [[bare-edit.protocol/default-config]].
+  "The settings in `text`, the file's text, or `nil` when there is no file.
+  Returns `{:config config :assistant assistant :problems problems}`. `config` is the
+  `:theme` the file gives, checked against [[rules]], over the `:preset` of
+  [[bare-edit.protocol/default-config]]. `assistant` is the `:assistant` map the file
+  gives, checked, over [[bare-edit.protocol/default-assistant]]. Prices for a model are
+  added to the default ones.
   `problems` is a vector of maps, one for each thing that was ignored, named by
   `:problem`: `:not-edn` and
   `:not-a-map` fall back to all the defaults, `:unknown-key` names its `:path` in the file,
@@ -94,11 +135,15 @@
   [text]
   (let [data (try (edn/read-string (or text "")) (catch Exception _ ::unreadable))]
     (cond
-      (= ::unreadable data) {:config p/default-config :problems [{:problem :not-edn}]}
-      (nil? data)           {:config p/default-config :problems []}
-      (not (map? data))     {:config p/default-config :problems [{:problem :not-a-map}]}
-      :else                 (let [{:keys [value problems]} (check-map rules data [])]
-                              {:config (merge p/default-config (:theme value)) :problems problems}))))
+      (= ::unreadable data) (defaults [{:problem :not-edn}])
+      (nil? data)           (defaults [])
+      (not (map? data))     (defaults [{:problem :not-a-map}])
+      :else                 (let [{:keys [value problems]} (check-map rules data [])
+                                  assistant (:assistant value)]
+                              {:config    (merge p/default-config (:theme value))
+                               :assistant (-> (merge p/default-assistant (dissoc assistant :prices))
+                                              (update :prices merge (:prices assistant)))
+                               :problems  problems}))))
 
 (defn- path-text
   "The keys of `path` as the file writes them, separated by spaces."

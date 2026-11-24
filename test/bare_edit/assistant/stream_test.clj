@@ -1,0 +1,91 @@
+(ns bare-edit.assistant.stream-test
+  "Tests reading the model's streamed reply, on streams recorded from the real API."
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.stream :as stream]
+            [cheshire.core :as json]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(def ^:private data
+  "The recipes and schemas from the resources."
+  (request/load-data))
+
+(defn- schema-of
+  "The reply schema of the recipe `recipe`."
+  [recipe]
+  (request/schema (:schemas data) (get-in data [:recipes recipe :schema])))
+
+(defn- api-events
+  "The API events in the server-sent event text `text`."
+  [text]
+  (keep #(some-> (stream/data-line %) (json/parse-string true)) (str/split-lines text)))
+
+(defn- read-all
+  "The browser events and the result of reading `events` as the recipe `recipe` streams."
+  [recipe events]
+  (let [[st out] (reduce (fn [[st out] ev]
+                           (let [[st' evs] (stream/step st ev)]
+                             [st' (into out evs)]))
+                         [(stream/start (get-in data [:recipes recipe :stream]) (schema-of recipe)) []]
+                         events)]
+    {:events out :result (stream/result st)}))
+
+(defn- fixture
+  "The recorded stream in the fixture `name`."
+  [name]
+  (api-events (slurp (str "test/fixtures/assistant/" name ".sse"))))
+
+(deftest a-talk-reply
+  (let [{:keys [events result]} (read-all :talk (fixture "talk"))
+        value (:value result)]
+    (testing "the move comes first, then the text in pieces, then the suggestion"
+      (is (= :assistant/move (:event (first events))))
+      (is (= (:move value) (:move (first events))))
+      (is (= (:text value) (str/join (keep #(when (= :assistant/text (:event %)) (:text %)) events))))
+      (is (= 1 (count (filter #(= :assistant/suggestion-follows (:event %)) events))))
+      (is (= {:event :assistant/suggestion :suggestion (:suggestion value)} (last events))))
+    (testing "the content blocks are kept as returned, the thinking block with its signature"
+      (is (= ["thinking" "text"] (map :type (:content result))))
+      (is (seq (:signature (first (:content result))))))
+    (testing "the usage uses the price keys, and the stop reason is kept"
+      (is (= #{:input :cache-read :cache-write :cache-write-1h :output} (set (keys (:usage result)))))
+      (is (pos? (get-in result [:usage :output])))
+      (is (= "end_turn" (:stop-reason result))))))
+
+(deftest a-review
+  (let [{:keys [events result]} (read-all :review (fixture "review"))
+        points (get-in result [:value :points])]
+    (testing "each point is sent once, as soon as it is complete, in order"
+      (is (seq points))
+      (is (= points (map :point events)))
+      (is (every? #(= :assistant/point (:event %)) events)))
+    (is (string? (get-in result [:value :readiness])))))
+
+(deftest an-exit-check
+  (let [{:keys [events result]} (read-all :exit-check (fixture "exit-check"))]
+    (is (<= 1 (count events) 3))
+    (is (= (get-in result [:value :points]) (map :point events)))))
+
+(deftest a-reply-cut-off
+  (testing "a reply cut off in the middle has its text so far, and no value"
+    (let [events (fixture "talk")
+          {:keys [result] :as all} (read-all :talk (take 20 events))]
+      (is (nil? (:value result)))
+      (is (seq (filter #(= :assistant/text (:event %)) (:events all)))))))
+
+(deftest a-reply-of-the-wrong-shape
+  (let [events [{:type "content_block_start" :index 0 :content_block {:type "text" :text ""}}
+                {:type "content_block_delta" :index 0 :delta {:type "text_delta" :text "{\"move\": \"dance\", \"text\": \"x\", \"suggestion\": null}"}}
+                {:type "content_block_stop" :index 0}]
+        {:keys [result]} (read-all :talk events)]
+    (is (nil? (:value result)))
+    (is (str/starts-with? (:problem result) "The reply does not have the expected shape"))))
+
+(deftest a-value-is-sent-only-when-it-fits
+  (let [bad-edit "{\"move\": \"ask\", \"text\": \"x\", \"suggestion\": {\"section\": \"Nowhere\", \"op\": \"add\", \"find\": \"\", \"text\": \"y\"}}"
+        events [{:type "content_block_start" :index 0 :content_block {:type "text" :text ""}}
+                {:type "content_block_delta" :index 0 :delta {:type "text_delta" :text bad-edit}}]
+        {:keys [events result]} (read-all :talk events)]
+    (testing "the move and the text go, the suggestion with an unknown section does not"
+      (is (= [:assistant/move :assistant/text :assistant/suggestion-follows] (map :event events)))
+      (is (= "The reply's suggestion does not have the expected shape." (:problem result))))))

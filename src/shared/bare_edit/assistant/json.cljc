@@ -213,3 +213,32 @@
      :items    (into {}
                      (for [e entries :when (= :array (:kind e))]
                        [(:key e) (mapv :value (filter :done? (:items e)))]))}))
+
+;; ── Checking a value against a schema ──────────────────────────────────
+
+(defn valid?
+  "Whether `value`, as [[parse]] gives it, has the shape the JSON schema `schema` describes.
+  The schema is written in EDN, and uses only what the reply schemas use: `:type` of
+  `\"object\"`, `\"array\"`, `\"string\"`, `\"number\"`, `\"boolean\"` or `\"null\"`,
+  `:properties`, `:required`, `:additionalProperties` false, `:items`, `:enum` and
+  `:anyOf`. Property names are keywords in both the schema and the value."
+  [schema value]
+  (let [{:keys [type properties required additionalProperties items enum anyOf]} schema]
+    (cond
+      anyOf (boolean (some #(valid? % value) anyOf))
+      (and enum (not (some #{value} enum))) false
+      :else
+      (case type
+        "object"  (and (map? value)
+                       (every? #(contains? value (keyword %)) required)
+                       (or (not= false additionalProperties)
+                           (every? #(contains? properties %) (keys value)))
+                       (every? (fn [[k v]] (or (not (contains? properties k))
+                                               (valid? (get properties k) v)))
+                               value))
+        "array"   (and (vector? value) (every? #(valid? items %) value))
+        "string"  (string? value)
+        "number"  (number? value)
+        "boolean" (boolean? value)
+        "null"    (nil? value)
+        true))))

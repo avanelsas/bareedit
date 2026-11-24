@@ -75,3 +75,21 @@
     (is (= {:a 1 :b [true 2] :c nil}
            (:complete (json/partial-json "{\"a\": 1, \"b\": [true, 2], \"c\": null}"))))
     (is (= [true] (get-in (json/partial-json "{\"b\": [true, 2") [:items :b])))))
+
+(def ^:private edit-schema
+  "A schema like the one for an edit, with an enum and a required key."
+  {:type "object" :additionalProperties false :required ["op" "text"]
+   :properties {:op {:type "string" :enum ["add" "delete"]} :text {:type "string"}}})
+
+(deftest checking-against-a-schema
+  (are [schema value ok] (= ok (json/valid? schema value))
+    edit-schema {:op "add" :text "x"}            true
+    edit-schema {:op "move" :text "x"}           false
+    edit-schema {:op "add"}                      false
+    edit-schema {:op "add" :text "x" :more 1}    false
+    {:anyOf [edit-schema {:type "null"}]} nil    true
+    {:anyOf [edit-schema {:type "null"}]} 3      false
+    {:type "array" :items {:type "string"}} ["a" "b"] true
+    {:type "array" :items {:type "string"}} ["a" 1]   false
+    {:type "number"} 2.5                         true
+    {:type "boolean"} "true"                     false))
