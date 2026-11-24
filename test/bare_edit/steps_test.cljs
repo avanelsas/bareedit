@@ -2,6 +2,7 @@
   "Tests the event steps as values in and values out, with no browser, socket or page."
   (:require ["@codemirror/commands" :refer [undo]]
             ["@codemirror/language" :refer [syntaxTree]]
+            [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
             [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]

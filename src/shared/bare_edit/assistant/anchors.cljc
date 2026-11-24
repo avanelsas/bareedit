@@ -62,6 +62,22 @@
 
 ;; ── Following a range through changes ──────────────────────────────────
 
+(defn edit-between
+  "The one edit that turns the text `old` into the text `new`, as `[from to inserted]`.
+  It spans what lies between the start and the end the two texts share. Returns `nil`
+  when they are the same."
+  [old new]
+  (when (not= old new)
+    (let [n (min (count old) (count new))
+          start (loop [i 0]
+                  (if (and (< i n) (= (nth old i) (nth new i))) (recur (inc i)) i))
+          end (loop [i 0]
+                (if (and (< i (- n start))
+                         (= (nth old (- (count old) i 1)) (nth new (- (count new) i 1))))
+                  (recur (inc i))
+                  i))]
+      [start (- (count old) end) (subs new start (- (count new) end))])))
+
 (defn- touches?
   "Whether the edit `edit`, a `[from to inserted]`, touches the range `r`, a `[from to]`.
   An edit touches a range when it changes text inside it, or inserts text strictly inside
@@ -117,6 +133,28 @@
             {:range at}
             (filter #(> (:version %) version) changes))))
 
+(defn- point-after
+  "Where the position `p` is after `edits`, also when an edit changes text around it.
+  A position inside a changed range lands at the end of the text inserted there."
+  [p edits]
+  (loop [[[from to inserted :as e] & more] edits
+         delta 0]
+    (cond
+      (nil? e)   (+ p delta)
+      (<= to p)  (recur more (+ delta (- (count inserted) (- to from))))
+      (< from p) (+ from delta (count inserted))
+      :else      (+ p delta))))
+
+(defn point-now
+  "Where the start of the suggestion `s` is in the current document, given `changes`.
+  Unlike [[anchor-now]], it follows the start also through a change that touched it, so a
+  stale suggestion still has a place to be shown. Returns `nil` when `s` has no `:at`."
+  [{:keys [at version]} changes]
+  (when at
+    (reduce (fn [p c] (point-after p (:edits c)))
+            (first at)
+            (filter #(> (:version %) version) changes))))
+
 ;; ── Status ─────────────────────────────────────────────────────────────
 
 (defn- overlap?
@@ -151,32 +189,64 @@
 
 ;; ── Accepting ──────────────────────────────────────────────────────────
 
+(defn- list-item?
+  "Whether the line `line` is an item of a Markdown list, such as `- x`, `* x` or `1. x`."
+  [line]
+  (boolean (re-find #"^\s*([-*+]|\d+[.)])\s" line)))
+
+(defn- line-before
+  "The line of `doc` that ends at the position `p`, from its start up to `p`."
+  [doc p]
+  (let [start (some-> (str/last-index-of (subs doc 0 p) "\n") inc)]
+    (subs doc (or start 0) p)))
+
+(defn- newlines
+  "How many newline characters `s` starts with, at most two."
+  [s]
+  (count (re-find #"^\n{0,2}" s)))
+
+(defn- added
+  "The text that adds `text` at the position `p` of `doc`, with what separates it.
+  A list item added after a list item goes on the next line. Anything else is a paragraph
+  of its own: a blank line comes before it, and a blank line stays between it and what
+  follows, unless only the end of the document follows."
+  [doc p text]
+  (let [before (subs doc 0 p)
+        after (subs doc p)
+        need (fn [n have] (apply str (repeat (max 0 (- n have)) "\n")))]
+    (if (and (list-item? text) (list-item? (line-before doc p)))
+      (str "\n" text (when (and (seq after) (zero? (newlines after))) "\n"))
+      (str (when (seq before) (need 2 (newlines (apply str (reverse before)))))
+           text
+           (when-not (str/blank? after) (need 2 (newlines after)))))))
+
 (defn edit-for
-  "The edit `[from to inserted]` that accepts the suggestion `s`, which is now at `r`.
-  A replacement puts its `:text` in place of the range, a deletion removes the range, and
-  an addition puts its `:text` on a new line after the range."
-  [s r]
+  "The edit `[from to inserted]` that accepts the suggestion `s`, now at `r` in `doc`.
+  A replacement puts its `:text` in place of the range, and a deletion removes the range.
+  An addition puts its `:text` after the range: a list item after a list item on the next
+  line, and anything else as a paragraph of its own, with a blank line before and after."
+  [doc s r]
   (let [{:keys [op text]} s
         [from to] r]
     (case op
       :replace [from to text]
       :delete  [from to ""]
-      :add     [to to (str "\n" text)])))
+      :add     [to to (added doc to text)])))
 
 (defn edits-for
-  "The edits that accept the pending suggestions `ready` together, as one change.
+  "The edits that accept the pending suggestions `ready` together in `doc`, as one change.
   Each item of `ready` is `{:suggestion s :range r}`, with `r` where `s` is now. The
   suggestions are taken in document order. One that overlaps a suggestion before it is
   skipped, so the edits never overlap. Returns `{:edits :ids :skipped}`: the edits in the
   coordinates before the change, the ids applied, and the ids skipped."
-  [ready]
+  [doc ready]
   (let [ordered (sort-by (comp vec :range) ready)
         step (fn [acc {:keys [suggestion range]}]
                (let [[_ last-to] (:last acc)]
                  (if (and last-to (< (first range) last-to))
                    (update acc :skipped conj (:id suggestion))
                    (-> acc
-                       (update :edits conj (edit-for suggestion range))
+                       (update :edits conj (edit-for doc suggestion range))
                        (update :ids conj (:id suggestion))
                        (assoc :last range)))))]
     (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last)))

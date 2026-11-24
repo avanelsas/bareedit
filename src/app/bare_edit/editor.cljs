@@ -11,12 +11,13 @@
             ["@codemirror/lang-html" :refer [html]]
             ["@codemirror/lang-javascript" :refer [javascript]]
             ["@codemirror/lang-json" :refer [json]]
-            ["@codemirror/lang-markdown" :refer [markdown]]
+            ["@codemirror/lang-markdown" :refer [markdown markdownLanguage]]
             ["@codemirror/language" :refer [bracketMatching HighlightStyle syntaxHighlighting
                                             syntaxTree]]
             ["@codemirror/state" :refer [Compartment EditorState RangeSetBuilder StateEffect StateField]]
             ["@codemirror/search" :refer [selectNextOccurrence]]
-            ["@codemirror/view" :refer [Decoration drawSelection EditorView keymap lineNumbers ViewPlugin]]
+            ["@codemirror/view" :refer [Decoration drawSelection EditorView keymap lineNumbers ViewPlugin
+                                        WidgetType]]
             ["@lezer/highlight" :refer [highlightTree tags]]
             [bare-edit.search :as search]
             [clojure.string :as str]
@@ -70,7 +71,16 @@
                                                   :color "var(--x-color-primary)"}
                     ".cm-searchMatch"            {:backgroundColor "color-mix(in srgb, var(--x-color-warning) 30%, transparent)"}
                     ".cm-searchMatch.cm-searchMatch-selected"
-                    {:backgroundColor "color-mix(in srgb, var(--x-color-warning) 60%, transparent)"}})))
+                    {:backgroundColor "color-mix(in srgb, var(--x-color-warning) 60%, transparent)"}
+                    ;; suggestions stay neutral: struck grey for old text, an accent tint for new
+                    ".cm-sugg-old"               {:textDecoration "line-through"
+                                                  :color "var(--x-color-text-muted)"}
+                    ".cm-sugg-new"               {:paddingLeft line-indent :whiteSpace "pre-wrap"
+                                                  :backgroundColor "color-mix(in srgb, var(--x-color-primary) 10%, transparent)"}
+                    ".cm-sugg-chip"              {:color "var(--x-color-primary)" :fontSize "0.85em"
+                                                  :marginLeft "0.5ch"}
+                    ".cm-sugg-new > .cm-sugg-chip" {:marginLeft "0"}
+                    ".cm-sugg-faded"             {:opacity "0.6" :outline "1px dashed var(--x-color-border)"}})))
 
 (def syntax-colours
   "The BareDOM syntax token that colours each kind of Clojure code, as `[tag token]` pairs.
@@ -138,24 +148,51 @@
   "The editor extension that colours the syntax with [[highlight-style]]."
   (syntaxHighlighting highlight-style))
 
-(def ^:private clojure-parser
-  "The parser of clojure-mode, with the style tags that [[highlight-style]] colours."
-  (.-parser ^js (cm-clj/syntax)))
+(def ^:private parsers
+  "The parsers that [[highlighted]] reads text with, by language.
+  They are clojure-mode's and Markdown's, with the style tags that [[highlight-style]]
+  colours."
+  {:clojure  (.-parser ^js (cm-clj/syntax))
+   :markdown (.-parser ^js markdownLanguage)})
 
-(defn highlighted
-  "The pieces of the Clojure text `text`, as `[piece class]` pairs that join to `text`.
-  `class` is the CSS class of [[highlight-style]] for the piece, or `nil` for plain text."
-  [text]
+(def max-highlighted
+  "How many answers of [[highlighted]] are kept, for each language, before they are dropped."
+  500)
+
+(def ^:private highlighted-answers
+  "The answers of [[highlighted]] by language, each a `js/Map` from a text to its pieces.
+  A text is a value, so its pieces never change. When a map holds [[max-highlighted]]
+  answers, it is emptied and fills again with the texts shown."
+  {:clojure (js/Map.) :markdown (js/Map.)})
+
+(defn- highlight
+  "The pieces of the text `text` in `language`, parsed now, see [[highlighted]]."
+  [text language]
   (let [pieces #js []
         pos    (volatile! 0)
         plain  (fn [to] (when (< @pos to) (.push pieces [(subs text @pos to) nil])))]
-    (highlightTree (.parse clojure-parser text) highlight-style
+    (highlightTree (.parse (get parsers language) text) highlight-style
                    (fn [from to cls]
                      (plain from)
                      (.push pieces [(subs text from to) cls])
                      (vreset! pos to)))
     (plain (count text))
     (vec pieces)))
+
+(defn highlighted
+  "The pieces of the text `text` in `language`, as `[piece class]` pairs that join to `text`.
+  `language` is `:clojure` or `:markdown`, and `:clojure` when not given. `class` is the
+  CSS class of [[highlight-style]] for the piece, or `nil` for plain text. The page asks
+  this of the same texts on every render, so the answer for a text is kept, see
+  [[highlighted-answers]]."
+  ([text] (highlighted text :clojure))
+  ([text language]
+   (let [^js answers (get highlighted-answers language)]
+     (or (.get answers text)
+         (let [pieces (highlight text language)]
+           (when (>= (.-size answers) max-highlighted) (.clear answers))
+           (.set answers text pieces)
+           pieces)))))
 
 (def ^:private command-keys
   "Keys that CodeMirror's keymaps bind but the editor's commands own.
@@ -357,6 +394,144 @@
                plugin))
            #js {:decorations (fn [^js plugin] (.-decorations plugin))}))
 
+;; ── Suggestions ────────────────────────────────────────────────────────
+
+(def ^:private set-suggestions
+  "The `StateEffect` that gives an editor state the suggestions it shows, as data."
+  (.define StateEffect))
+
+(defn- map-mark
+  "The suggestion mark `m` after the changes `changes`, so its range stays on its text.
+  Text inserted at either end of a range stays outside it, and an empty range moves past
+  text inserted where it is."
+  [^js changes {:keys [from to] :as m}]
+  (let [from' (.mapPos changes from 1)
+        to' (.mapPos changes to (if (= from to) 1 -1))]
+    (assoc m :from from' :to (max from' to'))))
+
+(defn- widget
+  "A CodeMirror widget whose DOM `build` makes, the same widget as another with `key`."
+  [key build]
+  (let [^js w (js/Object.create (.-prototype WidgetType))]
+    (set! (.-key w) key)
+    (set! (.-toDOM w) (fn [] (build)))
+    (set! (.-eq w) (fn [^js other] (= key (.-key other))))
+    w))
+
+(defn- element
+  "A new DOM element of `tag` with the class `cls`, the title `title` and the text `text`."
+  [tag cls title text]
+  (let [el (js/document.createElement tag)]
+    (set! (.-className el) cls)
+    (when title (set! (.-title el) title))
+    (when text (set! (.-textContent el) text))
+    el))
+
+(defn- chip
+  "The chip that names the suggestion mark `m` in the text, such as `#12` or `#12 stale`."
+  [{:keys [id status why]}]
+  (element "span" "cm-sugg-chip" why
+           (str "#" id (case status :stale " stale" :conflicting " conflict" ""))))
+
+(defn- chip-widget
+  "The decoration that shows the chip of the suggestion mark `m` at a position."
+  [m]
+  (.widget Decoration #js {:widget (widget [:chip m] #(chip m)) :side 1}))
+
+(defn- new-text-widget
+  "The decoration that shows the new text of the suggestion mark `m` as a block under its line.
+  An add starts with its chip, and the cursor skips the block."
+  [{:keys [op text] :as m}]
+  (.widget Decoration
+           #js {:block true :side 1
+                :widget (widget [:new m]
+                                (fn []
+                                  (let [el (element "div" "cm-sugg-new" nil nil)]
+                                    (when (= :add op) (.append el (chip m) " "))
+                                    (.append el text)
+                                    el)))}))
+
+(def ^:private old-text-mark
+  "The look of the text a pending suggestion replaces or deletes: struck through."
+  (.mark Decoration #js {:class "cm-sugg-old"}))
+
+(def ^:private faded-mark
+  "The look of the text of a conflicting suggestion: faded, with a dashed outline."
+  (.mark Decoration #js {:class "cm-sugg-faded"}))
+
+(def suggestion-parts
+  "The pieces each suggestion draws in the text, by its status and operation.
+  `:old` strikes through the text it replaces or deletes, `:faded` fades its text with a
+  dashed outline, `:chip` names it after its text, and `:block` shows its new text under
+  the line its range ends on, with the chip at the start for an add. A stale suggestion
+  has no range, so it draws only its chip. A status that is not here draws nothing."
+  {[:pending :add]         [:block]
+   [:pending :replace]     [:old :chip :block]
+   [:pending :delete]      [:old :chip]
+   [:conflicting :add]     [:chip]
+   [:conflicting :replace] [:faded :chip]
+   [:conflicting :delete]  [:faded :chip]
+   [:stale :add]           [:chip]
+   [:stale :replace]       [:chip]
+   [:stale :delete]        [:chip]})
+
+(defn- part-range
+  "The CodeMirror range that draws the piece `part` of the suggestion mark `m` in `doc`.
+  Returns `nil` for a piece that marks text when the mark covers none. See
+  [[suggestion-parts]]."
+  [^js doc {:keys [from to] :as m} part]
+  (case part
+    :old   (when (< from to) (.range old-text-mark from to))
+    :faded (when (< from to) (.range faded-mark from to))
+    :chip  (.range (chip-widget m) to)
+    :block (.range (new-text-widget m) (.-to (.lineAt doc to)))))
+
+(defn- mark-ranges
+  "The decorations of the suggestion mark `m` in `doc`, as CodeMirror ranges.
+  They are the pieces [[suggestion-parts]] names for its status and operation."
+  [^js doc {:keys [status op] :as m}]
+  (keep #(part-range doc m %) (get suggestion-parts [status op])))
+
+(defn- shown
+  "The value of [[suggestions-field]] for the suggestion marks `marks` in `doc`.
+  It is `{:marks :decorations}`, with the decorations of each mark that fits in `doc`."
+  [marks ^js doc]
+  {:marks marks
+   :decorations (.set Decoration
+                      (clj->js (mapcat #(mark-ranges doc %)
+                                       (filter #(<= (:to %) (.-length doc)) marks)))
+                      true)})
+
+(def ^:private suggestions-field
+  "The `StateField` that holds the suggestions an editor state shows, and their decorations.
+  Its marks are those that [[set-suggestions]] gave last, mapped through each change of
+  the text since, so their ranges stay on their text until the next ones come. The
+  decorations are made from the marks, see [[shown]]. They are given to the editor
+  directly, not through the view, since an add's block changes the height of the text."
+  (.define StateField
+           #js {:create  (fn [^js state] (shown [] (.-doc state)))
+                :update  (fn [value ^js tr]
+                           (let [given (reduce (fn [v ^js e] (if (.is e set-suggestions) [(.-value e)] v))
+                                               nil (.-effects tr))
+                                 doc (.. tr -state -doc)]
+                             (cond given             (shown (first given) doc)
+                                   (.-docChanged tr) (shown (mapv #(map-mark (.-changes tr) %) (:marks value)) doc)
+                                   :else             value)))
+                :provide (fn [field]
+                           (.from (.-decorations EditorView) field (fn [value] (:decorations value))))}))
+
+(defn suggestions-of
+  "The suggestion marks `editor-state` shows, as the data [[suggestions-effect]] gave it."
+  [^js editor-state]
+  (:marks (.field editor-state suggestions-field false)))
+
+(defn suggestions-effect
+  "The effect that makes an editor state show the suggestion marks `marks`.
+  Each is `{:id :op :text :status :from :to}`, with `:why` for one that is not pending,
+  see [[bare-edit.assistant.session/marks]]."
+  [marks]
+  (.of set-suggestions marks))
+
 (defn- select-match
   "The transaction that selects `match`, a `[from to]` pair, in `editor-state` and scrolls to it."
   [^js editor-state match]
@@ -477,6 +652,7 @@
        (bracketMatching)
        find-field
        match-highlighter
+       suggestions-field
        (autocompletion #js {:override #js [complete] :defaultKeymap false})
        highlighting
        theme])
@@ -653,6 +829,14 @@
     (if (= old new-text)
       editor-state
       (.-state (.update editor-state #js {:changes (clj->js (changed-range old new-text))})))))
+
+(defn with-edits
+  "Returns `editor-state` with `edits` made, as one undoable change.
+  Each edit is `[from to inserted]`, all in the coordinates of the text before the change,
+  in order and not overlapping."
+  [^js editor-state edits]
+  (.-state (.update editor-state #js {:changes (clj->js (for [[from to inserted] edits]
+                                                          {:from from :to to :insert inserted}))})))
 
 (defn- top-form-range
   "The `[from to]` of the top-level form at `pos` in `state`, or `nil` between forms."

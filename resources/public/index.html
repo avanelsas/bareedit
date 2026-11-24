@@ -102,6 +102,48 @@
   .entry-body .message { margin-top: 0.25rem; color: var(--x-color-danger); font-size: 0.9em; }
   .entry-body x-button { margin-top: 0.25rem; }
   .doc code { font-family: var(--x-font-family-mono, monospace); font-weight: bold; }
+  /* the exploration pane, under the editor; it stays neutral: no bubbles, no diff colours */
+  .editor-split { flex: 1; min-height: 0; }
+  .editor-split.closed { --x-split-pane-divider-size: 0; }
+  .editor-area { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .assistant-pane { height: 100%; min-height: 0; }
+  .assistant { display: flex; flex-direction: column; height: 100%; border-top: 1px solid var(--x-color-border); }
+  .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 0.5rem 0.75rem;
+                font-family: var(--x-font-family-mono, monospace); font-size: 0.9em; }
+  .transcript > * + * { margin-top: 0.75rem; }
+  .said, .reply .text, .note { white-space: pre-wrap; word-break: break-word; }
+  .prompt, .muted, .note, .follows { color: var(--x-color-text-muted); }
+  .note.error { color: var(--x-color-danger); }
+  .reply .move { font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; color: var(--x-color-primary); }
+  .reply .cursor { color: var(--x-color-primary); }
+  .follows { font-style: italic; margin-top: 0.25rem; }
+  .suggestion { margin: 0.5rem 0 0 2ch; }
+  .suggestion-head { display: flex; gap: 1ch; }
+  .suggestion-head .id { color: var(--x-color-primary); cursor: pointer; }
+  .suggestion-head .id:hover { text-decoration: underline; }
+  .suggestion-head .fill { flex: 1; }
+  .suggestion-head .answer { color: var(--x-color-text-muted); }
+  .suggestion .old, .suggestion .new, .suggestion .fold { margin-left: 4ch; white-space: pre-wrap; word-break: break-word; }
+  .suggestion .old { text-decoration: line-through; color: var(--x-color-text-muted); }
+  .suggestion .new { background: color-mix(in srgb, var(--x-color-primary) 10%, transparent); }
+  .suggestion .fold { display: inline-block; color: var(--x-color-text-muted); cursor: pointer; text-decoration: underline; }
+  .suggestion:not(.pending) { opacity: 0.6; }
+  .note .request { margin: 0.25rem 0 0 2ch; color: var(--x-color-text); white-space: pre-wrap; word-break: break-all; }
+  .note .fold { margin-left: 2ch; cursor: pointer; text-decoration: underline; }
+  .cut { color: var(--x-color-text-muted); border-top: 1px dashed var(--x-color-border); padding-top: 0.25rem; }
+  .input { flex: none; display: flex; align-items: flex-start; gap: 0.5ch; padding: 0.375rem 0.75rem;
+           border-top: 1px solid var(--x-color-border); font-family: var(--x-font-family-mono, monospace); }
+  .input .prompt { padding-top: 0.25rem; }
+  /* one line to start, growing with its rows; the component's default is a five-line minimum */
+  .input x-text-area { flex: 1; min-width: 0; --x-text-area-min-height: 0;
+                       --x-text-area-padding: 0.25rem 0.5rem; --x-text-area-font-size: 0.9rem; }
+  .assistant-bar { flex: none; display: flex; align-items: center; gap: 0.75rem; height: 1.75rem;
+                   padding: 0 0.25rem 0 0.75rem; border-top: 1px solid var(--x-color-border);
+                   font-size: 0.8rem; color: var(--x-color-text-muted); white-space: nowrap; overflow: hidden; }
+  .assistant-bar .title { color: var(--x-color-text); font-weight: 600; }
+  .assistant-bar .path, .assistant-bar .pending { cursor: pointer; }
+  .assistant-bar .path:hover, .assistant-bar .pending:hover { color: var(--x-color-text); }
+  .assistant-bar .fill { flex: 1; }
 </style>
 </head>
 <body>

@@ -1,0 +1,259 @@
+(ns bare-edit.assistant.pane-test
+  "Tests the exploration pane as a value, with no browser.
+  It checks the transcript rows, the views and their events, and the pane's own steps."
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistant.session :as session]
+            [bare-edit.assistant.steps]
+            [bare-edit.editor :as editor]
+            [bare-edit.page :as page]
+            [bare-edit.protocol :as p]
+            [bare-edit.steps :as steps]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(defn- run
+  "The result of running `events` in order, starting from the state `s`."
+  [s & events]
+  (reduce (fn [r e] (steps/advance (assoc r :fx []) e)) (steps/result s) events))
+
+(defn- request-of
+  "The request for the operation `op` that the result `r` sends, or `nil`."
+  [r op]
+  (last (filter #(= op (:op %)) (keep #(when (= :send (first %)) (second %)) (:fx r)))))
+
+(defn- message
+  "The `:message` event that carries `msg`, as the server sends it."
+  [msg]
+  [:message (p/encode msg)])
+
+(defn- elements
+  "Every element in the hiccup `h` whose tag is `tag`, as `[tag props & children]` vectors."
+  [h tag]
+  (filter #(and (vector? %) (= tag (first %)))
+          (tree-seq #(or (vector? %) (seq? %)) #(if (vector? %) (rest %) (seq %)) h)))
+
+(defn- with-class
+  "The elements of `tag` in the hiccup `h` whose class is `cls`."
+  [h tag cls]
+  (filter #(= cls (:class (second %))) (elements h tag)))
+
+(defn- text
+  "All the text inside the hiccup `h`, joined."
+  [h]
+  (apply str (filter string? (tree-seq #(or (vector? %) (seq? %)) seq h))))
+
+(def ^:private started
+  "A connected state with an exploration just started."
+  (:state (run (assoc steps/initial-state :paths ["notes/idea.md"])
+               [:connected] [:command {:id :start-exploration}] [:answer :start])))
+
+(def ^:private suggestion
+  "A suggestion that adds the idea to its section, as the model writes it."
+  {:section "The idea as first stated" :op "add" :find "" :text "\"Cards.\""})
+
+(defn- streaming
+  "The result of sending `text` from the state `s`, with a move and some text arrived."
+  [s text]
+  (let [r (run s [:assistant-send text])
+        id (:id (request-of r :assistant/call))]
+    (assoc (run (:state r)
+                (message (p/event :assistant/move {:call id :move "restate"}))
+                (message (p/event :assistant/text {:call id :text "So you want cards."})))
+           :call id :req (request-of r :assistant/call))))
+
+(defn- replied
+  "The state after a whole turn from the state `s`, whose reply makes a suggestion."
+  [s]
+  (let [{:keys [state call req]} (streaming s "Hi")]
+    (:state (run state
+                 (message (p/event :assistant/suggestion {:call call :suggestion suggestion}))
+                 (message (p/reply (:id req) :ok {:value {:move "restate" :text "So you want cards."
+                                                          :suggestion suggestion}
+                                                  :message {} :content [] :usage {}
+                                                  :stop-reason "end_turn" :sent {}}))))))
+
+;; ── The transcript ─────────────────────────────────────────────────────
+
+(deftest the-rows-of-the-transcript
+  (testing "a new session shows its two notes"
+    (is (= [:note :note] (map :row (pane/transcript (:assistant started))))))
+  (testing "the reply that arrives shows after the message, from what arrived"
+    (let [rows (pane/transcript (get-in (streaming started "Hi") [:state :assistant]))]
+      (is (= [:note :note :said :reply] (map :row rows)))
+      (is (= {:row :reply :move :restate :text "So you want cards." :streaming? true :follows? false}
+             (select-keys (last rows) [:row :move :text :streaming? :follows?])))))
+  (testing "a reply that ended holds its suggestion, and is no longer streaming"
+    (let [rows (pane/transcript (:assistant (replied started)))]
+      (is (= [:note :note :said :reply] (map :row rows)))
+      (is (= [1] (:suggestions (last rows))))
+      (is (nil? (:streaming? (last rows))))))
+  (testing "a note made while the reply arrived comes after the reply, not before it"
+    (let [{:keys [state call req]} (streaming started "Hi")
+          unplaceable {:section "The problem" :op "replace" :find "nowhere" :text "x"}
+          rows (pane/transcript
+                (:assistant (:state (run state
+                                         (message (p/event :assistant/suggestion {:call call :suggestion unplaceable}))
+                                         (message (p/reply (:id req) :ok {:value {:move "ask" :text "Why?" :suggestion unplaceable}
+                                                                          :message {} :content [] :usage {}
+                                                                          :stop-reason "end_turn" :sent {}}))))))]
+      (is (= [:note :note :said :reply :note] (map :row rows)))
+      (is (= :unplaced (get-in (last rows) [:note :kind])))))
+  (testing "a note after the reply comes after it"
+    (let [rows (pane/transcript (:assistant (:state (run (replied started) [:assistant-send "yes"]))))]
+      (is (= {:kind :accepted :ids [1]} (dissoc (:note (last rows)) :t))))))
+
+(deftest the-cut-line
+  (let [a {:talk [{:t 1 :role :developer :call 1 :text "a"} {:t 4 :role :developer :call 2 :text "b"}]
+           :calls [{:t 2 :id 1 :recipe :talk :from 1} {:t 5 :id 2 :recipe :talk :from 2}]
+           :replies [{:t 3 :call 1} {:t 6 :call 2}]
+           :notes [] :suggestions [] :changes [] :decisions [] :reviews [] :reads []}]
+    (testing "the line sits just before the first message still sent"
+      (is (= [:said :cut :said] (map :row (pane/transcript a)))))
+    (testing "while the first call is still sent, there is no line"
+      (is (not-any? #(= :cut (:row %)) (pane/transcript (assoc-in a [:calls 1 :from] 1)))))))
+
+;; ── The views ──────────────────────────────────────────────────────────
+
+(deftest the-pane-and-its-bar
+  (let [events (atom [])
+        s (replied started)
+        h (page/page s #(swap! events conj %))]
+    (testing "the split under the editor is open, with the pane in it and the bar below"
+      (let [split (first (elements h :x-split-pane))]
+        (is (some #(= "vertical" (:orientation (second %))) (elements h :x-split-pane)))
+        (is split))
+      (is (seq (with-class h :div "assistant")))
+      (is (str/includes? (text (with-class h :div "assistant-bar")) "1 pending")))
+    (testing "a suggestion line shows its id, its operation and section, and the new text"
+      (let [line (first (with-class h :div "suggestion pending"))]
+        (is (str/includes? (text line) "#1"))
+        (is (str/includes? (text line) "Add to The idea as first stated"))
+        (is (str/includes? (text line) "(yes/no)"))
+        (is (str/includes? (text line) "\"Cards.\""))
+        ((:on-click (second (first (with-class line :span "id")))) nil)
+        (is (= [:assistant-goto 1] (last @events)))))
+    (testing "the move shows as a label in capitals"
+      (is (= "RESTATE" (text (with-class h :div "move")))))
+    (testing "the bar's controls"
+      ((:on-click (second (first (with-class h :span "pending")))) nil)
+      (is (= [:assistant-do {:control :pending}] (last @events)))
+      ((:on-click (second (first (elements (with-class h :div "assistant-bar") :x-button)))) nil)
+      (is (= [:assistant-minimize] (last @events))))))
+
+(deftest a-minimized-pane
+  (let [h (page/page (:state (run started [:assistant-minimize])) (fn [_]))]
+    (testing "the pane takes no room and its split cannot be dragged, but the bar stays"
+      (let [split (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane))))]
+        (is (= "100" (:position split)))
+        (is (:disabled split)))
+      (is (empty? (with-class h :div "assistant")))
+      (is (seq (with-class h :div "assistant-bar"))))))
+
+(deftest without-a-session
+  (let [h (page/page steps/initial-state (fn [_]))]
+    (is (empty? (with-class h :div "assistant-bar")))
+    (is (= "100" (:position (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane))))))))
+  (testing "a read-only project lists no exploration commands"
+    (let [labels #(set (map :label (page/palette-items (assoc % :palette {:kind :commands :query ""}))))]
+      (is (contains? (labels steps/initial-state) "Start exploration"))
+      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration"))))))
+
+(deftest the-input-box
+  (let [events (atom [])
+        h (page/page (:state (run started [:assistant-draft "one\ntwo"])) #(swap! events conj %))
+        box (second (first (elements h :x-text-area)))
+        key (fn [k shift?] (let [prevented (atom false)]
+                             ((:on-keydown box) #js {:key k :shiftKey shift? :preventDefault #(reset! prevented true)})
+                             @prevented))]
+    (testing "it grows with its lines"
+      (is (= 2 (:rows box))))
+    (testing "Enter submits, and Shift-Enter is left to the box"
+      (is (key "Enter" false))
+      (is (= [:assistant-submit] (last @events)))
+      (is (not (key "Enter" true))))
+    (testing "Escape with no reply running is left to the page"
+      (is (not (key "Escape" false))))))
+
+;; ── The pane's steps ───────────────────────────────────────────────────
+
+(deftest the-pane-steps
+  (testing "submitting empties the box and handles its text"
+    (let [r (run started [:assistant-draft "read notes/idea.md"] [:assistant-submit])]
+      (is (= "" (get-in r [:state :assistant-pane :draft])))
+      (is (= :reads (:kind (last (get-in r [:state :assistant :notes])))))))
+  (testing "a control with its meaning does what the typed word does"
+    (is (= {:kind :pending :ids []}
+           (dissoc (last (get-in (run started [:assistant-do {:control :pending}]) [:state :assistant :notes])) :t))))
+  (testing "exit ends the pane with the session"
+    (is (nil? (get-in (run started [:command {:id :exit-exploration}]) [:state :assistant-pane]))))
+  (testing "a line sent from elsewhere leaves the draft alone"
+    (is (= "half" (get-in (run started [:assistant-draft "half"] [:assistant-send "pending"])
+                          [:state :assistant-pane :draft]))))
+  (testing "the up arrow in an empty box brings back the last message"
+    (let [s (replied started)]
+      (is (= "Hi" (get-in (run s [:assistant-recall]) [:state :assistant-pane :draft])))))
+  (testing "minimizing and restoring keep the height the pane was dragged to"
+    (let [s (:state (run started [:assistant-position 40] [:assistant-minimize] [:assistant-minimize]))]
+      (is (= 40 (get-in s [:assistant-pane :position])))
+      (is (false? (get-in s [:assistant-pane :minimized?])))))
+  (testing "a suggestion's change unfolds and folds"
+    (is (= #{3} (get-in (run started [:assistant-unfold 3]) [:state :assistant-pane :unfolded])))
+    (is (= #{} (get-in (run started [:assistant-unfold 3] [:assistant-unfold 3]) [:state :assistant-pane :unfolded]))))
+  (testing "going to a suggestion shows the document at its line"
+    (let [s (:state (run (replied started) [:open-file "notes/idea.md"]))
+          r (run s [:assistant-goto 1])]
+      (is (= "docs/exploration.md" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
+      (is (= [:goto 4] (last (:fx r)))))))
+
+;; ── The suggestions in the document ────────────────────────────────────
+
+(deftest the-marks-in-the-document
+  (let [s (replied started)
+        [m] (session/marks (:assistant s))]
+    (testing "a pending suggestion shows where it would go"
+      (is (= {:id 1 :op :add :status :pending} (select-keys m [:id :op :status])))
+      (is (= (:from m) (:to m)))
+      (is (= "\"Cards.\"" (:text m))))
+    (testing "once accepted, it shows nothing"
+      (is (empty? (session/marks (:assistant (:state (run s [:assistant-send "yes"])))))))
+    (testing "an edit that touches it makes it stale, at the point it moved to, with the reason"
+      (let [id (session/buffer-id s)
+            old (get-in s [:buffers id :state])
+            doc (editor/text old)
+            at (:from m)
+            edited (editor/with-edits old [[(dec at) (inc at) "X"]])
+            [stale] (session/marks (:assistant (:state (run s [:editor-state old edited]))))]
+        (is (str/includes? doc "stated\n\n"))
+        (is (= :stale (:status stale)))
+        (is (= "#1 is stale: your edit changed this text." (:why stale)))))))
+
+(deftest going-to-a-stale-suggestion
+  (let [s (replied started)
+        id (session/buffer-id s)
+        old (get-in s [:buffers id :state])
+        at (:from (first (session/marks (:assistant s))))
+        ;; many lines above it, then an edit across it
+        edited (editor/with-edits old [[0 0 (apply str (repeat 30 "\n"))] [(dec at) (inc at) "Z"]])
+        s2 (:state (run s [:editor-state old edited]))
+        [stale] (session/marks (:assistant s2))
+        r (run s2 [:assistant-goto 1])]
+    (is (= :stale (:status stale)))
+    (is (= [:goto (inc (count (filter #{"\n"} (subs (editor/text edited) 0 (:from stale)))))]
+           (last (:fx r))))))
+
+(deftest showing-the-last-request
+  (let [s (replied started)
+        call (get-in s [:assistant :last-sent :call])
+        events (atom [])
+        h (page/page (:state (run s [:assistant-send "request"])) #(swap! events conj %))]
+    (testing "the note names the call whose request was sent last, and the pane shows it"
+      (is (= {:kind :request :call call}
+             (dissoc (last (get-in (run s [:assistant-send "request"]) [:state :assistant :notes])) :t)))
+      (is (str/includes? (text (with-class h :div "request")) "{}")))
+    (testing "before any call has ended, there is nothing to show"
+      (is (= :no-request (:kind (last (get-in (run started [:assistant-send "request"]) [:state :assistant :notes]))))))
+    (testing "an earlier call's request is no longer kept"
+      (is (str/includes? (text (page/page (assoc-in (:state (run s [:assistant-send "request"]))
+                                                    [:assistant :last-sent :call] 999)
+                                          (fn [_])))
+                         "no longer kept")))))

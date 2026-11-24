@@ -102,11 +102,11 @@
         r2 [(+ (at "I review.") 9) (+ (at "I review.") 9)]
         r3 [(at "Notes never") (+ (at "Notes never") 25)]]
     (testing "one edit per kind"
-      (is (= [(first r1) (second r1) (:text replace)] (anchors/edit-for replace r1)))
-      (is (= [(second r2) (second r2) "\n- Cards get reviewed."] (anchors/edit-for add r2)))
-      (is (= [(first r3) (second r3) ""] (anchors/edit-for delete r3))))
+      (is (= [(first r1) (second r1) (:text replace)] (anchors/edit-for doc replace r1)))
+      (is (= [(second r2) (second r2) "\n- Cards get reviewed."] (anchors/edit-for doc add r2)))
+      (is (= [(first r3) (second r3) ""] (anchors/edit-for doc delete r3))))
     (testing "several, in document order, as one change"
-      (let [{:keys [edits ids skipped]} (anchors/edits-for [{:suggestion add :range r2}
+      (let [{:keys [edits ids skipped]} (anchors/edits-for doc [{:suggestion add :range r2}
                                                             {:suggestion replace :range r1}
                                                             {:suggestion delete :range r3}])]
         (is (= [3 1 2] ids))
@@ -116,6 +116,49 @@
                     "## Unknowns\n\n")
                (apply-edits doc edits)))))
     (testing "one that overlaps an earlier one is skipped"
-      (is (= {:edits [(anchors/edit-for replace r1)] :ids [1] :skipped [4]}
-             (anchors/edits-for [{:suggestion replace :range r1}
+      (is (= {:edits [(anchors/edit-for doc replace r1)] :ids [1] :skipped [4]}
+             (anchors/edits-for doc [{:suggestion replace :range r1}
                                  {:suggestion {:id 4 :op :delete} :range [(+ 5 (first r1)) (second r1)]}]))))))
+
+(deftest the-edit-between-two-texts
+  (are [old new edit] (= edit (anchors/edit-between old new))
+    "abc"  "abc"  nil
+    "abc"  "abXc" [2 2 "X"]
+    "abc"  "ac"   [1 2 ""]
+    "abc"  "aYc"  [1 2 "Y"]
+    ""     "new"  [0 0 "new"]
+    "aaa"  "aaaa" [3 3 "a"])
+  (testing "the edit turns the old text into the new"
+    (let [old "## A\n\nsome text\n" new "## A\n\nsome other text\n"
+          [from to inserted] (anchors/edit-between old new)]
+      (is (= new (str (subs old 0 from) inserted (subs old to)))))))
+
+(deftest adding-a-paragraph
+  (let [accept (fn [d s]
+                 (let [{:keys [at]} (anchors/place d s)]
+                   (apply-edits d [(anchors/edit-for d s at)])))
+        add (fn [section text] {:op :add :section section :find "" :text text})]
+    (are [d s result] (= result (accept d s))
+      ;; an empty section, followed by a heading
+      "## A\n\n## B\n"            (add "A" "Idea.")           "## A\n\nIdea.\n\n## B\n"
+      ;; a section with a paragraph: the new one does not join it
+      "## A\n\nOne.\n\n## B\n"  (add "A" "Two.")            "## A\n\nOne.\n\nTwo.\n\n## B\n"
+      ;; a list item after a list item stays in the list
+      "## A\n\n- a\n\n## B\n"   (add "A" "- b")             "## A\n\n- a\n- b\n\n## B\n"
+      ;; a paragraph after a list is a paragraph of its own
+      "## A\n\n- a\n\n## B\n"   (add "A" "Then.")           "## A\n\n- a\n\nThen.\n\n## B\n"
+      ;; the last section, at the end of the document
+      "## A\n\nOne.\n"            (add "A" "Two.")            "## A\n\nOne.\n\nTwo.\n"
+      ;; after an item in the middle of a list
+      "## A\n\n- a\n- c\n"       {:op :add :section "A" :find "- a" :text "- b"}
+      "## A\n\n- a\n- b\n- c\n")))
+
+(deftest the-point-of-a-stale-suggestion
+  (let [s {:at [10 20] :version 0}]
+    (are [changes p] (= p (anchors/point-now s changes))
+      []                                              10
+      [{:version 1 :edits [[0 0 "abc"]]}]             13
+      [{:version 1 :edits [[12 15 "x"]]}]             10
+      [{:version 1 :edits [[5 12 "x"]]}]              6
+      [{:version 1 :edits [[0 2 ""]] } {:version 2 :edits [[30 31 ""]]}] 8)
+    (is (nil? (anchors/point-now {:at nil :version 0} [])))))

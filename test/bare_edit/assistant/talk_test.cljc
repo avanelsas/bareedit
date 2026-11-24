@@ -11,13 +11,13 @@
 (defn- call
   "A talk call with the id `id` and the cut `from`, the id of the first talk call it sent."
   [id from]
-  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from
-   :message {:role "user" :content [{:type "text" :text (str "message " id)}]}})
+  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from})
 
 (defn- reply
   "The reply to the call `id`, with `input` tokens read from the cache."
   [id input]
   {:t id :call id :stop-reason "end_turn" :stopped false
+   :message {:role "user" :content [{:type "text" :text (str "message " id)}]}
    :usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
    :content [{:type "thinking" :thinking "" :signature (str "sig" id)}
              {:type "text" :text (str "reply " id)}]})
@@ -121,7 +121,7 @@
                                  (talk/earlier-messages session request prompt-of)))]
     (testing "every earlier call sends its message and its reply, thinking included"
       (is (= 6 (count (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
-      (is (= (:message (call 1 nil)) (first (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
+      (is (= (:message (reply 1 0)) (first (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
       (is (= [["text"] ["thinking" "text"] ["text"] ["thinking" "text"] ["text"] ["thinking" "text"]]
              (types {:prompt "talk" :from 1}))))
     (testing "after the cut moved, the calls before it are left out and the rest lose their thinking"

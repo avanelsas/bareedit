@@ -7,13 +7,13 @@
   - `:talk`, the turns: `{:t :role :call :text}` for the developer, and
     `{:t :role :call :move :text :suggestion}` for the assistant
   - `:notes`, `{:t :text :kind}` for each line the editor writes in the pane
-  - `:calls`, `{:t :id :recipe :version :document :files :from :message}` for each call to
-    the model, with `:from` the id of the first talk call whose message it sent, its own
-    id when it sent no earlier one, and `:message` the newest message exactly as it was
-    sent
-  - `:replies`, one for each call that ended: `{:t :call :content :usage :stop-reason
-    :stopped}`, with `:content` the content blocks exactly as returned, or
-    `{:t :call :error}` when the call failed
+  - `:calls`, `{:t :id :recipe :version :document :files :from}` for each call to the
+    model, with `:from` the id of the first talk call whose message it sent, its own id
+    when it sent no earlier one
+  - `:replies`, one for each call that ended: `{:t :call :message :content :usage
+    :stop-reason :stopped}`, with `:message` the newest message exactly as the server
+    sent it, and `:content` the content blocks exactly as returned, or `{:t :call :error}`
+    when the call failed
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
   - `:reviews`, `{:t :id :call :scope :points :readiness}` for each review
@@ -203,7 +203,7 @@
   "The earlier messages of a request in `session`, exactly as they were sent and returned.
   `request` is `{:prompt :from}`, see [[thinking-valid?]], and `prompt-of` gives the
   system prompt of a recipe. For each talk call from the one with the id `:from` on: its
-  `:message`, then an assistant message with its reply's `:content`. The thinking blocks
+  reply's `:message`, then an assistant message with the reply's `:content`. The thinking blocks
   are left out unless the reply [[finished?]] and [[thinking-valid?]] says yes. When
   `:from` names the new call itself, there are no earlier messages."
   [session request prompt-of]
@@ -211,7 +211,7 @@
             (let [reply (reply-of session (:id call))
                   made {:prompt (prompt-of (:recipe call)) :from (:from call)}
                   keep? (and (finished? reply) (thinking-valid? made request))]
-              [(:message call)
+              [(:message reply)
                {:role "assistant"
                 :content (if keep? (:content reply) (without-thinking (:content reply)))}]))
           (drop-while #(not= (:from request) (:id %)) (talk-calls session))))
