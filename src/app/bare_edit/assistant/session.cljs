@@ -77,7 +77,7 @@
              :when (#{:pending :conflicting :stale} status)
              :let [[from to] (if (= :stale status)
                                (let [p (anchors/point-now sugg (:changes a))] [p p])
-                               (:range (anchors/anchor-now sugg (:changes a))))]]
+                               (:range (talk/anchor-of a sugg)))]]
          (cond-> (assoc (select-keys sugg [:id :op :text]) :status status :from from :to to)
            (not= :pending status)
            (assoc :why (notes/text (merge {:kind :not-answered :id (:id sugg) :reason status}

@@ -429,3 +429,17 @@
     (testing "it answers the latest reply that ended, and is not queued for the next one"
       (is (= :accepted (:decision (talk/decision-of (get-in r [:state :assistant]) 1))))
       (is (nil? (get-in r [:state :assistant :queued]))))))
+
+(deftest renaming-the-document
+  (let [s0 (:state (replied (:state (started connected)) "Hi" idea))
+        save (first (filter #(= :save (:op %)) (vals (:pending s0))))
+        s (:state (run s0 (reply-to save :ok {:version "v1"})))
+        r (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])
+        s2 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
+    (testing "the session follows its document to the new path"
+      (is (= "docs/idea-talk.md" (get-in s2 [:assistant :path])))
+      (is (some? (session/document-state s2))))
+    (testing "a suggestion is still accepted into it"
+      (let [s3 (:state (run s2 [:assistant-send "yes"]))]
+        (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:assistant :notes]))))))
+        (is (str/includes? (document s3) "Flashcards from my notes."))))))

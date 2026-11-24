@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.talk-test
   "Tests what follows from the facts of a session.
   That is the moment, the cut, the messages sent, the cost and the exit."
-  (:require [bare-edit.assistant.talk :as talk]
+  (:require [bare-edit.assistant.anchors :as anchors]
+            [bare-edit.assistant.talk :as talk]
             [clojure.test :refer [are deftest is testing]]))
 
 (def ^:private doc
@@ -156,3 +157,19 @@
       (is (= {:pending 2 :new 1} (talk/exit-outcome checked)))))
   (testing "with nothing pending, the session can close"
     (is (= :close (talk/exit-outcome (update session :decisions conj {:t 40 :suggestion 2 :decision :rejected}))))))
+
+(deftest following-only-the-new-changes
+  (let [s {:id 1 :at [10 20] :version 0}
+        edit (fn [v e] {:version v :by :developer :edits [e]})
+        steps [(edit 1 [0 0 "ab"]) (edit 2 [30 31 ""]) (edit 3 [15 15 "x"]) (edit 4 [0 0 "c"])]
+        sessions (reductions (fn [sess c] (update sess :changes conj c))
+                             {:changes [] :suggestions [s]}
+                             steps)]
+    (testing "after each change, the kept answer is the one computed from the start"
+      (doseq [sess sessions]
+        (is (= (anchors/anchor-now s (:changes sess)) (talk/anchor-of sess s)))))
+    (testing "a touched anchor stays touched"
+      (is (:touched (talk/anchor-of (last sessions) s))))
+    (testing "changes that do not go on from those seen are followed from the start"
+      (let [other {:changes [(edit 1 [0 0 "zzz"])] :suggestions [s]}]
+        (is (= {:range [13 23]} (talk/anchor-of other s)))))))

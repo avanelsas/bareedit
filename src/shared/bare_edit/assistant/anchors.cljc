@@ -117,21 +117,34 @@
       {:range [(map-position a edits true)
                (map-position b edits (= a b))]})))
 
+(defn follow-changes
+  "Where an anchor is after `changes`, from where it was before them, `result`.
+  `result` is `{:range r}` or `{:touched change}`, and so is the answer. A touched anchor
+  stays touched, so later changes do not matter to it. Following all changes at once, or
+  some and then the rest, gives the same answer."
+  [result changes]
+  (reduce (fn [result c]
+            (if (:range result)
+              (let [next (follow (:range result) c)]
+                (if (:touched next) (reduced next) next))
+              (reduced result)))
+          result
+          changes))
+
+(defn changes-after
+  "The changes of `changes` with a version after the suggestion `s` was made."
+  [s changes]
+  (filter #(> (:version %) (:version s)) changes))
+
 (defn anchor-now
   "Where the suggestion `s` is in the current document, given the session's `changes`.
   Follows `:at` through each change with a version after the suggestion's `:version`.
   Returns `{:range r}`, `{:touched change}` for the first change that touched it, or
   `{:unplaced true}` when `s` has no `:at`."
-  [{:keys [at version]} changes]
+  [{:keys [at] :as s} changes]
   (if (nil? at)
     {:unplaced true}
-    (reduce (fn [result c]
-              (if (:range result)
-                (let [next (follow (:range result) c)]
-                  (if (:touched next) (reduced next) next))
-                (reduced result)))
-            {:range at}
-            (filter #(> (:version %) version) changes))))
+    (follow-changes {:range at} (changes-after s changes))))
 
 (defn- point-after
   "Where the position `p` is after `edits`, also when an edit changes text around it.
@@ -165,6 +178,20 @@
     (or (and (< a d) (< c b))
         (= a b c d))))
 
+(defn status-at
+  "What the suggestion `s` is now, given `now`, where it is now, see [[status]].
+  `now` is what [[anchor-now]] gives. With a `decision`, it is not needed. `earlier` are
+  the suggestions its call made before it."
+  [s decision now earlier]
+  (let [clash (when (:at s)
+                (first (filter #(and (:at %) (overlap? (:at %) (:at s))) earlier)))]
+    (cond
+      decision        {:status (:decision decision)}
+      (:unplaced now) {:status :unplaced}
+      (:touched now)  {:status :stale :by (:by (:touched now)) :version (:version (:touched now))}
+      clash           {:status :conflicting :with (:id clash)}
+      :else           {:status :pending :range (:range now)})))
+
 (defn status
   "What the suggestion `s` is now, as a map with `:status` and its reason.
   `decision` is the developer's latest `{:decision}` on it, or `nil`. `changes` are all
@@ -175,17 +202,11 @@
   - `{:status :unplaced}` when it has no `:at`
   - `{:status :stale :by :version}` when a change touched it, naming that change
   - `{:status :conflicting :with id}` when it overlaps an earlier suggestion of its call
-  - `{:status :pending :range r}` otherwise, with where it is now"
+  - `{:status :pending :range r}` otherwise, with where it is now
+
+  See [[status-at]], which takes where the suggestion is now instead of the changes."
   [s decision changes earlier]
-  (let [now (anchor-now s changes)
-        clash (when (:at s)
-                (first (filter #(and (:at %) (overlap? (:at %) (:at s))) earlier)))]
-    (cond
-      decision        {:status (:decision decision)}
-      (:unplaced now) {:status :unplaced}
-      (:touched now)  {:status :stale :by (:by (:touched now)) :version (:version (:touched now))}
-      clash           {:status :conflicting :with (:id clash)}
-      :else           {:status :pending :range (:range now)})))
+  (status-at s decision (when-not decision (anchor-now s changes)) earlier))
 
 ;; ── Accepting ──────────────────────────────────────────────────────────
 

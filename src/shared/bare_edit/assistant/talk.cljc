@@ -92,13 +92,42 @@
   [session id]
   (last (filter #(= id (:suggestion %)) (:decisions session))))
 
+(def ^:private anchors-seen
+  "Where each suggestion's anchor was after the changes seen last, by the suggestion.
+  Each entry is `[n last-change answer]`: the number of changes seen, the last of them,
+  and [[bare-edit.assistant.anchors/anchor-now]]'s answer for them. The changes of a
+  session only grow, so the next answer follows only the changes after those. The map
+  lets go of a suggestion once nothing else holds it."
+  #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
+
+(defn anchor-of
+  "Where the suggestion `s` is in the current document of `session`, following new changes.
+  The answer is the one [[bare-edit.assistant.anchors/anchor-now]] gives, but only the
+  changes not seen yet are followed. An answer kept from earlier is used only when the changes it saw still begin the
+  session's changes, so a different list of changes is followed from the start."
+  [session s]
+  (let [changes (vec (:changes session))
+        n (count changes)
+        [seen-n seen-last answer] (.get ^java.util.Map anchors-seen s)
+        known? (and seen-n (pos? seen-n) (<= seen-n n) (identical? seen-last (nth changes (dec seen-n))))
+        answer (cond
+                 (nil? (:at s)) {:unplaced true}
+                 known?         (anchors/follow-changes answer (anchors/changes-after s (subvec changes seen-n)))
+                 :else          (anchors/anchor-now s changes))]
+    (when (pos? n)
+      #?(:cljs (.set anchors-seen s [n (peek changes) answer])
+         :clj  (.put ^java.util.Map anchors-seen s [n (peek changes) answer])))
+    answer))
+
 (defn suggestion-status
   "The status of the suggestion `s` in `session`, see [[bare-edit.assistant.anchors/status]].
   The points that can conflict with `s` are those its call made before it. They are known
-  as soon as `s` arrives, before the review it belongs to has ended."
+  as soon as `s` arrives, before the review it belongs to has ended. Where it is now comes
+  from [[anchor-of]], which follows only the changes it has not seen."
   [session s]
-  (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))]
-    (anchors/status s (decision-of session (:id s)) (:changes session) earlier)))
+  (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
+        decision (decision-of session (:id s))]
+    (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier)))
 
 (defn pending
   "The pending suggestions of `session`, each as `{:suggestion s :range r}`.
