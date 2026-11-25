@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.context-test
   "Tests that a call's files are read in one place, a buffer's text over the disk."
   (:require [bare-edit.assistant.context :as context]
+            [bare-edit.assistant.index :as index]
             [bare-edit.protocol :as p]
             [babashka.fs :as fs]
             [clojure.test :refer [deftest is testing]]))
@@ -25,7 +26,7 @@
                        "notes/b.md" "B"})
         read-text (context/reader root {"src/a.clj" "(ns a) ; in the buffer"})
         parts (context/fill {:read {:source "src/a.clj" :files ["notes/b.md"]} :buffers {"x" "y"} :text "How?"}
-                            :coding read-text never)]
+                            :coding read-text never {:paths [] :cache (index/new-cache)})]
     (testing "a file open in a buffer goes as the buffer, another as on disk"
       (is (= {:path "src/a.clj" :text "(ns a) ; in the buffer"} (:source parts)))
       (is (= [{:path "notes/b.md" :text "B"}] (:files parts))))
@@ -36,12 +37,12 @@
       (is (not (contains? parts :buffers)))
       (is (not (contains? parts :read))))
     (testing "a document assistant gets its files read, and nothing about code"
-      (let [doc (context/fill {:read {:files ["notes/b.md"]} :document "# E"} :exploration read-text never)]
+      (let [doc (context/fill {:read {:files ["notes/b.md"]} :document "# E"} :exploration read-text never {:paths [] :cache (index/new-cache)})]
         (is (= [{:path "notes/b.md" :text "B"}] (:files doc)))
         (is (not (contains? doc :deps)))))
     (testing "without a spec there is none, and a missing file says it could not be read"
       (let [bare (project {"src/a.clj" "(ns a)"})
-            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader bare {}) never)]
+            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader bare {}) never {:paths [] :cache (index/new-cache)})]
         (is (nil? (:spec parts)))
         (is (= [] (:deps parts)))
         (is (= context/unreadable (:text (first (:files parts)))))))))

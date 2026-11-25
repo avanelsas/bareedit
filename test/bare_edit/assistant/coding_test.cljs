@@ -105,7 +105,7 @@
       (is (some #(= {:kind :new-thread :name "merge-settings" :path "src/app/settings.clj"} (dissoc % :t)) (:notes a))))
     (testing "the call names the coding assistant, the form, its lines and the level"
       (is (= [:coding :talk] [(:assistant req) (:recipe req)]))
-      (is (= {:path "src/app/settings.clj" :lines "3-5" :name "merge-settings"
+      (is (= {:path "src/app/settings.clj" :lines [3 5] :name "merge-settings"
               :text "(defn merge-settings\n  [defaults user]\n  (merge defaults user))"}
              (get-in req [:parts :focus])))
       (is (= "Direction" (get-in req [:parts :level])))

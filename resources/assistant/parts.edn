@@ -16,6 +16,7 @@
  :diff         "<diff since the last review>\n{diff}\n</diff>"
  :deps         "{deps}"
  :spec         "<spec path=\"{path}\">\n{text}\n</spec>"
+ :signatures   "<signatures of what the source uses from the project>\n{signatures}\n</signatures>"
  :source       "<source path=\"{path}\">\n{text}\n</source>"
  :focus        "<asked-about path=\"{path}\" lines=\"{lines}\" name=\"{name}\">\n{text}\n</asked-about>"
  :level        "Answer at the level {level}. Never above it."}

@@ -82,7 +82,8 @@
     :else           nil))
 
 (defn lines-text
-  "The lines `from` to `to` of a scope, as text, such as `12-30` or `12`."
+  "The lines `from` to `to` of a scope, as the words a prompt shows, such as `12-30` or `12`.
+  It is only for showing: a program keeps the lines as numbers."
   [from to]
   (if (= from to) (str from) (str from "-" to)))
 

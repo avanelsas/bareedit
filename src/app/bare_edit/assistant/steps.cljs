@@ -177,7 +177,8 @@
 
 (defn- scope-now
   "What a question asked now in the state `s` is about, from the open tab, or `nil`.
-  It is `{:path :from :to :text :name :lines}`: the selection, or else the top-level form at
+  It is `{:path :from :to :text :name :lines}`, where `:lines` is `[from to]`, numbers from
+  1: the selection, or else the top-level form at
   the cursor, or else the cursor's place, see [[bare-edit.editor/scope-at]]. `:name` is the
   var the form that holds it defines, when it is a `def` form."
   [s]
@@ -187,7 +188,7 @@
             doc (editor/text state)]
         {:path path :from from :to to :text text
          :name (threads/defined-name form)
-         :lines (threads/lines-text (line-of doc from) (line-of doc to))}))))
+         :lines [(line-of doc from) (line-of doc to)]}))))
 
 (defn- new-thread
   "Returns the result `r` with a new thread about `scope`, at Direction, and a note that says so."

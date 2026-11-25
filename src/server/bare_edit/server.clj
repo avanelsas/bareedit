@@ -4,8 +4,10 @@
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
   (:require [bare-edit.assistant.context :as context]
+            [bare-edit.assistant.index :as index]
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.transport :as transport]
+            [bare-edit.assistants :as assistants]
             [bare-edit.config :as config]
             [bare-edit.files :as files]
             [bare-edit.nrepl :as nrepl]
@@ -190,7 +192,7 @@
                                 (swap! assistant-calls dissoc k)
                                 (reply! (call-reply id built r)))}))))
 
-(defmethod handle :assistant/call [{:keys [root config-file assistant-data] :as ctx} {:keys [id assistant recipe parts]}]
+(defmethod handle :assistant/call [{:keys [root config-file assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
   (let [settings (:assistant (config/check (config/read-file config-file)))
         key (api-key ctx settings)
         data @assistant-data
@@ -205,7 +207,10 @@
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
       (let [read-text (context/reader root (:buffers parts))
-            built (request/build assistant recipe (context/fill parts assistant read-text never-send) settings data)]
+            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root)))
+                     :cache index-cache}
+            built (request/build assistant recipe (context/fill parts assistant read-text never-send project)
+                                 settings data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
           (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
@@ -373,11 +378,12 @@
   the client for the project's nREPLs, `:assistant-data`, the data requests to the model
   are built from, `:url`, and `:stop`, a function that stops the server and closes the
   REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests, replace the
-  model's API address and the reading of the environment. Three entries are places, not
+  model's API address and the reading of the environment. Four entries are places, not
   values: `:pages`, an atom of the open pages that each connection changes as it opens and
   closes, `:assistant-calls`, an atom of the running calls to the model by channel and
-  id, and `:stopping`, a promise delivered once the last page has closed and none opened
-  in the wait."
+  id, `:index-cache`, an atom of the readings of the project's code, kept until a file's
+  text changes, and `:stopping`, a promise delivered once the last page has closed and
+  none opened in the wait."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
@@ -391,6 +397,7 @@
                             :pages (atom {:open #{} :closes 0})
                             :assistant-calls (atom {})
                             :assistant-data (delay (request/load-data))
+                            :index-cache (index/new-cache)
                             :stopping (promise)))
     (assoc @ctx
            :url (str "http://127.0.0.1:" port "/?token=" token)

@@ -143,9 +143,10 @@
 (deftest a-coding-talk-call
   (let [parts {:talk [] :result nil :text "How should this merge?"
                :level "Shape"
-               :focus {:path "src/a.clj" :lines "3-5" :name "merge-settings" :text "(defn merge-settings [a b])"}
+               :focus {:path "src/a.clj" :lines [3 5] :name "merge-settings" :text "(defn merge-settings [a b])"}
                :source {:path "src/a.clj" :text "(ns a)"}
                :deps [{:path "deps.edn" :text "{}"}]
+               :signatures "app.paths/inside? [root rel]\n  Whether it is inside."
                :spec nil :files []}
         {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
         text (str/join "\n" (map :text (:content message)))]
@@ -159,6 +160,7 @@
     (testing "the message holds the dependencies, the file, the form asked about and the level"
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))
+      (is (str/includes? text "<signatures of what the source uses from the project>\napp.paths/inside? [root rel]"))
       (is (str/includes? text "<asked-about path=\"src/a.clj\" lines=\"3-5\" name=\"merge-settings\">"))
       (is (str/includes? text "Answer at the level Shape. Never above it."))
       (is (not (str/includes? text "<spec"))))

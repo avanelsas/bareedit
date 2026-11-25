@@ -79,7 +79,8 @@
   "The text of the part `k` with the value `v`, worded by `wording`.
   Returns `nil` to leave the part out. A part whose wording has nothing to fill in is
   always there. A `nil` value, and an empty list of files, leave a part out. `:result` is
-  `{:id :status}`. `:files` and `:deps` are lists of `{:path :text}`, each worded with
+  `{:id :status}`. `:focus` holds its `:lines` as `[from to]`, worded as `3-6`, or `7` for
+  one line. `:files` and `:deps` are lists of `{:path :text}`, each worded with
   `:file`. `:pending` is a list of `{:id :op :section :text}`, each worded with
   `:pending-item`, or `:no-pending` when it is empty. Any other map fills the names of its
   wording."
@@ -91,6 +92,7 @@
       :else
       (case k
         :result  (fill template (update v :status name))
+        :focus   (fill template (update v :lines #(apply threads/lines-text %)))
         (:files :deps) (when (seq v)
                          (str/join "\n\n" (map #(fill (:file wording) %) v)))
         :pending (fill template {:pending (if (seq v)

@@ -14,7 +14,7 @@
                            bare-edit.assistant.talk-test bare-edit.assistant.notes-test bare-edit.assistant.diff-test bare-edit.assistant.request-test
                            bare-edit.assistant.stream-test bare-edit.assistant.transport-test
                            bare-edit.assistant.calls-test bare-edit.assistant.threads-test
-                           bare-edit.assistant.privacy-test bare-edit.assistant.context-test
+                           bare-edit.assistant.privacy-test bare-edit.assistant.context-test bare-edit.assistant.index-test
                            bare-edit.github-pages-demo.snapshot-test]]
                  (apply require nss)
                  (let [{:keys [fail error]} (apply t/run-tests nss)]

@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.calls-test
   "Tests the server's calls to the model, from request to events to reply.
   They run against a fake API on this machine."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.index :as index]
+            [bare-edit.assistant.request :as request]
             [bare-edit.protocol :as p]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
@@ -25,6 +26,7 @@
      :reply!          #(swap! sent conj %)
      :assistant-calls (atom {})
      :assistant-data  (delay (request/load-data))
+     :index-cache     (index/new-cache)
      :assistant-url   url
      :getenv          {"ANTHROPIC_API_KEY" key}}))
 

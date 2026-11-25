@@ -54,7 +54,7 @@
                             :schema :coding-reply
                             :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
                             :prefix [:talk]
-                            :parts  [:result :deps :spec :files :source :focus :level :text]
+                            :parts  [:result :deps :spec :signatures :files :source :focus :level :text]
                             :stream [{:key :text :send :growing :event :assistant/text}
                                      {:key :suggestion :send :complete :event :assistant/suggestion
                                       :started :assistant/suggestion-follows}]}}}

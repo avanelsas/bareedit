@@ -1,0 +1,92 @@
+(ns bare-edit.assistant.index-test
+  "Tests the static reading of a project's code, and the signatures a file uses."
+  (:require [bare-edit.assistant.context :as context]
+            [bare-edit.assistant.index :as index]
+            [bare-edit.protocol :as p]
+            [babashka.fs :as fs]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(def ^:private paths-src
+  "A namespace that others use."
+  "(ns app.paths\n  (:require [clojure.string :as str]))\n\n(defn inside?\n  \"Whether `rel` is inside `root`.\n  It compares whole segments.\"\n  [root rel]\n  (str/starts-with? rel root))\n\n(defn- helper [x] x)\n\n(defn join\n  ([a] a)\n  ([a b] (str a \"/\" b)))\n\n(def separator \"The separator.\" \"/\")\n")
+
+(def ^:private files-src
+  "A namespace that uses app.paths through an alias and a refer."
+  "(ns app.files\n  (:require [app.paths :as paths :refer [join]]\n            [clojure.string :as str]))\n\n(defn save!\n  [root rel text]\n  (when (paths/inside? root rel)\n    (spit (join root rel) (str/trim text))))\n\n#?(:clj (defn host [] :jvm) :cljs (defn host [] :js))\n")
+
+(deftest reading-a-file
+  (let [r (index/reading "src/app/paths.clj" paths-src)]
+    (is (= "app.paths" (:ns r)))
+    (testing "each definition, with its arglists, docstring and privacy"
+      (is (= {:name "inside?" :private false :line 4 :arglists ["[root rel]"]
+              :doc "Whether `rel` is inside `root`.\n  It compares whole segments."}
+             (first (:defs r))))
+      (is (:private (second (:defs r))))
+      (is (= ["[a]" "[a b]"] (:arglists (nth (:defs r) 2))))
+      (is (= "The separator." (:doc (nth (:defs r) 3))))))
+  (let [r (index/reading "src/app/files.cljc" files-src)]
+    (testing "a var of another namespace is found through its alias and through a refer"
+      (is (= #{{:ns "app.paths" :name "inside?" :form [5 8]}
+               {:ns "app.paths" :name "join" :form [5 8]}
+               {:ns "clojure.string" :name "trim" :form [5 8]}}
+             (set (:uses r)))))
+    (testing "a reader conditional is read in its Clojure branch"
+      (is (some #(= "host" (:name %)) (:defs r)))))
+  (testing "a ClojureScript file is read in its branch, with its tagged literals"
+    (let [r (index/reading "src/app/view.cljs" "(ns app.view)\n(defn opts [] #js {:a 1})\n#?(:cljs (defn only-js []))")]
+      (is (nil? (:problem r)))
+      (is (= ["opts" "only-js"] (map :name (:defs r))))))
+  (testing "a file that cannot be read says why, and defines nothing"
+    (let [r (index/reading "src/bad.clj" "(defn broken [x")]
+      (is (string? (:problem r)))
+      (is (= [] (:defs r))))))
+
+(deftest the-signatures-a-file-uses
+  (let [project [(index/reading "src/app/paths.clj" paths-src)
+                 (index/reading "src/app/files.cljc" files-src)]
+        sigs (index/signatures (second project) project)]
+    (testing "only the project's definitions the file uses, without private ones"
+      (is (= [{:ns "app.paths"
+               :defs [{:name "inside?" :arglists ["[root rel]"]
+                       :doc "Whether `rel` is inside `root`.\n  It compares whole segments."}
+                      {:name "join" :arglists ["[a]" "[a b]"]}]}]
+             sigs)))
+    (testing "as text, a qualified name and its arglists, with the docstring under it"
+      (is (str/starts-with? (index/signatures-text sigs)
+                            "app.paths/inside? [root rel]\n  Whether `rel` is inside `root`.\n  It compares whole segments.")))))
+
+(deftest a-coding-call-gets-the-signatures
+  (let [root (str (fs/create-temp-dir {:prefix "bareedit-index-"}))
+        write (fn [rel text] (fs/create-dirs (fs/parent (fs/path root rel))) (spit (str (fs/path root rel)) text))]
+    (write "src/app/paths.clj" paths-src)
+    (write "src/app/files.cljc" files-src)
+    (let [paths {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
+          parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
+                              (context/reader root {}) (:never-send p/default-assistant) paths)]
+      (is (str/includes? (:signatures parts) "app.paths/inside? [root rel]")))
+    (testing "with a form asked about, only what the forms on its lines use"
+      (let [ask (fn [lines text]
+                  (:signatures (context/fill {:read {:source "src/app/files.cljc" :files []}
+                                              :focus {:path "src/app/files.cljc" :name "" :lines lines :text text}}
+                                             :coding (context/reader root {}) (:never-send p/default-assistant)
+                                             {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)})))]
+        (is (nil? (ask [10 10] "(defn host [] :jvm)")))
+        (is (str/includes? (ask [5 8] "(defn save! ...)") "app.paths/inside? [root rel]"))
+        (testing "a selection inside a form gets what that whole form uses"
+          (is (str/includes? (ask [7 7] "(paths/inside? root rel)") "app.paths/join")))
+        (testing "a place with no code gets what the whole file uses"
+          (is (str/includes? (ask [3 3] "") "app.paths/inside? [root rel]")))))
+    (testing "an unsaved buffer is read as it shows, so a new call shows up at once"
+      (let [edited (str/replace paths-src "[root rel]" "[root rel opts]")
+            parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
+                                (context/reader root {"src/app/paths.clj" edited})
+                                (:never-send p/default-assistant)
+                                {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)})]
+        (is (str/includes? (:signatures parts) "app.paths/inside? [root rel opts]"))))))
+
+(deftest a-form-is-known-by-its-lines
+  (testing "a defmethod's uses are found, whatever its name means elsewhere"
+    (let [r (index/reading "a.clj" "(ns a (:require [b :as b]))\n(defmulti area :shape)\n(defmethod area :circle\n  [c]\n  (b/pi-times (:r c)))\n")]
+      (is (= [{:ns "b" :name "pi-times" :form [3 5]}] (:uses (index/used-in r [4 4])))))))
+
