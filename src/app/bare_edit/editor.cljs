@@ -809,6 +809,24 @@
                 (.sliceDoc state (.-from node) (.-to node)))))
           [-1 1])))
 
+(declare top-form-range)
+
+(defn scope-at
+  "What a question about code is about in `state`, as `{:from :to :text :form}`.
+  It is the selection when there is one, else the top-level form at the cursor, else the
+  cursor's place between forms, with no text. `:form` is the text of the top-level form
+  that holds the start, which names what the scope is about, or `nil` between forms."
+  [^js state]
+  (let [sel  (.. state -selection -main)
+        from (.-from sel)
+        to   (.-to sel)
+        [tf tt :as top] (top-form-range state from)
+        form (when top (.sliceDoc state tf tt))]
+    (cond
+      (< from to) {:from from :to to :text (.sliceDoc state from to) :form form}
+      top         {:from tf :to tt :text form :form form}
+      :else       {:from from :to from :text "" :form nil})))
+
 (defn- changed-range
   "The part of the string `old` that differs from the string `new`.
   Returns `{:from :to :insert}`, found by skipping the start and the end the two share."

@@ -25,12 +25,15 @@
   (:require [bare-edit.assistant.anchors :as anchors]
             [bare-edit.assistant.diff :as diff]
             [bare-edit.assistant.input :as input]
+            [bare-edit.assistant.privacy :as privacy]
             [bare-edit.assistant.session :as session]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.model :as model]
+            [bare-edit.protocol :as p]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
@@ -132,8 +135,11 @@
   "Why no call can be sent from the state `s` now, as `[kind values]` of a note, or `nil`."
   [s]
   (cond
-    (nil? (session/document-state s)) [:closed {:path (get-in s [:assistant :path]) :for :talk}]
-    (not (steps/connected? s))        [:not-connected nil]))
+    (and (assistants/document (get-in s [:assistant :kind])) (nil? (session/document-state s)))
+    [:closed {:path (get-in s [:assistant :path]) :for :talk}]
+
+    (not (steps/connected? s))
+    [:not-connected nil]))
 
 (defn- call-model
   "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
@@ -146,7 +152,7 @@
         id (steps/next-request-id s)
         limit (get-in s [:assistant-settings :talk-limit] default-talk-limit)
         from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
-        document (editor/text (session/document-state s))
+        document (some-> (session/document-state s) editor/text)
         files (talk/files-now (:reads a))]
     (-> r
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
@@ -160,9 +166,84 @@
   {:talk     (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
    :result   (talk/last-result a)
    :text     text
-   :files    files
+   :read     {:files files}
    :document document
    :pending  (pending-part a)})
+
+(defn line-of
+  "The line of the position `pos` in the text `text`, from 1."
+  [text pos]
+  (inc (count (filter #(= "\n" %) (subs text 0 (min pos (count text)))))))
+
+(defn- scope-now
+  "What a question asked now in the state `s` is about, from the open tab, or `nil`.
+  It is `{:path :from :to :text :name :lines}`: the selection, or else the top-level form at
+  the cursor, or else the cursor's place, see [[bare-edit.editor/scope-at]]. `:name` is the
+  var the form that holds it defines, when it is a `def` form."
+  [s]
+  (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
+    (when (and (string? path) state)
+      (let [{:keys [from to text form]} (editor/scope-at state)
+            doc (editor/text state)]
+        {:path path :from from :to to :text text
+         :name (threads/defined-name form)
+         :lines (threads/lines-text (line-of doc from) (line-of doc to))}))))
+
+(defn- new-thread
+  "Returns the result `r` with a new thread about `scope`, at Direction, and a note that says so."
+  [r scope]
+  (let [id (inc (count (get-in r [:state :assistant :threads])))]
+    (-> r
+        (add :threads {:id id :scope scope})
+        (note :new-thread (select-keys scope [:name :path])))))
+
+(defn- with-thread
+  "Returns the result `r` with a thread for a question about `scope`.
+  The current thread goes on when the scope is about the same thing, see
+  [[bare-edit.assistant.threads/same?]], or when there is no scope. Otherwise a new one starts."
+  [r scope]
+  (let [t (threads/current (get-in r [:state :assistant]))]
+    (if (and t (or (nil? scope) (threads/same? (:scope t) scope)))
+      r
+      (new-thread r scope))))
+
+(defn- open-buffers
+  "The text of each buffer of the state `s` open on one of the paths `paths`, by path.
+  A call sends these, so a file with unsaved edits goes as the developer sees it."
+  [s paths]
+  (let [wanted (set (remove nil? paths))]
+    (into {} (for [[_ {:keys [path state]}] (:buffers s)
+                   :when (and state (wanted path))]
+               [path (editor/text state)]))))
+
+(defn- coding-parts
+  "The parts of a coding chat call that says `text` about `scope`, in the state `s`.
+  `scope` is what the question is about as it is now, not as it was when its thread
+  started. The parts name it, the thread's level, and under `:read` the paths the server
+  reads: the scope's file and the files read. The server also reads the dependencies and
+  the spec, and takes the text of an open buffer over the disk, so the call is the files
+  as the developer sees them now."
+  [s text scope {:keys [a from files]}]
+  (let [thread (threads/current a)
+        level (threads/level-info (threads/level a (:id thread)))
+        deps (get-in assistants/assistants [(:kind a) :deps])
+        spec (get-in documents/kinds [:spec :default-path])]
+    {:talk    (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+     :text    text
+     :level   (:title level)
+     :focus   (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))
+     :read    {:source (:path scope) :files files}
+     :buffers (open-buffers s (concat [(:path scope) spec] deps files))}))
+
+(defn- talk-call
+  "Returns the result `r` with a talk call that says `text`, about `scope`, sent.
+  It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]."
+  [{s :state :as r} text scope]
+  (call-model r :talk
+              (if (assistants/levels? (get-in s [:assistant :kind]))
+                #(coding-parts s text scope %)
+                #(talk-parts text %))
+              nil))
 
 (defn- say
   "Returns the result `r` after the developer said `text` to the model.
@@ -174,9 +255,12 @@
       (steps/change r update :assistant assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
       (if-let [[kind values] (cannot-call s)]
         (note r kind values)
-        (-> r
-            (add :talk {:role :developer :call (steps/next-request-id s) :text text})
-            (call-model :talk #(talk-parts text %) nil))))))
+        (let [scope (when (assistants/levels? (:kind a)) (scope-now s))]
+          (-> r
+              (cond-> (assistants/levels? (:kind a)) (with-thread scope))
+              (add :talk (cond-> {:role :developer :call (steps/next-request-id s) :text text}
+                           scope (assoc :scope scope)))
+              (talk-call text scope)))))))
 
 (defn- send-queued
   "Returns the result `r` with the waiting message sent, when there is one."
@@ -205,7 +289,8 @@
 
 (defn- start
   "Returns the result `r` with the assistant `assistant` started, from the open tab.
-  When the open tab holds a document of the assistant's kind, the session continues it at
+  An assistant bound to no document, the coding assistant, opens its pane at once. For a
+  document assistant, when the open tab holds a document of the assistant's kind, the session continues it at
   once, a note says so, and \"Where were we?\" goes to the model. Otherwise the path of a
   new document is asked for. The question keeps as `:starts-from` the document in the open
   tab when it is of the kind the new one starts from, and as `:passed-over` any other
@@ -215,7 +300,15 @@
   (if-let [open (:assistant s)]
     (steps/toast r :info (assistants/open-text (:kind open)))
     (let [document (assistants/document assistant)]
-      (if-let [[path state] (open-document s document)]
+      (cond
+        (nil? document)
+        (-> r
+            (begin assistant nil nil)
+            (note (get-in assistants/assistants [assistant :opening]))
+            to-pane)
+
+        :else
+        (if-let [[path state] (open-document s document)]
         (-> r
             (begin assistant path state)
             (note :continuing {:path path})
@@ -227,7 +320,7 @@
           (steps/change r steps/ask (cond-> {:kind :new-document :assistant assistant
                                              :path (get-in documents/kinds [document :default-path])}
                                       from        (assoc :starts-from from)
-                                      passed-over (assoc :passed-over passed-over))))))))
+                                      passed-over (assoc :passed-over passed-over)))))))))
 
 (defn- skeleton
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
@@ -242,7 +335,7 @@
       (if-let [[kind values] (cannot-call (:state r))]
         (note r kind values)
         (call-model r :skeleton
-                    #(select-keys % [:files :document])
+                    (fn [{:keys [files document]}] {:read {:files files} :document document})
                     nil)))))
 
 (defmethod steps/run-command :bare-edit.steps/start [r command]
@@ -279,8 +372,16 @@
     (steps/toast r :info why)
     (to-pane (f r))))
 
-(defmethod steps/run-command :suggest-next-step [r _]
-  (with-session r #(say % next-step-words)))
+(defn- with-document-session
+  "Returns the result `r` after `f`, as [[with-session]] does, in a document assistant only.
+  In another assistant a toast says where the command labelled `label` works."
+  [{s :state :as r} label f]
+  (if (and (:assistant s) (nil? (assistants/document (get-in s [:assistant :kind]))))
+    (steps/toast r :info (assistants/document-only-text label))
+    (with-session r f)))
+
+(defmethod steps/run-command :suggest-next-step [r command]
+  (with-document-session r (:label command) #(say % next-step-words)))
 
 (defn- review
   "Returns the result `r` with a review of the document sent, of `scope`, `:changes` or `:whole`.
@@ -300,14 +401,14 @@
         (note r :no-changes)
         (call-model r :review
                     (fn [{:keys [document files]}]
-                      {:scope (name scope) :files files :document document :diff changes})
+                      {:scope (name scope) :read {:files files} :document document :diff changes})
                     {:scope scope})))))
 
-(defmethod steps/run-command :review-changes [r _]
-  (with-session r #(review % :changes)))
+(defmethod steps/run-command :review-changes [r command]
+  (with-document-session r (:label command) #(review % :changes)))
 
-(defmethod steps/run-command :review-document [r _]
-  (with-session r #(review % :whole)))
+(defmethod steps/run-command :review-document [r command]
+  (with-document-session r (:label command) #(review % :whole)))
 
 (defn- finish-exit
   "Returns the result `r` with the session closed, or with the exit question.
@@ -331,9 +432,11 @@
           (not= assistant open)
           (steps/toast r :info (assistants/open-text open))
 
-          ;; with no talk there is nothing to check, and without a call the exit goes on
-          ;; with what the session holds
-          (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
+          ;; with no document there is nothing to add to, with no talk there is nothing to
+          ;; check, and without a call the exit goes on with what the session holds
+          (or (nil? (assistants/document open))
+              (empty? (talk/talk-calls (:assistant s)))
+              (cannot-call s))
           (finish-exit r)
 
           :else
@@ -564,14 +667,38 @@
 
 ;; ── Controls ───────────────────────────────────────────────────────────
 
+(defn- level-step
+  "Returns the result `r` with the current thread one level up or down, by `step`.
+  `step` is `:more` or `:less`.
+  Without a thread, one starts about what the open tab shows. Past either end, a note
+  says the thread is there already."
+  [r step]
+  (let [r (if (threads/current (get-in r [:state :assistant]))
+            r
+            (new-thread r (scope-now (:state r))))
+        a (get-in r [:state :assistant])
+        thread (threads/current a)
+        level (threads/level a (:id thread))]
+    (if-let [to (threads/moved level step)]
+      (-> r
+          (add :levels {:thread (:id thread) :level to})
+          (note :level {:level to}))
+      (note r :level-end {:level level}))))
+
 (defn- control
   "Returns the result `r` after `meaning`, a control of the pane.
   See [[bare-edit.assistant.input/parse]] for the controls."
   [{s :state :as r} {:keys [control path]}]
   (let [a (:assistant s)
         reading (talk/files-now (:reads a))
-        path (some-> path model/normalize-path)]
+        path (some-> path model/normalize-path)
+        never (privacy/never-send (get-in s [:assistant-settings :never-send]
+                                          (:never-send p/default-assistant))
+                                  path)]
     (case control
+      :more    (level-step r :more)
+      :less    (level-step r :less)
+      :new     (new-thread r (scope-now s))
       :pending (note r :pending {:ids (mapv (comp :id :suggestion) (talk/pending a))})
       :files   (note r :files {:paths reading})
       :request (if-let [call (:call (:last-sent a))]
@@ -579,6 +706,7 @@
                  (note r :no-request))
       :read    (cond
                  (not (some #{path} (:paths s))) (note r :no-file {:path path})
+                 never                           (note r :never-send {:path path :pattern never})
                  (some #{path} reading)          (note r :reads-already {:path path})
                  :else (-> r
                            (add :reads {:op :read :path path})
@@ -601,7 +729,9 @@
     r))
 
 (defmethod steps/step :assistant-send [{s :state :as r} [_ text]]
-  (if-let [meaning (some->> (:assistant s) talk/input-context (input/interpret text))]
+  (if-let [meaning (when-let [a (:assistant s)]
+                    (input/interpret text (assoc (talk/input-context a)
+                                                 :levels? (assistants/levels? (:kind a)))))]
     (steps/step r [:assistant-do meaning])
     r))
 
@@ -646,13 +776,12 @@
       line (update :fx conj [:goto line]))
     (steps/step r [:open-file (get-in s [:assistant :path])])))
 
-(defn line-of
-  "The line of the position `pos` in the text `text`, from 1."
-  [text pos]
-  (inc (count (filter #(= "\n" %) (subs text 0 (min pos (count text)))))))
-
-(defmethod steps/step :assistant-document [r _]
-  (show-document r nil))
+(defmethod steps/step :assistant-document [{s :state :as r} _]
+  (let [a (:assistant s)]
+    (cond
+      (:path a) (show-document r nil)
+      (some-> (threads/current a) :scope :path) (steps/step r [:open-file (:path (:scope (threads/current a)))])
+      :else r)))
 
 (defmethod steps/step :assistant-goto [{s :state :as r} [_ id]]
   ;; where its start is now, also for a stale suggestion, as its chip in the document

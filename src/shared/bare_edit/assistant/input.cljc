@@ -38,6 +38,7 @@
   - `{:answer :rejected :which :stale}` for `no stale`
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
+  - `{:control :more :levels true}`, or `:less` or `:new`, which [[in-context]] resolves
   - `{:control :read :path p}` or `{:control :forget :path p}` for `read` or `forget`
     followed by one path
   - `{:talk t}` for anything else
@@ -72,6 +73,9 @@
       (and (empty? more) (#{"pending" "request" "files"} w))
       {:control (keyword w)}
 
+      (and (empty? more) (#{"more" "less" "new"} w))
+      {:control (keyword w) :levels true :text text}
+
       (and (#{"read" "forget"} w) (= 1 (count more)) (path? path))
       {:control (keyword w) :path path}
 
@@ -80,13 +84,18 @@
 (defn in-context
   "What the parsed line `parsed` means at a moment, given what the moment allows.
   `:latest` is the id of the latest reply's suggestion while it is pending, or `nil`.
-  `:exit-question?` is true while the question at exit is the latest thing in the pane. A
+  `:exit-question?` is true while the question at exit is the latest thing in the pane.
+  `:levels?` is true in an assistant whose chat climbs levels, where `more`, `less` and
+  `new` are controls. Elsewhere they are talk. A
   bare answer becomes an answer for `:latest`, which keeps the typed word as `:said`:
   it answers the latest reply, so it also goes to the model as the next turn. `discard`
   becomes an answer that rejects every pending suggestion and ends the session. When the
   moment does not allow them, both are talk. Anything else is unchanged."
-  [parsed {:keys [latest exit-question?]}]
+  [parsed {:keys [latest exit-question? levels?]}]
   (cond
+    (:levels parsed)  (if levels?
+                        (select-keys parsed [:control])
+                        {:talk (:text parsed)})
     (:bare parsed)    (if latest
                         {:answer (:answer parsed) :ids [latest] :said (:text parsed)}
                         {:talk (:text parsed)})

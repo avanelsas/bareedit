@@ -76,6 +76,8 @@
                                    :must   "a number of tokens from 10000 to 1000000, such as 100000"}
                       :cache-ttl  {:valid? #{"5m" "1h"}
                                    :must   "\"5m\" or \"1h\""}
+                      :never-send {:valid? #(and (vector? %) (every? (fn [g] (and (string? g) (not (str/blank? g)))) %))
+                                   :must   "a vector of file name patterns, such as [\".env\" \"*.pem\"]"}
                       :prices     {:valid? prices?
                                    :must   (str "a map from a model name to its prices, such as "
                                                 "{\"claude-opus-5-5\" {:input 4.0 :output 20.0}}")}}}})

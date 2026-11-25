@@ -3,7 +3,8 @@
   A note is a fact of the session: what happened, as a map with a `:kind` and the values
   it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
   by [[text]], so the facts keep their meaning and the wording can change without them."
-  (:require [bare-edit.documents :as documents]
+  (:require [bare-edit.assistant.threads :as threads]
+            [bare-edit.documents :as documents]
             [clojure.string :as str]))
 
 (defn- ids-text
@@ -44,7 +45,12 @@
 (defn text
   "The words of the note `note`. The kinds and what each holds:
 
-  - `:privacy`, and `:opening` or `:spec-opening`, the notes a session starts with
+  - `:privacy`, and `:opening`, `:spec-opening` or `:coding-opening`, the notes a session
+    starts with
+  - `:new-thread`, with the `:name` and `:path` of what the new thread is about, when known
+  - `:level`, with the thread's new `:level`, or `:level-end`, with the `:level` it is at
+    already, at an end of the levels
+  - `:never-send`, a file with the `:path` that matches the `:pattern` of a file never sent
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
     with the kind of the new `:document`
@@ -65,9 +71,16 @@
   - `:exit-question`, with the number of suggestions still `:pending` and how many of
     them are `:new` from the exit check
   - `:problem` and `:error`, with the server's `:message`"
-  [{:keys [kind ids path paths message section find reason document] :as note}]
+  [{:keys [kind ids path paths message section find reason document level pattern] :as note}]
   (case kind
-    :privacy       "The document, the chat and the files you point to are sent to the model's API."
+    :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."
+    :coding-opening "Ask how to write something. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
+    :new-thread    (let [about (threads/about-text note)]
+                     (str "New question" (when about (str " about " about)) ", at Direction."))
+    :level         (let [{:keys [title allows]} (threads/level-info level)]
+                     (str "Now at " title ": " allows "."))
+    :level-end     (str "Already at " (:title (threads/level-info level)) ".")
+    :never-send    (str path " is never sent: it matches " pattern ".")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
     :continuing    (str "Continuing " path ".")
@@ -113,5 +126,5 @@
   (case kind
     (:error :closed :not-connected)                       :error
     (:problem :not-answered :unplaced :skipped :no-file
-     :not-reading)                                        :problem
+     :not-reading :never-send)                            :problem
     :info))

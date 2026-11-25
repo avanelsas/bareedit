@@ -11,15 +11,35 @@
 
   - `:title`, the assistant's name: the bar's title, and the name in its commands, see
     [[start-title]] and [[exit-title]]
-  - `:document`, the kind of document it is bound to
-  - `:opening`, the kind of the note a new session opens with"
+  - `:document`, the kind of document it is bound to, for a document assistant
+  - `:opening`, the kind of the note a new session opens with
+  - `:levels?`, for an assistant whose chat climbs the levels of
+    [[bare-edit.assistant.threads/levels]], and whose questions are about code
+  - `:deps`, for the coding assistant, the project files that name its dependencies,
+    sent with every call when they exist"
   {:exploration {:title "Exploration assistant" :document :exploration :opening :opening}
-   :spec        {:title "Spec assistant"        :document :spec        :opening :spec-opening}})
+   :spec        {:title "Spec assistant"        :document :spec        :opening :spec-opening}
+   :coding      {:title "Coding assistant"                             :opening :coding-opening
+                 :levels? true
+                 :deps ["deps.edn" "bb.edn" "shadow-cljs.edn" "package.json"]}})
 
 (defn document
   "The kind of document the assistant `assistant` is bound to, or `nil`."
   [assistant]
   (get-in assistants [assistant :document]))
+
+(defn levels?
+  "Whether the chat of the assistant `assistant` climbs levels, as the coding assistant's does."
+  [assistant]
+  (boolean (get-in assistants [assistant :levels?])))
+
+(defn document-only-text
+  "The sentence that says the command labelled `label` works in a document assistant only."
+  [label]
+  (str label " works in the "
+       (str/join " and the " (for [[_ {:keys [title document]}] assistants :when document]
+                               (str/lower-case title)))
+       "."))
 
 (defn start-title
   "The label of the command that starts the assistant `assistant`.
@@ -42,6 +62,7 @@
 (defn nothing-open-text
   "The sentence that says no session is open, naming the commands that start one."
   []
-  (str "Nothing is open. Run "
-       (str/join " or " (map start-title (keys assistants)))
-       " first."))
+  (let [titles (map start-title (keys assistants))]
+    (str "Nothing is open. Run "
+         (str/join ", " (butlast titles)) " or " (last titles)
+         " first.")))

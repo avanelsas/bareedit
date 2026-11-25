@@ -3,7 +3,8 @@
   It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.context :as context]
+            [bare-edit.assistant.request :as request]
             [bare-edit.assistant.transport :as transport]
             [bare-edit.config :as config]
             [bare-edit.files :as files]
@@ -159,15 +160,6 @@
 ;; A call to the model answers later, through the connection's `:reply!`, and sends its
 ;; events as they arrive. The running calls are kept by channel and id, to stop them.
 
-(defn- file-parts
-  "The files at the paths `rels` in the project at `root`, as `{:path :text}`.
-  A file that cannot be read says so in its text."
-  [root rels]
-  (vec (for [rel rels]
-         {:path rel
-          :text (try (slurp (str (paths/resolve-in root rel)))
-                     (catch Exception _ "(This file could not be read.)"))})))
-
 (defn- call-reply
   "The reply to the call `id` from the transport's result `r`, and the request `built`.
   A failure keeps its `:cause`, when there is one."
@@ -202,15 +194,18 @@
   (let [settings (:assistant (config/check (config/read-file config-file)))
         key (api-key ctx settings)
         data @assistant-data
-        bad (outside root (:files parts))]
+        never-send (:never-send settings)
+        [bad why] (context/refused root parts never-send)]
     (if-let [problem (cond
                        (nil? (get-in data [:recipes assistant recipe])) [:error (str "Unknown recipe: " assistant " " recipe)]
-                       bad                                     [:error (str "Not a file in this project: " bad)]
+                       (= :outside why)                        [:error (str "Not a file in this project: " bad)]
+                       bad                                     [:error (str bad " is never sent: it matches " why ".")]
                        (nil? key)                              [:unavailable (str "No API key. Set the environment variable "
                                                                                   (:key-env settings)
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
-      (let [built (request/build assistant recipe (update parts :files #(file-parts root %)) settings data)]
+      (let [read-text (context/reader root (:buffers parts))
+            built (request/build assistant recipe (context/fill parts assistant read-text never-send) settings data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
           (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))

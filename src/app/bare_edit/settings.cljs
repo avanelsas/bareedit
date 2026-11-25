@@ -68,7 +68,7 @@
 
 (def ^:private assistant-keys
   "The settings of the assistant, in the order the settings file shows them."
-  [:model :key-env :effort :talk-limit :cache-ttl :prices])
+  [:model :key-env :effort :talk-limit :cache-ttl :never-send :prices])
 
 (defn- assistant-lines
   "The lines of the settings file that show the assistant's default settings, as comments."
@@ -77,12 +77,13 @@
         entry (fn [k] (str (.padEnd (str k) width) " " (pr-str (get p/default-assistant k))))
         [e & more] (map entry assistant-keys)]
     (concat
-     [" ;; The assistant, for explorations and specs. It reads your API key from the"
-      " ;; environment variable that :key-env names, never from this file. :effort is low,"
-      " ;; medium, high, xhigh or max. :talk-limit is how many input tokens the chat may"
-      " ;; send before its oldest turns are left out. :cache-ttl is \"5m\" or \"1h\". :prices are"
-      " ;; dollars per million tokens, by model, for the cost line. Prices you set are added"
-      " ;; to these."
+     [" ;; The assistant, for explorations, specs and code. It reads your API key from"
+      " ;; the environment variable that :key-env names, never from this file. :effort is"
+      " ;; low, medium, high, xhigh or max. :talk-limit is how many input tokens the chat may"
+      " ;; send before its oldest turns are left out. :cache-ttl is \"5m\" or \"1h\". The"
+      " ;; files in :never-send are never sent to the model: each is a pattern matched against"
+      " ;; a file's name, where * stands for any characters. :prices are dollars per million"
+      " ;; tokens, by model, for the cost line. Prices you set are added to these."
       (str " ;; :assistant {" e)]
      (map #(str " ;;             " %) (butlast more))
      [(str " ;;             " (last more) "}")])))

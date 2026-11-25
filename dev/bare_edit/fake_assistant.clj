@@ -113,12 +113,18 @@
                                   :text "- Cards come from marked parts, not from whole notes."}}]
                  :text "Two sections filled from the exploration."}))
 
+(def coding-talk
+  "The talk replies of the coding assistant, in turn: a question, then one about the data."
+  [(reply-stream {:text "What should `merge-settings` do when both maps hold the same key: keep the user's value, or the default's?"})
+   (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat should happen to a key the defaults do not know?"})])
+
 (def replies
   "The replies by assistant, then by role.
   Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
-                 :skeleton spec-skeleton}})
+                 :skeleton spec-skeleton}
+   :coding      {:talk coding-talk}})
 
 (defn- call-of
   "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.

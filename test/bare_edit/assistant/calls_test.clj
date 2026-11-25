@@ -31,7 +31,7 @@
 (def ^:private talk-request
   "A talk call, as the browser sends it."
   (p/request :assistant/call 7 {:assistant :exploration :recipe :talk
-                                :parts {:talk [] :result nil :text "Hi" :files ["idea.md"]
+                                :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
                                         :document "# Exploration\n" :pending []}}))
 
 (defn- wait-for-reply
@@ -108,7 +108,7 @@
 
 (deftest a-file-outside-the-project
   (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                              (p/encode (assoc-in talk-request [:parts :files] ["../secret"])))]
+                              (p/encode (assoc-in talk-request [:parts :read :files] ["../secret"])))]
     (is (= :error (:status reply)))))
 
 (deftest a-missing-part

@@ -159,7 +159,7 @@
         a (get-in r [:state :assistant])]
     (testing "the turn and the call are facts, and the call names its kind and role, and sends the parts"
       (is (= [:exploration :talk] [(:assistant req) (:recipe req)]))
-      (is (= {:talk [] :result nil :text "I want flashcards." :files []
+      (is (= {:talk [] :result nil :text "I want flashcards." :read {:files []}
               :document (documents/markdown :exploration) :pending []}
              (:parts req)))
       (is (= {:role :developer :call (:id req) :text "I want flashcards."}
@@ -303,7 +303,7 @@
     (is (= {:kind :no-file :path "notes/idee.md"} (last-note (:state (run s [:assistant-send "read notes/idee.md"])))))
     (is (= {:kind :files :paths ["notes/idea.md"]} (last-note (:state (run s2 [:assistant-send "files"])))))
     (testing "a call sends the files pointed to"
-      (is (= ["notes/idea.md"] (get-in (request-of (run s2 [:assistant-send "Hi"]) :assistant/call) [:parts :files]))))
+      (is (= ["notes/idea.md"] (get-in (request-of (run s2 [:assistant-send "Hi"]) :assistant/call) [:parts :read :files]))))
     (let [s3 (:state (run s2 [:assistant-send "forget notes/idea.md"]))]
       (is (= [] (talk/files-now (get-in s3 [:assistant :reads]))))
       (is (= {:kind :forgets :path "notes/idea.md"} (last-note s3))))))
@@ -460,7 +460,7 @@
       (is (= [:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]
              (last (:fx (run s [:command {:id :start-exploration}]))))))
     (testing "a command of the session with nothing open names the commands that start one"
-      (is (= [:toast :info "Nothing is open. Run Start exploration assistant or Start spec assistant first."]
+      (is (= [:toast :info "Nothing is open. Run Start exploration assistant, Start spec assistant or Start coding assistant first."]
              (last (:fx (run connected [:command {:id :review-document}]))))))))
 
 (deftest the-palette-names-the-kinds-commands-as-the-kind-does
@@ -523,7 +523,7 @@
       (is (= {:kind :starting-from :path "docs/exploration.md"} (dissoc (last (:notes a)) :t))))
     (testing "one call proposes the skeleton, with the exploration among the files"
       (is (= [:spec :skeleton] [(:assistant req) (:recipe req)]))
-      (is (= ["docs/exploration.md"] (get-in req [:parts :files])))
+      (is (= ["docs/exploration.md"] (get-in req [:parts :read :files])))
       (is (= ["docs/exploration.md"] (:files (last (:calls a))))))
     (let [point {:why "From the exploration" :point "The purpose."
                  :edit {:section "Purpose" :op "add" :find "" :text "Cards from marks."}}

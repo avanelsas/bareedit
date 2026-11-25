@@ -4,7 +4,8 @@
   wording of each part, and the system prompts. A recipe is found by the assistant, then
   the role of the call. One builder makes every request. It never branches on a
   kind or a role, so a new kind of call is a new recipe, not new code."
-  (:require [bare-edit.assistants :as assistants]
+  (:require [bare-edit.assistant.threads :as threads]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -47,11 +48,13 @@
 (defn system-prompt
   "The system prompt `text` for a document of the kind `kind`, its markers filled in.
   `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
-  and `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]]."
+  `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]], and
+  `{{LEVELS}}` the levels of a coding chat, see [[bare-edit.assistant.threads/levels-text]]."
   [text kind]
   (-> text
       (str/replace "{{SECTIONS}}" (documents/sections-text kind))
-      (str/replace "{{CHECKS}}" (documents/checks-text kind))))
+      (str/replace "{{CHECKS}}" (documents/checks-text kind))
+      (str/replace "{{LEVELS}}" (threads/levels-text))))
 
 (defn fill
   "The wording `template` with each `{name}` filled in from `values`.
@@ -66,10 +69,12 @@
 
 (defn part-text
   "The text of the part `k` with the value `v`, worded by `wording`.
-  Returns `nil` to leave the part out. A part whose wording has nothing to fill in is always there. A `nil` value, and an
-  empty list of files, leave a part out. `:result` is `{:id :status}`, `:files` is a list
-  of `{:path :text}`, and `:pending` is a list of `{:id :op :section :text}`, each worded
-  with `:pending-item`, or `:no-pending` when it is empty."
+  Returns `nil` to leave the part out. A part whose wording has nothing to fill in is
+  always there. A `nil` value, and an empty list of files, leave a part out. `:result` is
+  `{:id :status}`. `:files` and `:deps` are lists of `{:path :text}`, each worded with
+  `:file`. `:pending` is a list of `{:id :op :section :text}`, each worded with
+  `:pending-item`, or `:no-pending` when it is empty. Any other map fills the names of its
+  wording."
   [wording k v]
   (let [template (get wording k)]
     (cond
@@ -78,14 +83,14 @@
       :else
       (case k
         :result  (fill template (update v :status name))
-        :files   (when (seq v)
-                   (str/join "\n\n" (map #(fill (:file wording) %) v)))
+        (:files :deps) (when (seq v)
+                         (str/join "\n\n" (map #(fill (:file wording) %) v)))
         :pending (fill template {:pending (if (seq v)
                                             (str/join "\n" (map #(fill (:pending-item wording)
                                                                        (update % :op name))
                                                                 v))
                                             (:no-pending wording))})
-        (fill template {k v})))))
+        (fill template (if (map? v) v {k v}))))))
 
 (defn newest-message
   "The newest message of a call, from the values in `parts`, worded by `wording`.

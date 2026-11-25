@@ -57,3 +57,10 @@
   (testing "the text is trimmed, and an empty line is nothing"
     (is (= {:talk "challenge this"} (input/interpret "  challenge this \n" {})))
     (is (nil? (input/interpret "   " {})))))
+
+(deftest levels-are-controls-where-the-chat-climbs-them
+  (is (= {:control :more} (input/interpret "more" {:levels? true})))
+  (is (= {:control :new} (input/interpret " New " {:levels? true})))
+  (testing "elsewhere they are talk"
+    (is (= {:talk "less"} (input/interpret "less" {})))))
+

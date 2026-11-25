@@ -47,4 +47,9 @@
                             :schema :points
                             :prefix []
                             :parts  [:files :document]
-                            :stream [{:key :points :send :items :event :assistant/point}]}}}
+                            :stream [{:key :points :send :items :event :assistant/point}]}}
+ :coding      {:talk       {:prompt ["coding-talk.txt"]
+                            :schema :coding-reply
+                            :prefix [:talk]
+                            :parts  [:deps :spec :files :source :focus :level :text]
+                            :stream [{:key :text :send :growing :event :assistant/text}]}}}

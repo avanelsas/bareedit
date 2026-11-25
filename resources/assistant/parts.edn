@@ -1,6 +1,8 @@
 ;; How each part of the newest message is worded. {name} is filled in with the value of
 ;; the same name. A wording with nothing to fill in is always there. :result is a map,
 ;; and :files and :pending are lists, whose entries are worded by :file and :pending-item.
+;; :deps is a list of files too. Any other part whose value is a map fills its names from
+;; the map, such as :spec, :source and :focus.
 {:result       "(Your suggestion #{id} is {status}.)"
  :text         "{text}"
  :request      "The developer wants to end this session."
@@ -11,4 +13,9 @@
  :pending      "<pending-suggestions>\n{pending}\n</pending-suggestions>"
  :pending-item "#{id} {op} in {section}: {text}"
  :no-pending   "None."
- :diff         "<diff since the last review>\n{diff}\n</diff>"}
+ :diff         "<diff since the last review>\n{diff}\n</diff>"
+ :deps         "{deps}"
+ :spec         "<spec path=\"{path}\">\n{text}\n</spec>"
+ :source       "<source path=\"{path}\">\n{text}\n</source>"
+ :focus        "<asked-about path=\"{path}\" lines=\"{lines}\" name=\"{name}\">\n{text}\n</asked-about>"
+ :level        "Answer at the level {level}. Never above it."}

@@ -10,7 +10,8 @@
       (is (string? title))
       (is (keyword? opening)))
     (testing (str a ": a document assistant is bound to a kind of document")
-      (is (contains? documents/kinds document)))))
+      (when document
+        (is (contains? documents/kinds document))))))
 
 (deftest the-words-of-an-assistant
   (testing "the commands name the assistant"
@@ -20,5 +21,5 @@
     (is (= "The exploration assistant is open. Run Exit exploration assistant first."
            (assistants/open-text :exploration))))
   (testing "with nothing open, the commands that start a session are named"
-    (is (= "Nothing is open. Run Start exploration assistant or Start spec assistant first."
+    (is (= "Nothing is open. Run Start exploration assistant, Start spec assistant or Start coding assistant first."
            (assistants/nothing-open-text)))))

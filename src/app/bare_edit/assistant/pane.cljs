@@ -7,6 +7,7 @@
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.assistant.talk :as talk]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
             [clojure.string :as str]))
 
@@ -361,7 +362,9 @@
 
 (defn bar-view
   "The bar under the pane for the state `s`, the same when the pane is open or minimized.
-  On the left the document's path opens its tab, and a spinner shows while a call runs.
+  On the left the assistant's name, with the level of the current thread for an assistant
+  whose chat climbs levels, and the document's path, or the file of the current thread,
+  which opens its tab. A spinner shows while a call runs.
   On the right the pending count lists the
   pending suggestions, the cost line says what the session used, see [[cost-text]], and
   the button minimizes or restores the pane. Its controls call
@@ -369,9 +372,13 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} (get-in assistants/assistants [(:kind a) :title])]
-     [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
-      (:path a)]
+     [:span {:class "title"}
+      (str (get-in assistants/assistants [(:kind a) :title])
+           (when (assistants/levels? (:kind a))
+             (str " · " (:title (threads/level-info (threads/level a (:id (threads/current a))))))))]
+     (when-let [path (or (:path a) (:path (:scope (threads/current a))))]
+       [:span {:class "path" :title "Show the file" :on-click (fn [_] (dispatch [:assistant-document]))}
+        path])
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
         (get-in talk/roles [(:recipe call) :waiting :bar])])

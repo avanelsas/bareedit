@@ -28,6 +28,9 @@
           :required ["points" "checks"]
           :properties {:points {:type "array" :items :ref/point}
                        :checks {:type "array" :items :ref/check}}}
+ :coding-reply {:type "object" :additionalProperties false
+                :required ["text"]
+                :properties {:text {:type "string"}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

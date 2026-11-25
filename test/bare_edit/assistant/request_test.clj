@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
   (:require [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
             [bare-edit.protocol :as p]
             [clojure.string :as str]
@@ -138,3 +139,25 @@
         (is (str/includes? (review kind) "Give no verdict of your own.") (str kind))))
     (testing "every file a recipe names is there"
       (is (every? string? (vals (:prompts data)))))))
+
+(deftest a-coding-talk-call
+  (let [parts {:talk [] :text "How should this merge?"
+               :level "Shape"
+               :focus {:path "src/a.clj" :lines "3-5" :name "merge-settings" :text "(defn merge-settings [a b])"}
+               :source {:path "src/a.clj" :text "(ns a)"}
+               :deps [{:path "deps.edn" :text "{}"}]
+               :spec nil :files []}
+        {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
+        text (str/join "\n" (map :text (:content message)))]
+    (testing "the reply is text only, so no edit can come back"
+      (is (= ["text"] (get-in body [:output_config :format :schema :required]))))
+    (testing "the message holds the dependencies, the file, the form asked about and the level"
+      (is (str/includes? text "<file path=\"deps.edn\">"))
+      (is (str/includes? text "<source path=\"src/a.clj\">"))
+      (is (str/includes? text "<asked-about path=\"src/a.clj\" lines=\"3-5\" name=\"merge-settings\">"))
+      (is (str/includes? text "Answer at the level Shape. Never above it."))
+      (is (not (str/includes? text "<spec"))))
+    (testing "its prompt lists the levels from their data, so the model reads the one definition"
+      (is (str/includes? (get-in body [:system 0 :text]) (threads/levels-text)))
+      (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))))
+
