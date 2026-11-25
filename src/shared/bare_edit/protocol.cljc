@@ -116,6 +116,7 @@
                  :reply #{:matches :more}}
    :assistant/call {:request {:assistant :keyword :recipe :keyword :parts :map}
                     :reply #{:value :message :content :usage :stop-reason :sent}}
+   :git/changes  {:request {}                                         :reply #{:paths :diff :texts}}
    :assistant/stop {:request {:call :int}                                :reply #{}}})
 
 (def events

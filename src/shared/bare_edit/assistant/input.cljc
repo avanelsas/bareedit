@@ -39,8 +39,9 @@
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
   - `{:control :more :levels true}`, or `:less` or `:new`, which [[in-context]] resolves
-  - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` as the
-    scope `s`, `:file`, then a word `w` that names a lens, each optional
+  - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` or
+    `changes` as the scope `s`, `:file` or `:changes`, then a word `w` that names a lens,
+    each optional
   - `{:control :advice :id n :levels true}` for `advice` and one number
   - `{:control :lenses :lens w :levels true}` for `lenses`, then a word `w` that names a
     lens, optional
@@ -82,8 +83,10 @@
       {:control (keyword w) :levels true :text text}
 
       (and (= w "review") (<= (count more) 2)
-           (or (empty? more) (not= "file" (second more))))
-      (let [[scope lens] (if (= "file" (first more)) [:file (second more)] [nil (first more)])]
+           (or (empty? more) (not (#{"file" "changes"} (second more)))))
+      (let [[scope lens] (if (#{"file" "changes"} (first more))
+                           [(keyword (first more)) (second more)]
+                           [nil (first more)])]
         {:control :review :scope scope :lens lens :levels true :text text})
 
       (and (= w "lenses") (<= (count more) 1))

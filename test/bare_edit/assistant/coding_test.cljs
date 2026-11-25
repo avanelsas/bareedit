@@ -6,6 +6,7 @@
             [bare-edit.assistant.pane :as pane]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
+            [bare-edit.assistant.talk :as talk]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
             [bare-edit.page :as page]
@@ -39,8 +40,8 @@
   "(ns app.settings)\n\n(defn merge-settings\n  [defaults user]\n  (merge defaults user))\n\n(defn load-settings\n  [path]\n  (slurp path))\n")
 
 (def ^:private connected
-  "A connected state whose project holds the file `src/app/settings.clj` and a `.env`."
-  (:state (run (assoc steps/initial-state :paths ["src/app/settings.clj" ".env"]) [:connected])))
+  "A connected state whose project holds `src/app/settings.clj`, `src/app/other.clj` and a `.env`."
+  (:state (run (assoc steps/initial-state :paths ["src/app/settings.clj" "src/app/other.clj" ".env"]) [:connected])))
 
 (defn- with-file
   "The state `s` with `src/app/settings.clj` open, holding [[code]]."
@@ -312,4 +313,91 @@
   (testing "lenses and a word shows what that lens asks"
     (let [s (:state (run (coding) [:assistant-send "lenses bugs"]))]
       (is (str/includes? (pr-str (page/page s (fn [_]))) "an effect inside swap!, which may run it more than once")))))
+
+(deftest reviewing-the-changes-since-the-last-commit
+  (let [other "(ns app.other)\n\n(defn g [x]\n  (inc x))\n"
+        r (run (coding) [:assistant-send "review changes bugs"])
+        changes-req (request-of r :git/changes)
+        r2 (run (:state r) (reply-to changes-req :ok {:paths ["src/app/settings.clj" "src/app/other.clj"]
+                                                      :diff "+  (merge defaults user))"
+                                                      :texts {"src/app/settings.clj" "stale disk text"
+                                                              "src/app/other.clj" other}}))
+        req (request-of r2 :assistant/call)]
+    (testing "the changes are asked for first, then reviewed through the lens"
+      (is (some? changes-req))
+      (is (= [:review-changes "bugs"] [(:recipe req) (get-in req [:parts :lens])]))
+      (is (= "+  (merge defaults user))" (get-in req [:parts :commit-diff]))))
+    (testing "an open file goes as its buffer, a closed one as on disk"
+      (is (= code (get-in req [:parts :buffers "src/app/settings.clj"])))
+      (is (= other (get-in req [:parts :buffers "src/app/other.clj"]))))
+    (let [s (:state (run (:state r2) (reply-to req :ok {:value {:points [{:why "Off by one" :point "One more?" :path "src/app/settings.clj" :find "(merge defaults user)"}
+                                                                          {:why "Inputs not handled" :point "nil x?" :path "src/app/other.clj" :find "(inc x)"}]
+                                                                 :text "Two."}
+                                                         :message {:role "user" :content []} :content []
+                                                         :usage {} :stop-reason "end_turn" :sent {}})))
+          [p1 p2] (get-in s [:assistant :suggestions])]
+      (testing "each point is placed in the file it names, open or not"
+        (is (= ["src/app/settings.clj" "src/app/other.clj"] [(:file p1) (:file p2)]))
+        (is (= "(inc x)" (subs other (first (:at p2)) (second (:at p2))))))
+      (testing "the review says what it reviewed"
+        (is (str/includes? (pr-str (page/page s (fn [_]))) "REVIEW · bugs · changes since the last commit")))
+      (testing "a file that opens later is followed from what the review saw"
+        (let [opened (let [r (run s [:open-file "src/app/other.clj"])]
+                       (:state (run (:state r) (reply-to (request-of r :read) :ok
+                                                         {:files {"src/app/other.clj" {:text (str ";; new\n" other) :version "v2"}}}))))
+              [m] (session/marks (:assistant opened) "src/app/other.clj")
+              text (str ";; new\n" other)]
+          (is (= "(inc x)" (subs text (:from m) (:to m))))))))
+  (testing "nothing changed since the last commit"
+    (let [r (run (coding) [:assistant-send "review changes"])
+          s (:state (run (:state r) (reply-to (request-of r :git/changes) :ok {:paths [] :diff "" :texts {}})))]
+      (is (= {:kind :no-code-changes} (last-note s))))))
+
+(defn- changes-reviewed
+  "The state after a review of changes from the state `s`, with its reply's `points`.
+  The changed files are `texts`, `{path text}`."
+  [s texts points]
+  (let [r (run s [:assistant-send "review changes"])
+        r2 (run (:state r) (reply-to (request-of r :git/changes) :ok {:paths (vec (keys texts)) :diff "+x" :texts texts}))
+        req (request-of r2 :assistant/call)]
+    (:state (run (:state r2) (reply-to req :ok {:value {:points points :text "."}
+                                                :message {:role "user" :content []} :content []
+                                                :usage {} :stop-reason "end_turn" :sent {}})))))
+
+(def ^:private other
+  "A second Clojure file, which no tab holds."
+  "(ns app.other)\n\n(defn g [x]\n  (inc x))\n")
+
+(deftest points-of-changes-that-cannot-be-placed-or-followed
+  (testing "a point naming a file the review did not see says so"
+    (let [s (changes-reviewed (coding) {"src/app/other.clj" other}
+                              [{:why "Off by one" :point "?" :path "src/app/nowhere.clj" :find "(inc x)"}])]
+      (is (= {:kind :unplaced :path "src/app/nowhere.clj" :find "(inc x)" :reason :no-file :count 0} (last-note s)))
+      (is (= "Could not place a point: src/app/nowhere.clj is not one of the files the review saw."
+             (notes/text (last-note s))))))
+  (testing "two reviews that saw different texts of a closed file: the older one's points are lost"
+    (let [s1 (changes-reviewed (coding) {"src/app/other.clj" other}
+                               [{:why "Off by one" :point "old" :path "src/app/other.clj" :find "(inc x)"}])
+          newer (str ";; edited on disk\n" other)
+          s2 (changes-reviewed s1 {"src/app/other.clj" newer}
+                               [{:why "Off by one" :point "new" :path "src/app/other.clj" :find "(inc x)"}])
+          opened (let [r (run s2 [:open-file "src/app/other.clj"])]
+                   (:state (run (:state r) (reply-to (request-of r :read) :ok {:files {"src/app/other.clj" {:text newer :version "v3"}}}))))
+          a (:assistant opened)
+          [old new] (:suggestions a)]
+      (is (= :stale (:status (talk/suggestion-status a old))))
+      (is (= :pending (:status (talk/suggestion-status a new))))
+      (testing "and only the followed one shows in the file, where it is"
+        (let [[m] (session/marks a "src/app/other.clj")]
+          (is (= 1 (count (session/marks a "src/app/other.clj"))))
+          (is (= "(inc x)" (subs newer (:from m) (:to m)))))))))
+
+(deftest going-to-a-point-in-a-closed-file
+  (let [s (changes-reviewed (coding) {"src/app/other.clj" other}
+                            [{:why "Off by one" :point "?" :path "src/app/other.clj" :find "(inc x)"}])
+        id (:id (last (get-in s [:assistant :suggestions])))
+        r (run s [:assistant-goto id])
+        loaded (run (:state r) (reply-to (request-of r :read) :ok {:files {"src/app/other.clj" {:text other :version "v1"}}}))]
+    (testing "the file opens, and the cursor goes to the point's line once it has loaded"
+      (is (= [:goto 4] (last (filter #(= :goto (first %)) (:fx loaded))))))))
 

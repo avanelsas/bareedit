@@ -41,6 +41,43 @@
     (when (zero? exit)
       (remove str/blank? (str/split out #"\u0000")))))
 
+(defn- git
+  "Runs git with `args` in the repository at `root`, and returns `{:exit :out}`."
+  [root & args]
+  (apply process/shell {:dir (str root) :out :string :err :string :continue true} "git" args))
+
+(defn- zero-split
+  "The entries of the zero-separated git output `out`, blank ones left out."
+  [out]
+  (vec (remove str/blank? (str/split out #"\u0000"))))
+
+(defn changes
+  "What changed in the project at `root` since its last commit, as git sees it.
+  Returns `{:paths :diff :texts}`: the paths of the changed and the new files, in order,
+  the diff of the changed ones since the last commit, with a line for each new one, and
+  the text of each that is still on disk, by path. A path for which `skip?` is true is left
+  out of all three, such as a file that is never sent. Returns `{:unavailable why}` when
+  `root` is in no git repository, or the repository has no commit yet."
+  [root skip?]
+  (cond
+    (not (zero? (:exit (git root "rev-parse" "--is-inside-work-tree"))))
+    {:unavailable "This project is not a git repository, so it has no changes to review."}
+
+    (not (zero? (:exit (git root "rev-parse" "--verify" "HEAD"))))
+    {:unavailable "This repository has no commit yet, so there is nothing to compare with."}
+
+    :else
+    (let [changed (remove skip? (zero-split (:out (git root "diff" "HEAD" "--name-only" "-z"))))
+          added (remove skip? (zero-split (:out (git root "ls-files" "--others" "--exclude-standard" "-z"))))
+          diff (if (seq changed) (:out (apply git root "diff" "HEAD" "--" changed)) "")
+          paths (vec (distinct (concat changed added)))]
+      {:paths paths
+       :diff  (str diff (apply str (for [p added] (str "New file: " p "\n"))))
+       :texts (into {} (for [p paths
+                             :let [f (paths/resolve-in root p)]
+                             :when (and f (fs/regular-file? f))]
+                         [p (slurp (str f))]))})))
+
 (defn- entries
   "The entries of the folder `dir`, or `nil` when it cannot be listed."
   [dir]

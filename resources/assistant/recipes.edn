@@ -51,7 +51,12 @@
                             :prefix []
                             :parts  [:files :document]
                             :stream [{:key :points :send :items :event :assistant/point}]}}
- :coding      {:review     {:prompt [:ref/lens "coding-review-rules.txt"]
+ :coding      {:review-changes {:prompt [:ref/lens "coding-review-changes-rules.txt"]
+                                :schema :coding-review-changes
+                                :prefix []
+                                :parts  [:deps :spec :commit-diff :files :review-changes-ask]
+                                :stream [{:key :points :send :items :event :assistant/point}]}
+               :review     {:prompt [:ref/lens "coding-review-rules.txt"]
                             :schema :coding-review
                             :prefix []
                             :parts  [:deps :spec :signatures :callers :files :source :focus :review-ask]

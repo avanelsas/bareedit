@@ -261,7 +261,7 @@
   "Returns the result `r` with a talk call that says `text`, about `scope`, sent.
   It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]. A
   coding call at the Code level, the only one whose reply may hold an edit, keeps the code
-  it sent as `:code` and the scope's `:range` in it, where the edit is placed, and the
+  it sent as `:code`, `{path text}`, and the scope's `:range` in it, where the edit is placed, and the
   session watches that file from then on, so the edits made since are followed."
   [{s :state :as r} text scope]
   (if (assistants/levels? (get-in s [:assistant :kind]))
@@ -272,7 +272,7 @@
           (cond-> code? (steps/change update :assistant session/watching (:path scope) state))
           (call-model :talk #(coding-parts s text scope %)
                       (when (and code? state)
-                        {:code  {:path (:path scope) :text (editor/text state)}
+                        {:code  {(:path scope) (editor/text state)}
                          :range [(:from scope) (:to scope)]}))))
     (call-model r :talk #(talk-parts text %) nil)))
 
@@ -429,10 +429,49 @@
                           (merge {:lens  (name (:lens lens))
                                   :focus (-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
                                  (coding-reads s scope files)))
-                        {:code     {:path (:path scope) :text (editor/text state)}
+                        {:code     {(:path scope) (editor/text state)}
                          :range    [(:from scope) (:to scope)]
                          :lens     (:lens lens)
                          :scope-of (select-keys scope [:name :path])}))))))
+
+(defn- review-changes
+  "Returns the result `r` asking the server what changed since the last commit, to review it.
+  `word` names the lens, as for [[review-code]]. The review is sent when the changes
+  arrive, see the reply to `:git/changes`."
+  [{s :state :as r} word]
+  (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))]
+    (cond
+      (nil? lens)
+      (note r :unknown-lens {:word word :words (vec (lenses/words))})
+
+      (cannot-call s)
+      (let [[kind values] (cannot-call s)] (note r kind values))
+
+      :else
+      (steps/send r :git/changes {} {:lens (:lens lens)}))))
+
+(defmethod steps/on-reply :git/changes [{s :state :as r} req {:keys [status message paths diff texts]}]
+  (let [a (:assistant s)
+        paths (vec paths)]
+    (cond
+      (nil? a)          r
+      (not= :ok status) (note r :problem {:message message})
+      (empty? paths)    (note r :no-code-changes)
+      :else
+      ;; the changed files as the developer sees them: an open buffer over the disk
+      (let [texts (merge texts (open-buffers s paths))
+            k (:lens req)
+            watch (fn [a] (reduce (fn [a p] (session/watching a p (session/state-of s p))) a paths))]
+        (-> r
+            (steps/change update :assistant watch)
+            (note :reviewing {:lens k :changes (count paths)})
+            (call-model :review-changes
+                        (fn [{:keys [files]}]
+                          {:lens        (name k)
+                           :commit-diff diff
+                           :read        {:files (vec (distinct (concat paths files)))}
+                           :buffers     texts})
+                        {:code texts :lens k :scope-of {:changes (count paths)}}))))))
 
 (defn- advice
   "Returns the result `r` with a new thread about the point `id` of a review of code.
@@ -570,22 +609,26 @@
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
   `extra` holds more keys, a point's `:why` and `:point`. Its source follows from the
   call's recipe. It is placed against what the call sent: in a document by its section,
-  in code within the scope's range of the code. It names its `:file`: the code's path, or
-  `:document`, see [[bare-edit.assistant.session/file-state]]. One that cannot be placed is kept without
+  in code within the scope's `:range` of the code, or in the whole file the value's
+  `:path` names, for a review of changes. A call's `:code` is `{path text}`. It names its
+  `:file`: the code's path, or `:document`, see [[bare-edit.assistant.session/file-state]]. One that cannot be placed is kept without
   `:at`, and a note says why."
   [{s :state :as r} call value extra]
   (let [code (:code call)
+        path (when code (or (:path value) (first (keys code))))
+        text (get code path)
         sugg (assoc (merge (select-keys value [:section :find :text]) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
                     :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
-                    :file (if code (:path code) :document)
+                    :file (if code path :document)
                     :version (:version call))
-        placed (if code
-                 (anchors/place-in (:text code) (:range call) sugg)
-                 (anchors/place (:document call) sugg))]
+        placed (cond
+                 (nil? code) (anchors/place (:document call) sugg)
+                 (nil? text) {:problem {:reason :no-file :count 0}}
+                 :else       (anchors/place-in text (or (:range call) [0 (count text)]) sugg))]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
       (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find])
-                                                        (when code {:path (:path code)})
+                                                        (when code {:path path})
                                                         (:problem placed))))))
 
 (defn- on-call
@@ -617,9 +660,10 @@
   "Returns the result `r` with `point`, a suggestion of the call `call`.
   A point of a document is `{:why :point :edit}`, and its edit is the suggestion. A point
   of a review of code is `{:why :point :find}`, with no edit: a place in the code and a
-  sentence, a suggestion whose operation is `:point`."
-  [r call {:keys [edit find] :as point}]
-  (add-suggestion r call (or edit {:op "point" :find find :text ""}) (select-keys point [:why :point])))
+  sentence, a suggestion whose operation is `:point`. One of a review of changes also has
+  the `:path` of the file it is about."
+  [r call {:keys [edit find path] :as point}]
+  (add-suggestion r call (or edit {:op "point" :find find :text "" :path path}) (select-keys point [:why :point])))
 
 (defmethod steps/on-event :assistant/point [r event]
   (on-call r event #(add-point %1 %2 (:point event))))
@@ -652,10 +696,20 @@
                   :text (or (:text value) (:text sc) "")
                   :suggestion (move-suggestion a id)})))
 
-(defmethod completed :review [r call value _stopped?]
+(defn- reviewed
+  "Returns the result `r` after the review call `call` ended with `value`.
+  Its points become suggestions, and the review a fact, with the readiness `:checks` its
+  reply holds, none for a review of code."
+  [r call value]
   (let [r (with-points r call value)
         a (get-in r [:state :assistant])]
     (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :checks (vec (:checks value))})))
+
+(defmethod completed :review [r call value _stopped?]
+  (reviewed r call value))
+
+(defmethod completed :review-changes [r call value _stopped?]
+  (reviewed r call value))
 
 (defmethod completed :skeleton [r call value _stopped?]
   (with-points r call value))
@@ -840,7 +894,9 @@
     (case control
       :review  (if-let [why (refusal s)]
                  (note r :problem {:message why})
-                 (review-code r (:scope meaning) (:lens meaning)))
+                 (if (= :changes (:scope meaning))
+                   (review-changes r (:lens meaning))
+                   (review-code r (:scope meaning) (:lens meaning))))
       :advice  (advice r (:id meaning))
       :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]
                  (note r :lenses {:lens (:lens l)})
@@ -944,4 +1000,6 @@
       (= :document path)   (show-document r (when (and from st) (line-of (editor/text st) from)))
       (and from st) (-> (steps/change r assoc :active (session/buffer-of s path))
                         (update :fx conj [:goto (line-of (editor/text st) from)]))
-      :else         (steps/step r [:open-file path]))))
+      ;; a file in no tab: its line in the text the suggestion's call saw, where it still is
+      :else         (let [seen (get-in (call-of a (:call sugg)) [:code path])]
+                      (steps/open-at r path (if (and seen from) (line-of seen from) 1))))))

@@ -130,25 +130,35 @@
                            :find "d/known?"}]
                  :text "Two points about the shape of merge-settings."}))
 
+(def coding-review-changes
+  "The reply to every review of changes: one point in src/app/settings.clj, with no edit."
+  (reply-stream {:points [{:why "Transparency" :point "The docstring no longer says unknown keys are dropped. Should it?"
+                           :path "src/app/settings.clj" :find "(filter d/known? (keys user))"}]
+                 :text "One point about the changes."}))
+
 (def replies
   "The replies by assistant, then by role.
   Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
                  :skeleton spec-skeleton}
-   :coding      {:talk coding-talk :review coding-review}})
+   :coding      {:talk coding-talk :review coding-review :review-changes coding-review-changes}})
 
 (defn- call-of
   "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
-  A recipe's prompt starts with its assistant's own file, or with a lens's for a review of
-  code, and the first line of that file is in the request's system prompt."
+  A recipe's prompt starts with its assistant's own file, whose first line is in the
+  request's system prompt. A review of code starts with a lens's file instead, so its
+  recipe is told by the rest of its files, whole in the system prompt."
   [data body]
   (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))
-        first-line #(first (str/split-lines (get-in data [:prompts %])))]
+        first-line #(first (str/split-lines (get-in data [:prompts %])))
+        lens? #(some (fn [l] (str/includes? system (first-line (:prompt l)))) lenses/lenses)
+        whole? #(str/includes? system (str/trim (get-in data [:prompts %])))]
     (first (for [[assistant by-role] (:recipes data)
                  [role {:keys [prompt]}] by-role
-                 :let [files (if (keyword? (first prompt)) (map :prompt lenses/lenses) [(first prompt)])]
-                 :when (some #(str/includes? system (first-line %)) files)]
+                 :when (if (keyword? (first prompt))
+                         (and (lens?) (every? whole? (rest prompt)))
+                         (str/includes? system (first-line (first prompt))))]
              [assistant role]))))
 
 (defn- reply-of

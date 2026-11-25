@@ -59,7 +59,8 @@
   - `:unknown-lens`, a review asked for with a `:word` that names no lens, and the `:words`
     that do, or `:no-code`, a review asked for where there is no code
   - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
-    file `:path`, or of the file
+    file `:path`, of the file, or of the changes since the last commit, in `:changes` files
+  - `:no-code-changes`, a review of changes asked for when nothing changed
   - `:lenses`, the lenses listed, with what the `:lens` asks
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
@@ -72,7 +73,8 @@
   - `:no-review` and `:none-stale`, an answer with nothing to answer
   - `:no-changes`, a review of the changes when nothing changed since the last one
   - `:unplaced`, a suggestion that could not be placed, with its `:section`, or in code its
-    `:path`, and `:find`, and the `:reason` and `:count` of the problem
+    `:path`, and `:find`, and the `:reason`, `:no-section`, `:no-file` or `:not-found`, and
+    the `:count` of the problem
   - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
   - `:reads`, `:forgets`, `:reads-already`, `:not-reading` and `:no-file`, with a `:path`
   - `:request`, with the `:call` whose request the pane shows under it, or `:no-request`
@@ -96,9 +98,13 @@
     :unknown-lens  (str "There is no lens " (:word note) ". Type review alone, or review and one of: "
                         (str/join ", " (:words note)) ".")
     :reviewing     (let [l (lenses/lens (:lens note))]
-                     (str "Reviewing " (threads/about-text note) " against " (:against l) ": "
+                     (str "Reviewing " (if-let [n (:changes note)]
+                                         (str "the changes since the last commit, in " n (if (= 1 n) " file" " files"))
+                                         (threads/about-text note))
+                          " against " (:against l) ": "
                           (lenses/names-text l) "."))
     :lenses        "The lenses a review can look through:"
+    :no-code-changes "Nothing changed since the last commit, so there is nothing to review."
     :no-code       "There is no code here to review. Put the cursor in a form, select some code, or type review file."
     :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
@@ -115,8 +121,9 @@
     :no-review     "There is no review or exit check to answer."
     :none-stale    "No suggestion is stale."
     :no-changes    "Nothing changed since the last review."
-    :unplaced      (if (= :no-section reason)
-                     (str "Could not place a suggestion: there is no section " section ".")
+    :unplaced      (case reason
+                     :no-section (str "Could not place a suggestion: there is no section " section ".")
+                     :no-file    (str "Could not place a point: " path " is not one of the files the review saw.")
                      (str "Could not place a suggestion for " (or section path) ": \"" find "\" occurs "
                           (:count note) (if (= 1 (:count note)) " time." " times.")))
     :pending       (if (seq ids) (str "Pending: " (ids-text ids) ".") "Nothing is pending.")

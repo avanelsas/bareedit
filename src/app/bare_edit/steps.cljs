@@ -1156,7 +1156,7 @@
       (search-project r)
       (refresh-project r))))
 
-(defn- open-at
+(defn open-at
   "Returns the result `r` with `path` in the active tab and the cursor at `line`.
   A file that still loads keeps the line as its buffer's `:goto`, and the cursor moves
   there once it has loaded, see [[loaded-gotos]]."

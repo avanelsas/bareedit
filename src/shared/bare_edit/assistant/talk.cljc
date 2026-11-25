@@ -29,7 +29,7 @@
 (def empty-session
   "A session with no facts yet: every key of a session, each with an empty list."
   {:changes [] :reads [] :talk [] :notes [] :calls [] :replies []
-   :suggestions [] :decisions [] :reviews [] :threads [] :levels []})
+   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost []})
 
 (def ^:private fact-keys
   "The keys of a session that hold facts, taken from [[empty-session]]."
@@ -112,7 +112,9 @@
    :exit-check {:sends-talk? true  :source :exit-check :points? true
                 :waiting {:pane "Checking the chat before you go …" :bar "checking"}}
    :skeleton   {:sends-talk? false :source :skeleton   :points? true
-                :waiting {:pane "Reading the files …"               :bar "reading"}}})
+                :waiting {:pane "Reading the files …"               :bar "reading"}}
+   :review-changes {:sends-talk? false :source :review :points? true
+                    :waiting {:pane "Reviewing the changes …"       :bar "reviewing"}}})
 
 (defn points?
   "Whether a call of the role `role` answers with points, see [[roles]]."
@@ -165,11 +167,15 @@
   "The status of the suggestion `s` in `session`, see [[bare-edit.assistant.anchors/status]].
   The points that can conflict with `s` are those its call made before it. They are known
   as soon as `s` arrives, before the review it belongs to has ended. Where it is now comes
-  from [[anchor-of]], which follows only the changes it has not seen."
+  from [[anchor-of]], which follows only the changes it has not seen. A suggestion the
+  session lost, in `:lost`, could not be followed, so it is stale, and has no place."
   [session s]
   (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
-        decision (decision-of session (:id s))]
-    (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier)))
+        decision (decision-of session (:id s))
+        lost (first (filter #(= (:id s) (:suggestion %)) (:lost session)))]
+    (if (and lost (not decision))
+      {:status :stale :by :disk :version (:version lost) :lost true}
+      (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
 
 (defn pending
   "The pending suggestions of `session`, each as `{:suggestion s :range r}`.

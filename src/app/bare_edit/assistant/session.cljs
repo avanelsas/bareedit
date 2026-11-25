@@ -82,13 +82,41 @@
   [s]
   (state-of s (get-in s [:assistant :path])))
 
+(defn- watch-opened
+  "Returns the session `a` watching each code file with suggestions that it did not watch.
+  Such a file was in no tab when its suggestions came, as after a review of changes. Once
+  a tab in the state `s` holds it, its changes are counted from then, and what differs
+  from the text the latest call about it saw, by when its suggestions arrived, is a change
+  of its own, made by the disk, so its suggestions follow it. A suggestion whose call saw
+  another text cannot be followed through that change, so it is lost, a fact, and shows as
+  changed, not in a wrong place."
+  [s a]
+  (reduce (fn [a [file suggs]]
+            (let [now (state-of s file)]
+              (if (or (nil? now) (contains? (:seen a) file))
+                a
+                (let [text-of (fn [sugg] (get-in (first (filter #(= (:call sugg) (:id %)) (:calls a))) [:code file]))
+                      ;; by when the points arrived: a closed file's disk edits change no version
+                      base (text-of (last (sort-by :t suggs)))
+                      edit (when base (anchors/edit-between base (editor/text now)))
+                      version (inc (talk/version a))
+                      a (cond-> (assoc-in a [:seen file] now)
+                          edit (add-fact :changes {:file file :version version :by :disk :edits [edit]}))]
+                  (reduce (fn [a sugg] (add-fact a :lost {:suggestion (:id sugg) :version version}))
+                          a
+                          (filter #(not= base (text-of %)) suggs))))))
+          a
+          (group-by :file (filter #(and (string? (:file %)) (not (contains? (:seen a) (:file %))))
+                                  (:suggestions a)))))
+
 (defn observed
   "Returns the state `s` with the latest edit to each file the session watches as a change.
   For each file of `:seen`, the edit is what turns the text seen into the file's text now,
   as one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, see
   [[file-state]]. Nothing
   changes for a file in no tab, or whose editor state is the one seen. An editor state
-  with the same text is only seen."
+  with the same text is only seen. A code file with suggestions that opened since is
+  watched from now on, see [[watch-opened]]."
   [s by]
   (if-let [a (:assistant s)]
     (assoc s :assistant
@@ -102,7 +130,7 @@
                                                       :version (inc (talk/version a))
                                                       :by by
                                                       :edits [edit]}))))))
-                   a
+                   (watch-opened s a)
                    (sort-by (comp str key) (:seen a))))
     s))
 
@@ -124,13 +152,13 @@
   A pending or conflicting suggestion covers its range. A stale one has no range, since
   an edit touched it, so it sits at the point its start moved to, with `:from` and `:to`
   the same. A conflicting or stale one has `:why`, the words that say why. An accepted,
-  rejected or unplaced suggestion shows nothing."
+  rejected, unplaced or lost suggestion shows nothing."
   [a path]
   (vec (for [sugg (:suggestions a)
              :when (= path (:file sugg))
              :let [st (talk/suggestion-status a sugg)
                    status (:status st)]
-             :when (#{:pending :conflicting :stale} status)
+             :when (and (#{:pending :conflicting :stale} status) (not (:lost st)))
              :let [[from to] (if (= :stale status)
                                (let [p (anchors/point-now sugg (talk/changes-of a path))] [p p])
                                (:range (talk/anchor-of a sugg)))]]

@@ -68,6 +68,7 @@
   (is (= {:control :review :scope nil :lens nil} (input/interpret "review" {:levels? true})))
   (is (= {:control :review :scope :file :lens "bugs"} (input/interpret "review file bugs" {:levels? true})))
   (is (= {:control :review :scope nil :lens "bugs"} (input/interpret "Review bugs" {:levels? true})))
+  (is (= {:control :review :scope :changes :lens "bugs"} (input/interpret "review changes bugs" {:levels? true})))
   (is (= {:control :advice :id 3} (input/interpret "advice 3" {:levels? true})))
   (is (= {:control :lenses :lens nil} (input/interpret "lenses" {:levels? true})))
   (is (= {:control :lenses :lens "bugs"} (input/interpret "lenses bugs" {:levels? true})))

@@ -5,6 +5,7 @@
   no path in a request may lead outside the project."
   (:require [bare-edit.assistant.context :as context]
             [bare-edit.assistant.index :as index]
+            [bare-edit.assistant.privacy :as privacy]
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.transport :as transport]
             [bare-edit.assistants :as assistants]
@@ -99,6 +100,13 @@
         (p/reply id :ok {:version new-version})
         (p/failure id :conflict (str path " changed on disk since it was loaded."
                                      (when (= :absent conflict) " It no longer exists.")))))))
+
+(defmethod handle :git/changes [{:keys [root config-file]} {:keys [id]}]
+  (let [never-send (:never-send (:assistant (config/check (config/read-file config-file))))
+        {:keys [unavailable] :as found} (files/changes root #(privacy/never-send never-send %))]
+    (if unavailable
+      (p/failure id :unavailable unavailable)
+      (p/reply id :ok found))))
 
 (defmethod handle :search [{:keys [root]} {:keys [id query]}]
   (let [{:keys [problem] :as answer} (search/search query (files/texts root))]

@@ -42,6 +42,16 @@
                 :properties {:why   {:type "string" :enum :ref/whys}
                              :point {:type "string"}
                              :find  {:type "string"}}}
+ :code-change-point {:type "object" :additionalProperties false
+                     :required ["why" "point" "path" "find"]
+                     :properties {:why   {:type "string" :enum :ref/whys}
+                                  :point {:type "string"}
+                                  :path  {:type "string"}
+                                  :find  {:type "string"}}}
+ :coding-review-changes {:type "object" :additionalProperties false
+                         :required ["points" "text"]
+                         :properties {:points {:type "array" :items :ref/code-change-point}
+                                      :text   {:type "string"}}}
  :coding-review {:type "object" :additionalProperties false
                  :required ["points" "text"]
                  :properties {:points {:type "array" :items :ref/code-point}

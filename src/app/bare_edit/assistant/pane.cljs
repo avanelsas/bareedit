@@ -73,7 +73,8 @@
                           review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
                     :when (not (:error reply))]
                 {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
-                 :scope (:scope call) :files (:files call) :lens (:lens call) :about (some-> (:scope-of call) threads/about-text)
+                 :scope (:scope call) :files (:files call) :lens (:lens call) :about (let [so (:scope-of call)]
+                                             (if (:changes so) "changes since the last commit" (threads/about-text so)))
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
                  :checks (when (and review (not= :changes (:scope call)))
