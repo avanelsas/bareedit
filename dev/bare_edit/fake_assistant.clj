@@ -1,14 +1,14 @@
 (ns bare-edit.fake-assistant
   "Runs BareEdit against a fake model API on this machine, to try the exploration pane.
   Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
-  replies in turn, and the last one again after that, and a review and an exit check
-  get one reply each. Each is streamed line by
-  line with a short wait, so the pane shows it arriving. No key is needed and nothing is
+  replies in turn, and the last one again after that, and each other role gets one reply.
+  Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away.
   Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
   and an optional folder, the project. Without one, it makes a temporary project with a
   note in it."
-  (:require [bare-edit.server :as server]
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.server :as server]
             [babashka.fs :as fs]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -103,55 +103,72 @@
                                   :text "- The data is written as EDN, because the tool is in Clojure."}}]
                  :text "One thing from the chat is not in the spec."}))
 
+(def spec-skeleton
+  "The reply to a spec's skeleton: what fills two sections from the exploration."
+  (reply-stream {:points [{:why "From the exploration" :point "The purpose, from the idea and the problem."
+                           :edit {:section "Purpose" :op "add" :find ""
+                                  :text "Turn the parts of my Markdown notes that I mark into flashcards."}}
+                          {:why "From the exploration" :point "The decision the exploration made."
+                           :edit {:section "Decisions" :op "add" :find ""
+                                  :text "- Cards come from marked parts, not from whole notes."}}]
+                 :text "Two sections filled from the exploration."}))
+
 (def replies
   "The replies by kind of document, then by role.
-  Each kind has a list of talk replies, and one reply each for a review and an exit check."
+  Each kind has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
-   :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check}})
+   :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
+                 :skeleton spec-skeleton}})
 
-(defn- kind-of
-  "Which kind of document the request body `body` is for, from the section names its schema allows."
-  [body]
-  (let [sections (->> (tree-seq coll? seq (get-in (json/parse-string body true) [:output_config :format :schema]))
-                      (keep #(when (map? %) (get-in % [:properties :section :enum])))
-                      first)]
-    (if (some #{"Purpose"} sections) :spec :exploration)))
+(defn- call-of
+  "Which call the request body `body` is, as `[kind role]`, by the recipes of `data`.
+  A recipe's prompt starts with its kind's own file, and the first line of that file
+  is in the request's system prompt."
+  [data body]
+  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))]
+    (first (for [[kind by-role] (:recipes data)
+                 [role {:keys [prompt]}] by-role
+                 :when (str/includes? system (first (str/split-lines (get-in data [:prompts (first prompt)]))))]
+             [kind role]))))
 
-(defn- recipe-of
-  "Which kind of call the request body `body` is, from the reply schema it asks for."
-  [body]
-  (let [props (get-in (json/parse-string body true) [:output_config :format :schema :properties])]
-    (cond (:move props)      :talk
-          (:checks props)    :review
-          :else              :exit-check)))
+(defn- reply-of
+  "The reply stream from `by-kind` for a call of the `kind` and `role`, or `nil`.
+  It is `nil` when `by-kind` has no reply for them. A talk call gets the next talk reply of its kind, counted in the atom `calls`, and the
+  last one again after the last."
+  [by-kind calls [kind role]]
+  (if (= :talk role)
+    (when-let [talk (seq (get-in by-kind [kind :talk]))]
+      (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind) (dec (count talk)))))
+    (get-in by-kind [kind role])))
 
 (defn- fake-api
   "Starts the fake API, which answers each call with a reply of `by-kind` for its kind and role.
-  `by-kind` is shaped like [[replies]]. A talk call gets the next talk reply of its kind,
-  and the last one again after the last. Returns `[url stop]`: the address of its messages
+  `by-kind` is shaped like [[replies]], see [[reply-of]]. A call with no reply gets an
+  error at once that names it, which the pane shows. Returns `[url stop]`: the address of its messages
   API and the function that stops it."
   [by-kind]
   (let [calls (atom {})
+        data (request/load-data)
         server (hk/run-server
                 (fn [req]
-                  (let [body (slurp (:body req))
-                        kind (kind-of body)
-                        recipe (recipe-of body)]
-                    (hk/as-channel req
-                                 {:on-open (fn [ch]
-                                             (future
-                                               (let [talk (get-in by-kind [kind :talk])
-                                                     stream (if (= :talk recipe)
-                                                              (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind)
-                                                                             (dec (count talk))))
-                                                              (get-in by-kind [kind recipe]))
-                                                     lines (str/split-lines stream)]
-                                                 (hk/send! ch {:status 200 :headers {"content-type" "text/event-stream"}} false)
-                                                 (Thread/sleep think-ms)
-                                                 (doseq [line lines]
-                                                   (Thread/sleep line-wait-ms)
-                                                   (hk/send! ch (str line "\n") false))
-                                                 (hk/close ch))))})))
+                  (let [call (call-of data (slurp (:body req)))
+                        stream (reply-of by-kind calls call)]
+                    (if-not stream
+                      {:status 500 :headers {"content-type" "application/json"}
+                       :body (json/generate-string
+                              {:type "error"
+                               :error {:type "api_error"
+                                       :message (str "The fake API has no reply for "
+                                                     (if call (pr-str call) "a call of no known recipe") ".")}})}
+                      (hk/as-channel req
+                                     {:on-open (fn [ch]
+                                                 (future
+                                                   (hk/send! ch {:status 200 :headers {"content-type" "text/event-stream"}} false)
+                                                   (Thread/sleep think-ms)
+                                                   (doseq [line (str/split-lines stream)]
+                                                     (Thread/sleep line-wait-ms)
+                                                     (hk/send! ch (str line "\n") false))
+                                                   (hk/close ch)))}))))
                 {:ip "127.0.0.1" :port 0 :legacy-return-value? false})]
     [(str "http://127.0.0.1:" (hk/server-port server) "/v1/messages")
      #(hk/server-stop! server)]))

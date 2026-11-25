@@ -35,3 +35,12 @@
     (is (= "There is an exploration open. Run Exit exploration first." (documents/open-text :exploration))))
   (testing "with nothing open, the commands that start a session are named"
     (is (= "Nothing is open. Run Start exploration or Start spec first." (documents/nothing-open-text)))))
+
+(deftest telling-a-kind-by-its-headings
+  (is (documents/of-kind? :exploration (documents/markdown :exploration)))
+  (is (not (documents/of-kind? :exploration (documents/markdown :spec))))
+  (is (not (documents/of-kind? :exploration "# Notes\n\n## Ideas\n")))
+  (testing "a heading that a suggestion could not be placed under does not count"
+    (is (not (documents/of-kind? :spec (str/replace (documents/markdown :spec) "## Purpose\n" "## Purpose  \n")))))
+  (testing "text in the sections does not matter, only the headings"
+    (is (documents/of-kind? :spec (str (documents/markdown :spec) "More.\n")))))

@@ -41,14 +41,6 @@
   "The developer's words that Suggest next step sends, as a turn of the talk."
   "Suggest a next step.")
 
-(def ^:private recipes
-  "What the browser knows of each recipe it calls, by recipe.
-  `:sends-talk?` says whether its calls send the talk before their newest message, and
-  `:source` is the source of the suggestions they make. What a reply of each does when it
-  ends is [[completed]]."
-  {:talk       {:sends-talk? true  :source :move}
-   :review     {:sends-talk? false :source :review}
-   :exit-check {:sends-talk? true  :source :exit-check}})
 
 (def pane-defaults
   "How the pane shows when a session starts.
@@ -152,7 +144,7 @@
   (let [a (:assistant s)
         id (steps/next-request-id s)
         limit (get-in s [:assistant-settings :talk-limit] default-talk-limit)
-        from (if (get-in recipes [recipe :sends-talk?]) (talk/next-from a limit id) id)
+        from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
         document (editor/text (session/document-state s))
         files (talk/files-now (:reads a))]
     (-> r
@@ -194,14 +186,44 @@
 
 ;; ── Commands ───────────────────────────────────────────────────────────
 
+(defn- start-from
+  "The path of the document a new document of the kind `kind` starts from, or `nil`.
+  It is the document in the open tab of the state `s`, when that is of the kind's
+  `:starts-from` kind, by its headings, see [[bare-edit.documents/of-kind?]]."
+  [s kind]
+  (let [{:keys [path state]} (get-in s [:buffers (:active s)])
+        from (get-in documents/kinds [kind :starts-from])]
+    (when (and from state (documents/of-kind? from (editor/text state)))
+      path)))
+
 (defn- ask-path
   "Returns the result `r` asking for the path of a new document of the kind `kind`.
-  The question starts from the kind's default path. With a session open, a toast says so."
+  The question starts from the kind's default path, and keeps as `:starts-from` the
+  document in the open tab that the new one starts from, see [[start-from]]. With a
+  session open, a toast says so."
   [{s :state :as r} kind]
   (if-let [open (:assistant s)]
     (steps/toast r :info (documents/open-text (:kind open)))
-    (steps/change r steps/ask {:kind :new-document :document kind
-                               :path (get-in documents/kinds [kind :default-path])})))
+    (let [from (start-from s kind)]
+      (steps/change r steps/ask (cond-> {:kind :new-document :document kind
+                                         :path (get-in documents/kinds [kind :default-path])}
+                                  from (assoc :starts-from from))))))
+
+(defn- skeleton
+  "Returns the result `r` with a new document started from the document `from`, or from nothing.
+  With `from`, the model reads it, as a `read` would, a note says so, and one call proposes
+  what fills the new document from it, as points. Without, a note says it starts empty."
+  [r from]
+  (if-not from
+    (note r :starting-empty {:document (get-in r [:state :assistant :kind])})
+    (let [r (-> r
+                (add :reads {:op :read :path from})
+                (note :starting-from {:path from}))]
+      (if-let [[kind values] (cannot-call (:state r))]
+        (note r kind values)
+        (call-model r :skeleton
+                    #(select-keys % [:files :document])
+                    nil)))))
 
 (defmethod steps/run-command :start-exploration [r _]
   (ask-path r :exploration))
@@ -209,7 +231,7 @@
 (defmethod steps/run-command :start-spec [r _]
   (ask-path r :spec))
 
-(defmethod steps/answer :new-document [r {:keys [document path]} choice]
+(defmethod steps/answer :new-document [r {:keys [document path starts-from]} choice]
   (case choice
     :start  (let [path (model/normalize-path path)
                   state (editor/new-state (documents/markdown document) (model/language-of path))
@@ -219,6 +241,7 @@
                   (steps/save-buffer (get-in r [:state :active]))
                   (begin document path state)
                   (note (get-in documents/kinds [document :opening]))
+                  (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
                   to-pane))
     :cancel r))
 
@@ -344,7 +367,7 @@
   [{s :state :as r} call value extra]
   (let [sugg (assoc (merge (select-keys value [:section :find :text]) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
-                    :call (:id call) :source (get-in recipes [(:recipe call) :source]) :op (keyword (:op value))
+                    :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
                     :version (:version call))
         placed (anchors/place (:document call) sugg)]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
@@ -395,8 +418,8 @@
 (defmulti ^:private completed
   "Returns the result `r` after the call `call` ended well with `value`, by its recipe.
   A talk reply becomes an assistant turn, with its suggestion. A review becomes a review,
-  with its points as suggestions. The points of an exit check become suggestions, and the
-  exit goes on, unless it was stopped."
+  with its points as suggestions. The points of a skeleton become suggestions. The points
+  of an exit check become suggestions, and the exit goes on, unless it was stopped."
   (fn [_r call _value _stopped?] (:recipe call)))
 
 (defmethod completed :talk [r call value _stopped?]
@@ -415,6 +438,9 @@
   (let [r (with-points r call value)
         a (get-in r [:state :assistant])]
     (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :checks (vec (:checks value))})))
+
+(defmethod completed :skeleton [r call value _stopped?]
+  (with-points r call value))
 
 (defmethod completed :exit-check [r call value stopped?]
   (cond-> (with-points r call value)

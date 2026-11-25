@@ -2,7 +2,9 @@
   "The notes the editor writes in the exploration pane, as data, and their words.
   A note is a fact of the session: what happened, as a map with a `:kind` and the values
   it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
-  by [[text]], so the facts keep their meaning and the wording can change without them.")
+  by [[text]], so the facts keep their meaning and the wording can change without them."
+  (:require [bare-edit.documents :as documents]
+            [clojure.string :as str]))
 
 (defn- ids-text
   "The suggestion ids `ids` as words, in number order, such as `#12 and #14`."
@@ -43,6 +45,8 @@
   "The words of the note `note`. The kinds and what each holds:
 
   - `:privacy`, and `:opening` or `:spec-opening`, the notes a session starts with
+  - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
+    with the kind of the new `:document`
   - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`
   - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
     `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
@@ -60,11 +64,14 @@
   - `:exit-question`, with the number of suggestions still `:pending` and how many of
     them are `:new` from the exit check
   - `:problem` and `:error`, with the server's `:message`"
-  [{:keys [kind ids path paths message section find reason] :as note}]
+  [{:keys [kind ids path paths message section find reason document] :as note}]
   (case kind
     :privacy       "The document, the chat and the files you point to are sent to the model's API."
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
+    :starting-from (str "Starting from " path ". The LLM now reads it.")
+    :starting-empty (str "Starting from an empty "
+                         (str/lower-case (get-in documents/kinds [document :title])) ".")
     :accepted      (str "Accepted " (ids-text ids) ".")
     :rejected      (str "Rejected " (ids-text ids) ".")
     :skipped       (str "Skipped " (ids-text ids) ": it overlaps one accepted with it.")

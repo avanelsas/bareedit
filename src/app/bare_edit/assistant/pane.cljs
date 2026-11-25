@@ -64,12 +64,12 @@
                     :suggestions (move-suggestions a (:id running))
                     :streaming? true :follows? (boolean follows?)}]))
               (for [call (:calls a)
-                    :when (#{:review :exit-check} (:recipe call))
+                    :when (talk/points? (:recipe call))
                     :let [reply (talk/reply-of a (:id call))
                           review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
                     :when (not (:error reply))]
                 {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
-                 :scope (:scope call)
+                 :scope (:scope call) :files (:files call)
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
                  :checks (:checks review)
@@ -81,14 +81,6 @@
 
 ;; ── Views ──────────────────────────────────────────────────────────────
 
-(def waiting-words
-  "The words that say a call runs, by its recipe.
-  `:pane` shows in the transcript while nothing has arrived yet, and `:bar` in the bar for
-  as long as the call runs."
-  {:talk       {:pane "Thinking …"                        :bar "thinking"}
-   :review     {:pane "Reviewing …"                       :bar "reviewing"}
-   :exit-check {:pane "Checking the chat before you go …" :bar "checking"}})
-
 (def input-class
   "The class of the pane's input box, by which the page finds it to give it the focus."
   "input-box")
@@ -98,7 +90,7 @@
   [recipe]
   [:div {:class "waiting"}
    [:x-spinner {:size "xs" :label "Waiting for the model"}]
-   [:span (get-in waiting-words [recipe :pane])]])
+   [:span (get-in talk/roles [recipe :waiting :pane])]])
 
 (def fold-lines
   "How many lines of a suggestion's text show before it is unfolded."
@@ -170,10 +162,11 @@
 
 (defn- points-head
   "The header words of the points row `r`: what it is, on the left, and how many, on the right."
-  [{:keys [recipe scope since ids]}]
+  [{:keys [recipe scope since ids files]}]
   (let [n (count ids)]
-    (if (= :exit-check recipe)
-      ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
+    (case recipe
+      :exit-check ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
+      :skeleton   [(str "SKELETON · from " (str/join ", " files)) (str n (if (= 1 n) " section" " sections"))]
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
 
@@ -378,7 +371,7 @@
       (:path a)]
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
-        (get-in waiting-words [(:recipe call) :bar])])
+        (get-in talk/roles [(:recipe call) :waiting :bar])])
      [:span {:class "fill"}]
      (when (pos? n)
        [:span {:class "pending" :title "List them in the pane"

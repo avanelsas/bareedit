@@ -5,7 +5,8 @@
   is data, see [[kinds]]. The Markdown file of a new document, the list of headings the
   model may name, and the description of the sections in its prompts are all made from
   the kind's template, so they cannot drift apart."
-  (:require [clojure.string :as str]))
+  (:require [bare-edit.assistant.anchors :as anchors]
+            [clojure.string :as str]))
 
 (def exploration-template
   "The sections of an exploration document, in order.
@@ -100,6 +101,7 @@
   - `:start-title`, `:continue-title` and `:exit-title`, the labels of the kind's commands,
     where the start title is also the title of the question for a new document
   - `:opening`, the kind of the note a new session opens with
+  - `:starts-from`, for a kind whose new document may start from another kind's, that kind
 
   These are all that differ by kind."
   {:exploration {:title        "Exploration"
@@ -117,7 +119,8 @@
                  :start-title    "Start spec"
                  :continue-title "Continue spec"
                  :exit-title     "Exit spec"
-                 :opening        :spec-opening}})
+                 :opening        :spec-opening
+                 :starts-from    :exploration}})
 
 (defn open-text
   "The sentence that says a session on a document of the kind `kind` is open already.
@@ -132,6 +135,14 @@
   (str "Nothing is open. Run "
        (str/join " or " (map :start-title (vals kinds)))
        " first."))
+
+(defn of-kind?
+  "Whether the Markdown text `text` has every section of the kind `kind`.
+  A section is there when a suggestion could be placed in it, see
+  [[bare-edit.assistant.anchors/section-range]]. It is a guess from the headings. Start spec
+  uses it only to decide whether it starts from an exploration, and says what it decided."
+  [kind text]
+  (every? #(anchors/section-range (str text) %) (map :heading (get-in kinds [kind :template]))))
 
 (defn template
   "The sections of a document of the kind `kind`, in order."

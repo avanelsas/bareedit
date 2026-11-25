@@ -473,7 +473,7 @@
     (testing "the spec's template is written, and the session is a spec"
       (is (= (documents/markdown :spec) (document s)))
       (is (= :spec (get-in s [:assistant :kind])))
-      (is (= :spec-opening (last (kinds s)))))
+      (is (= [:privacy :spec-opening :starting-empty] (kinds s))))
     (testing "its calls name the spec"
       (is (= [:spec :talk] [(:kind req) (:recipe req)])))))
 
@@ -497,3 +497,37 @@
       (is (= :spec (get-in r2 [:state :assistant :kind])))
       (is (= [:spec :talk asteps/continue-words]
              ((juxt :kind :recipe #(get-in % [:parts :text])) (request-of r2 :assistant/call)))))))
+
+(deftest a-spec-from-an-exploration
+  (let [;; an exploration with no talk exits at once, and its document stays in the open tab
+        s (:state (run (:state (started connected)) [:command {:id :exit-exploration}]))
+        r (run s [:command {:id :start-spec}])
+        r2 (run (:state r) [:answer :start])
+        req (request-of r2 :assistant/call)
+        a (get-in r2 [:state :assistant])]
+    (testing "the question remembers the exploration in the open tab"
+      (is (= "docs/exploration.md" (:starts-from (first (get-in r [:state :questions]))))))
+    (testing "the model reads it, and a note says what was decided"
+      (is (= ["docs/exploration.md"] (talk/files-now (:reads a))))
+      (is (= {:kind :starting-from :path "docs/exploration.md"} (dissoc (last (:notes a)) :t))))
+    (testing "one call proposes the skeleton, with the exploration among the files"
+      (is (= [:spec :skeleton] [(:kind req) (:recipe req)]))
+      (is (= ["docs/exploration.md"] (get-in req [:parts :files])))
+      (is (= ["docs/exploration.md"] (:files (last (:calls a))))))
+    (let [point {:why "From the exploration" :point "The purpose."
+                 :edit {:section "Purpose" :op "add" :find "" :text "Cards from marks."}}
+          s3 (:state (run (:state r2)
+                          (event (:id req) :assistant/point {:point point})
+                          (ended-ok req {:points [point] :text "One section."})))
+          a3 (:assistant s3)]
+      (testing "its points are suggestions of the skeleton, answered with yes all"
+        (is (= :skeleton (:source (last (:suggestions a3)))))
+        (is (= (:id req) (:id (talk/latest-points a3))))
+        (let [s4 (:state (run s3 [:assistant-send "yes all"]))]
+          (is (str/includes? (document s4) "## Purpose\n\nCards from marks.\n")))))))
+
+(deftest a-spec-from-nothing
+  (let [r (run connected [:command {:id :start-spec}] [:answer :start])]
+    (testing "without an exploration in the open tab, the spec starts empty, and nothing is sent"
+      (is (= {:kind :starting-empty :document :spec} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
+      (is (nil? (request-of r :assistant/call))))))

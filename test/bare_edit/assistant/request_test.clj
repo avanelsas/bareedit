@@ -94,8 +94,20 @@
     (testing "its prompt is the spec's, with the spec's sections and their questions"
       (is (str/includes? (get-in body [:system 0 :text]) "write a spec"))
       (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))
-    (testing "every recipe of the exploration has one for the spec"
-      (is (= (set (keys (get-in data [:recipes :exploration]))) (set (keys (get-in data [:recipes :spec]))))))))
+    (testing "every recipe of the exploration has one for the spec, and the spec has a skeleton"
+      (is (every? (set (keys (get-in data [:recipes :spec]))) (keys (get-in data [:recipes :exploration]))))
+      (is (contains? (get-in data [:recipes :spec]) :skeleton)))))
+
+(deftest a-skeleton-reads-the-files-and-the-spec
+  (let [{:keys [body message]} (request/build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
+                                                               :document "# Spec\n"}
+                                              p/default-assistant data)]
+    (testing "it sends no earlier messages, only the exploration among the files and the new spec"
+      (is (= [message] (:messages body)))
+      (is (str/includes? (pr-str message) "docs/exploration.md")))
+    (testing "its prompt says not to invent, and names the spec's sections"
+      (is (str/includes? (get-in body [:system 0 :text]) "Do not invent what the exploration does not say."))
+      (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))))
 
 (deftest a-shared-rule-is-written-once
   (let [prompt (fn [kind role parts]

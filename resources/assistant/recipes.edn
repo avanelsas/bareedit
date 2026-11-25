@@ -42,4 +42,9 @@
                             :schema :points
                             :prefix [:talk]
                             :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :skeleton   {:prompt ["spec-skeleton.txt"]
+                            :schema :points
+                            :prefix []
+                            :parts  [:files :document]
                             :stream [{:key :points :send :items :event :assistant/point}]}}}
