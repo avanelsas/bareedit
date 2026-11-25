@@ -9,6 +9,7 @@
   request body of the latest call that ended, and `:queued`, a message that waits for the running reply to
   end. Only the facts are history. The rest is kept for a short time and may be replaced."
   (:require [bare-edit.assistant.anchors :as anchors]
+            [bare-edit.assistants :as assistants]
             [bare-edit.assistant.notes :as notes]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]))
@@ -44,6 +45,16 @@
   "Returns the session `a` with `fact` added to its list `k`, with the next `:t`."
   [a k fact]
   (update a k conj (assoc fact :t (talk/next-t a))))
+
+(defn evaluation-ended
+  "Returns the state `s` after `reply` ended an evaluation, as its session sees it.
+  When it failed while an assistant whose questions are about code is open, a note
+  written by the editor offers to send it, and no call is made."
+  [s reply]
+  (let [a (:assistant s)]
+    (if (and a (assistants/levels? (:kind a)) (= :error (:status reply)))
+      (update s :assistant add-fact :notes {:kind :offer-send})
+      s)))
 
 (defn renamed
   "Returns the state `s` after the file `from` was renamed `to`, as its session sees it.

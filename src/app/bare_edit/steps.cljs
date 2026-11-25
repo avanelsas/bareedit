@@ -286,8 +286,9 @@
   "Returns the state `s` with `entry` at the top of the results column.
   An entry records what happened, as a map with an `:id` and a `:kind`:
 
-  - `:eval` is an evaluation, with the `:path` and `:line` of its code, its `:form`, and the
-    reply's `:status`, `:out`, `:err`, `:value` and `:message` once it arrives.
+  - `:eval` is an evaluation, with the `:path` and `:line` of its code, its `:form`, the
+    `:text-hash` of the file's text it ran against, and the reply's `:status`, `:out`,
+    `:err`, `:value` and `:message` once it arrives.
   - `:doc` is a docs lookup of `:sym`, with the reply's `:info`.
   - `:out` is output that belongs to no evaluation, in `:out`.
 
@@ -358,7 +359,7 @@
   (let [{:keys [path state] :as b} (active-buffer s)]
     (if-let [{:keys [code line]} (some-> b :state form-at)]
       (send-with-entry r :eval {:path path :ns (model/ns-of (editor/text state)) :line line :code code}
-                       {:kind :eval :path path :line line :form code})
+                       {:kind :eval :path path :line line :form code :text-hash (hash (editor/text state))})
       r)))
 
 (defn newest-running
@@ -615,7 +616,7 @@
   It gets a results entry, as an evaluation of the whole file."
   [r path text]
   (send-with-entry r :load-file {:path path :text text}
-                   {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")")}))
+                   {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")") :text-hash (hash text)}))
 
 (defmethod run-command :eval-file [r _]
   (project-only r (fn [{s :state :as r}]
@@ -755,9 +756,11 @@
 
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
-  It fills in the results entry and records what the reply says about the REPL."
+  It fills in the results entry and records what the reply says about the REPL. What the
+  evaluation means to the assistant's session, the session decides, see
+  [[bare-edit.assistant.session/evaluation-ended]]."
   [r path reply]
-  (-> r (fill-entry reply) (change record-repl path reply)))
+  (-> r (fill-entry reply) (change record-repl path reply) (change session/evaluation-ended reply)))
 
 (defmethod on-reply :eval      [r {:keys [path]} reply] (evaluated r path reply))
 (defmethod on-reply :load-file [r {:keys [path]} reply] (evaluated r path reply))

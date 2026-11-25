@@ -97,13 +97,27 @@
   [template]
   (not (re-find #"\{[a-z-]+\}" template)))
 
+(defn- evaluation-values
+  "The values an evaluation `e` fills its wording with.
+  Its keywords become names, and its `:older`, `true`, `false` or `:unknown`, becomes the
+  attribute that says so, or nothing."
+  [e]
+  (-> e
+      (update :repl #(name (or % :clj)))
+      (update :status #(name (or % :ok)))
+      (update :older #(case %
+                        true     " older=\"true\""
+                        :unknown " older=\"unknown\""
+                        ""))))
+
 (defn part-text
   "The text of the part `k` with the value `v`, worded by `wording`.
   Returns `nil` to leave the part out. A part whose wording has nothing to fill in is
   always there. A `nil` value, and an empty list of files, leave a part out. `:result` is
   `{:id :status}`. `:focus` holds its `:lines` as `[from to]`, worded as `3-6`, or `7` for
   one line. `:files` and `:deps` are lists of `{:path :text}`, each worded with
-  `:file`. `:pending` is a list of `{:id :op :section :text}`, each worded with
+  `:file`. `:evaluations` is a list of maps, each worded with `:evaluation`, see
+  [[evaluation-values]]. `:pending` is a list of `{:id :op :section :text}`, each worded with
   `:pending-item`, or `:no-pending` when it is empty. Any other map fills the names of its
   wording."
   [wording k v]
@@ -117,6 +131,8 @@
         :focus   (fill template (update v :lines #(apply threads/lines-text %)))
         (:files :deps) (when (seq v)
                          (str/join "\n\n" (map #(fill (:file wording) %) v)))
+        :evaluations   (when (seq v)
+                         (str/join "\n\n" (map #(fill (:evaluation wording) (evaluation-values %)) v)))
         :pending (fill template {:pending (if (seq v)
                                             (str/join "\n" (map #(fill (:pending-item wording)
                                                                        (update % :op name))

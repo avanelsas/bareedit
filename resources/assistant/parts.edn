@@ -21,6 +21,8 @@
  :focus        "<asked-about path=\"{path}\" lines=\"{lines}\" name=\"{name}\">\n{text}\n</asked-about>"
  :level        "Answer at the level {level}. Never above it."
  :callers      "<callers of the asked-about var>\n{callers}\n</callers>"
+ :evaluations  "{evaluations}"
+ :evaluation   "<evaluation repl=\"{repl}\" path=\"{path}\" status=\"{status}\"{older}>\n{form}\nvalue: {value}\nout: {out}\nerr: {err}\nmessage: {message}\n</evaluation>"
  :review-ask   "Review the asked-about code."
  :commit-diff  "<diff since the last commit>\n{commit-diff}\n</diff>"
  :review-changes-ask "Review the changes since the last commit."}

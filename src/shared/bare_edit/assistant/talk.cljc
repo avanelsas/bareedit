@@ -29,7 +29,7 @@
 (def empty-session
   "A session with no facts yet: every key of a session, each with an empty list."
   {:changes [] :reads [] :talk [] :notes [] :calls [] :replies []
-   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost []})
+   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost [] :evaluations []})
 
 (def ^:private fact-keys
   "The keys of a session that hold facts, taken from [[empty-session]]."

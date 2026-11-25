@@ -228,6 +228,33 @@
                    :when (and state (wanted path))]
                [path (editor/text state)]))))
 
+(def result-limit
+  "How many characters of a result's value, output and error are sent, each at most."
+  4000)
+
+(defn- cut
+  "The text `text`, cut to [[result-limit]] characters, with a mark where it was cut."
+  [text]
+  (let [t (str text)]
+    (if (> (count t) result-limit)
+      (str (subs t 0 result-limit) " … (cut)")
+      t)))
+
+(defn- evaluation-parts
+  "The evaluations of the thread `thread-id` in the session `a`, as a call sends them.
+  Each is a value: its `:repl`, `:path`, `:status`, `:form` and result, and `:older`,
+  whether its file has changed since it ran: `true` when the state `s` shows the file with
+  another text, `false` when with the same, and `:unknown` when no tab holds it. The
+  server words them."
+  [s a thread-id]
+  (vec (for [{:keys [path text-hash] :as e} (:evaluations a)
+             :when (= thread-id (:thread e))
+             :let [now (some-> (session/state-of s path) editor/text hash)]]
+         (assoc (select-keys e [:repl :path :status :form :value :out :err :message])
+                :older (cond (nil? now) :unknown
+                             (= now text-hash) false
+                             :else true)))))
+
 (defn- coding-reads
   "What a coding call about `scope` reads, in the state `s`, with the read files `files`.
   It is `{:read :buffers}`: under `:read` the paths the server reads, the scope's file and
@@ -243,17 +270,19 @@
   "The parts of a coding chat call that says `text` about `scope`, in the state `s`.
   `scope` is what the question is about as it is now, not as it was when its thread
   started. The parts name it, the thread's level, what became of the latest reply's
-  suggestion, as the document chat says it, and under `:read` the paths the server
+  suggestion, as the document chat says it, the thread's evaluations, see
+  [[evaluation-parts]], and under `:read` the paths the server
   reads: the scope's file and the files read. The server also reads the dependencies and
   the spec, and takes the text of an open buffer over the disk, so the call is the files
   as the developer sees them now, see [[coding-reads]]."
   [s text scope {:keys [a from files]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/level a (:id thread)))]
-    (merge {:talk   (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
-            :result (talk/last-result a)
-            :text   text
-            :level  (:title level)
+    (merge {:talk        (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+            :result      (talk/last-result a)
+            :text        text
+            :level       (:title level)
+            :evaluations (evaluation-parts s a (:id thread))
             :focus  (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
            (coding-reads s scope files))))
 
@@ -472,6 +501,33 @@
                            :read        {:files (vec (distinct (concat paths files)))}
                            :buffers     texts})
                         {:code texts :lens k :scope-of {:changes (count paths)}}))))))
+
+(defn- send-result
+  "Returns the result `r` with the latest evaluation of the results column sent to the assistant.
+  It becomes an evaluation fact of the current thread, which starts about what the open
+  tab shows when there is none yet, so the thread's later calls send it. Its value, output
+  and error are cut, see [[cut]], and a note shows what went. Without an evaluation that
+  has ended, a note says there is nothing to send."
+  [{s :state :as r}]
+  (if-let [entry (first (filter #(and (= :eval (:kind %)) (not= :running (:status %))) (:results s)))]
+    (let [r (if (threads/current (:assistant s)) r (new-thread r (scope-now s)))
+          a (get-in r [:state :assistant])
+          fact {:id        (inc (count (:evaluations a)))
+                :thread    (:id (threads/current a))
+                :source    :sent
+                :repl      (p/kind-for (:path entry))
+                :path      (:path entry)
+                :text-hash (:text-hash entry)
+                :form      (:form entry)
+                :status    (:status entry)
+                :value     (some-> (:value entry) cut)
+                :out       (some-> (:out entry) cut)
+                :err       (some-> (:err entry) cut)
+                :message   (:message entry)}]
+      (-> r
+          (add :evaluations fact)
+          (note :sent-result (select-keys fact [:form :status :value :err :message]))))
+    (note r :nothing-to-send)))
 
 (defn- advice
   "Returns the result `r` with a new thread about the point `id` of a review of code.
@@ -898,6 +954,7 @@
                    (review-changes r (:lens meaning))
                    (review-code r (:scope meaning) (:lens meaning))))
       :advice  (advice r (:id meaning))
+      :send    (send-result r)
       :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]
                  (note r :lenses {:lens (:lens l)})
                  (note r :unknown-lens {:word (:lens meaning) :words (vec (lenses/words))}))

@@ -401,3 +401,35 @@
     (testing "the file opens, and the cursor goes to the point's line once it has loaded"
       (is (= [:goto 4] (last (filter #(= :goto (first %)) (:fx loaded))))))))
 
+(deftest sending-a-result
+  (let [r (run (coding) [:command {:id :eval-top-form}])
+        req (request-of r :eval)
+        failed (:state (run (:state r) (reply-to req :error {:out "" :err "ClassCastException" :message "The evaluation threw ClassCastException."})))]
+    (testing "a failed evaluation gets the editor's offer, and no call"
+      (is (= {:kind :offer-send} (last-note failed)))
+      (is (nil? (request-of (run (:state r) (reply-to req :error {:message "x"})) :assistant/call))))
+    (let [sent (:state (run failed [:assistant-send "send"]))
+          a (:assistant sent)
+          e (first (:evaluations a))]
+      (testing "send makes it an evaluation of the current thread, and shows what went"
+        (is (= {:thread 1 :source :sent :repl :clj :path "src/app/settings.clj" :status :error}
+               (select-keys e [:thread :source :repl :path :status])))
+        (is (= :sent-result (:kind (last-note sent)))))
+      (testing "the thread's next call sends it"
+        (let [ev (first (get-in (request-of (run sent [:assistant-send "Why?"]) :assistant/call) [:parts :evaluations]))]
+          (is (= {:repl :clj :status :error :older false} (select-keys ev [:repl :status :older])))
+          (is (str/includes? (:form ev) "defn merge-settings"))))
+      (testing "once the file changed, it is marked older"
+        (let [edited-s (edited sent "(merge defaults user)" "(into defaults user)")
+              ev (first (get-in (request-of (run edited-s [:assistant-send "Now?"]) :assistant/call) [:parts :evaluations]))]
+          (is (true? (:older ev)))))
+      (testing "with the file in no tab, whether it changed is unknown"
+        (let [closed (:state (run sent [:close-tab (:active sent)]))
+              ev (first (get-in (request-of (run closed [:assistant-send "Hm?"]) :assistant/call) [:parts :evaluations]))]
+          (is (= :unknown (:older ev)))))
+      (testing "a new thread does not send it"
+        (let [other (at sent "(slurp path)")]
+          (is (empty? (get-in (request-of (run other [:assistant-send "And this?"]) :assistant/call) [:parts :evaluations])))))))
+  (testing "with nothing evaluated, send says so"
+    (is (= {:kind :nothing-to-send} (last-note (:state (run (coding) [:assistant-send "send"])))))))
+

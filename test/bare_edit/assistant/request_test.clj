@@ -148,6 +148,8 @@
                :source {:path "src/a.clj" :text "(ns a)"}
                :deps [{:path "deps.edn" :text "{}"}]
                :signatures "app.paths/inside? [root rel]\n  Whether it is inside."
+               :evaluations [{:repl :clj :path "src/a.clj" :status :error :older true
+                              :form "(f nil)" :value "" :out "" :err "NPE" :message "threw"}]
                :spec nil :files []}
         {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
         text (str/join "\n" (map :text (:content message)))]
@@ -162,6 +164,13 @@
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))
       (is (str/includes? text "<signatures of what the source uses from the project>\napp.paths/inside? [root rel]"))
+      (is (str/includes? text "<evaluation repl=\"clj\" path=\"src/a.clj\" status=\"error\" older=\"true\">\n(f nil)\nvalue: \nout: \nerr: NPE"))
+      (testing "an evaluation whose file could not be compared says so, and a current one says nothing"
+        (let [worded (fn [older] (:text (some #(when (str/includes? (:text %) "<evaluation") %)
+                                                 (:content (:message (request/build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
+                                                                                    p/default-assistant data))))))]
+          (is (str/includes? (worded :unknown) "older=\"unknown\""))
+          (is (not (str/includes? (worded false) "older")))))
       (is (str/includes? text "<asked-about path=\"src/a.clj\" lines=\"3-5\" name=\"merge-settings\">"))
       (is (str/includes? text "Answer at the level Shape. Never above it."))
       (is (not (str/includes? text "<spec"))))

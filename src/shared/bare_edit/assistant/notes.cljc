@@ -61,6 +61,8 @@
   - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
     file `:path`, of the file, or of the changes since the last commit, in `:changes` files
   - `:no-code-changes`, a review of changes asked for when nothing changed
+  - `:offer-send`, after an evaluation failed, `:nothing-to-send`, and `:sent-result`,
+    with the `:form`, `:status`, `:value`, `:err` and `:message` that were sent
   - `:lenses`, the lenses listed, with what the `:lens` asks
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
@@ -105,6 +107,12 @@
                           (lenses/names-text l) "."))
     :lenses        "The lenses a review can look through:"
     :no-code-changes "Nothing changed since the last commit, so there is nothing to review."
+    :offer-send    "Evaluation failed. Type send to share it with the assistant."
+    :nothing-to-send "There is no evaluation to send yet. Evaluate a form first."
+    :sent-result   (str "Sent to the assistant: " (:form note) " → "
+                        (if (= :error (:status note))
+                          (str/trim (str (or (:message note) "error") " " (:err note)))
+                          (:value note)))
     :no-code       "There is no code here to review. Put the cursor in a form, select some code, or type review file."
     :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."

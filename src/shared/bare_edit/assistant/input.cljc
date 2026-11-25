@@ -38,7 +38,8 @@
   - `{:answer :rejected :which :stale}` for `no stale`
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
-  - `{:control :more :levels true}`, or `:less` or `:new`, which [[in-context]] resolves
+  - `{:control :more :levels true}`, or `:less`, `:new` or `:send`, which [[in-context]]
+    resolves
   - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` or
     `changes` as the scope `s`, `:file` or `:changes`, then a word `w` that names a lens,
     each optional
@@ -79,7 +80,7 @@
       (and (empty? more) (#{"pending" "request" "files"} w))
       {:control (keyword w)}
 
-      (and (empty? more) (#{"more" "less" "new"} w))
+      (and (empty? more) (#{"more" "less" "new" "send"} w))
       {:control (keyword w) :levels true :text text}
 
       (and (= w "review") (<= (count more) 2)
