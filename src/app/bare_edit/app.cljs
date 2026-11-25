@@ -176,7 +176,7 @@
       (set! (.-fontSize style) size))))
 
 (defn follow-transcript!
-  "Scrolls the exploration pane's transcript in `app` to its newest text.
+  "Scrolls the assistant pane's transcript in `app` to its newest text.
   It does so unless the developer scrolled up: the transcript marks itself as following
   while it is scrolled to the bottom, see [[bare-edit.assistant.pane/pane-view]]."
   [^js app]

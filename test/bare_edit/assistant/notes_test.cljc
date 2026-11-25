@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.notes-test
-  "Tests the words of the notes in the exploration pane."
+  "Tests the words of the notes in the assistant pane."
   (:require [bare-edit.assistant.notes :as notes]
             [clojure.test :refer [are deftest is]]))
 

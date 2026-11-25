@@ -15,7 +15,11 @@ the command's options and the keys may still change.
   step, Review changes and Review whole document help along the way, and Exit exploration
   first checks what the chat found that the document lacks. It needs an Anthropic API key
   in `ANTHROPIC_API_KEY`, and the pane's bar shows what the session cost.
-
+- **Spec assistant.** Write a spec with Claude, in the same pane and the same way as an
+  exploration. Start spec writes a spec document with its sections. Started with an
+  exploration in the open tab, it reads the exploration and proposes what fills the spec
+  from it. Review whole document ends with a checklist and a verdict, for a spec and an
+  exploration alike.
 - **Save and load file** (`Mod-Shift-s`). It saves a `.clj` or `.cljc` file and loads it into
   the REPL.
 - **Select next occurrence** (`Mod-d`). Each press adds the next occurrence of the

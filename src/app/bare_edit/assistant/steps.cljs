@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.steps
-  "What the exploration assistant does on each event, as methods of the page's steps.
+  "What the assistant does on each event, as methods of the page's steps.
   It adds the methods for its commands, its question, its events and its replies to the
   multimethods of [[bare-edit.steps]], and two steps of its own:
 

@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.steps-test
-  "Tests the exploration assistant's steps as values in and values out.
+  "Tests the assistant's steps as values in and values out.
   The model's events and replies are written here, as the server sends them."
   (:require [bare-edit.assistant.steps :as asteps]
             [bare-edit.assistant.session :as session]

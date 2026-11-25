@@ -78,7 +78,7 @@
   {:preset "default"})
 
 (def default-assistant
-  "The exploration assistant's settings when the settings file names none.
+  "The assistant's settings when the settings file names none.
   `:key-env` names the environment variable that holds the API key, never the key.
   `:prices` are dollars per million tokens, by model, for each kind of token."
   {:model      "claude-opus-5-5"
@@ -117,7 +117,7 @@
 
 (def events
   "The events the server sends unasked.
-  The events of the exploration assistant each hold the `:call` they belong to, the id of
+  The events of the assistant each hold the `:call` they belong to, the id of
   its `:assistant/call` request: `:assistant/move` with `:move`, `:assistant/text` with the
   next piece of `:text`, `:assistant/suggestion-follows`, `:assistant/suggestion` with
   `:suggestion`, and `:assistant/point` with `:point`."

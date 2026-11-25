@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.notes
-  "The notes the editor writes in the exploration pane, as data, and their words.
+  "The notes the editor writes in the assistant pane, as data, and their words.
   A note is a fact of the session: what happened, as a map with a `:kind` and the values
   it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
   by [[text]], so the facts keep their meaning and the wording can change without them."

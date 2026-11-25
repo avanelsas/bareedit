@@ -155,7 +155,7 @@
     (p/reply id :ok)))
 
 
-;; ── The exploration assistant ──────────────────────────────────────────────
+;; ── The assistant ──────────────────────────────────────────────────────────
 ;; A call to the model answers later, through the connection's `:reply!`, and sends its
 ;; events as they arrive. The running calls are kept by channel and id, to stop them.
 

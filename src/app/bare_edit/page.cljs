@@ -545,7 +545,7 @@
   [[status-bar]] and [[find-bar]] read. Until the
   look and feel arrives, the `x-theme` uses its own preset. The results column is always
   on the page, so the editor never moves; when closed, its pane takes no room. The same
-  holds for the exploration pane under the editor, which shows while a session is open
+  holds for the assistant pane under the editor, which shows while a session is open
   and not minimized, with its bar below it while a session is open, see
   [[bare-edit.assistant.pane]]."
   [{:keys [tabs buffers active paths expanded conn results-open? config assistant] :as s} dispatch]

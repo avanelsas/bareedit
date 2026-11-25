@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.pane
-  "The exploration pane and its bar, as hiccup, from the session and how the pane shows.
+  "The assistant pane and its bar, as hiccup, from the session and how the pane shows.
   The transcript is a pure function of the session's facts: [[transcript]] merges them by
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:assistant-pane` of the page state."

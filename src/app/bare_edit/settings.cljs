@@ -67,7 +67,7 @@
             (block dark-open (:dark syntax) "}}"))))
 
 (def ^:private assistant-keys
-  "The settings of the exploration assistant, in the order the settings file shows them."
+  "The settings of the assistant, in the order the settings file shows them."
   [:model :key-env :effort :talk-limit :cache-ttl :prices])
 
 (defn- assistant-lines
@@ -77,11 +77,12 @@
         entry (fn [k] (str (.padEnd (str k) width) " " (pr-str (get p/default-assistant k))))
         [e & more] (map entry assistant-keys)]
     (concat
-     [" ;; The exploration assistant. It reads your API key from the environment variable"
-      " ;; that :key-env names, never from this file. :effort is low, medium, high, xhigh or"
-      " ;; max. :talk-limit is how many input tokens a talk may send before its oldest turns"
-      " ;; are left out. :cache-ttl is \"5m\" or \"1h\". :prices are dollars per million"
-      " ;; tokens, by model, for the cost line. Prices you set are added to these."
+     [" ;; The assistant, for explorations and specs. It reads your API key from the"
+      " ;; environment variable that :key-env names, never from this file. :effort is low,"
+      " ;; medium, high, xhigh or max. :talk-limit is how many input tokens the chat may"
+      " ;; send before its oldest turns are left out. :cache-ttl is \"5m\" or \"1h\". :prices are"
+      " ;; dollars per million tokens, by model, for the cost line. Prices you set are added"
+      " ;; to these."
       (str " ;; :assistant {" e)]
      (map #(str " ;;             " %) (butlast more))
      [(str " ;;             " (last more) "}")])))

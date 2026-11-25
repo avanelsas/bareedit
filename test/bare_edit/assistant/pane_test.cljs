@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.pane-test
-  "Tests the exploration pane as a value, with no browser.
+  "Tests the assistant pane as a value, with no browser.
   It checks the transcript rows, the views and their events, and the pane's own steps."
   (:require [bare-edit.assistant.pane :as pane]
             [bare-edit.documents :as documents]

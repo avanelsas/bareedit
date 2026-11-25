@@ -1,5 +1,5 @@
 (ns bare-edit.fake-assistant
-  "Runs BareEdit against a fake model API on this machine, to try the exploration pane.
+  "Runs BareEdit against a fake model API on this machine, to try the assistant pane.
   Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is

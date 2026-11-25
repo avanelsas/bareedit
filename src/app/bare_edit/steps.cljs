@@ -81,7 +81,7 @@
   gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
   command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
   `[:reveal-hit]` scrolls the selected match of the project search into view.
-  `[:focus-assistant]` gives the exploration pane's input box the keyboard focus."
+  `[:focus-assistant]` gives the assistant pane's input box the keyboard focus."
   #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
     :focus-assistant})
 
