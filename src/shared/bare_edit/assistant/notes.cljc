@@ -45,6 +45,7 @@
   "The words of the note `note`. The kinds and what each holds:
 
   - `:privacy`, and `:opening` or `:spec-opening`, the notes a session starts with
+  - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
     with the kind of the new `:document`
   - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`
@@ -69,6 +70,7 @@
     :privacy       "The document, the chat and the files you point to are sent to the model's API."
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
+    :continuing    (str "Continuing " path ".")
     :starting-from (str "Starting from " path ". The LLM now reads it.")
     :starting-empty (str "Starting from an empty "
                          (str/lower-case (get-in documents/kinds [document :title])) ".")

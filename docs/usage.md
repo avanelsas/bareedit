@@ -97,11 +97,10 @@ The exploration assistant helps you think an idea through before you build it. Y
 
 **The commands**, in the command palette:
 
-- **Start exploration** asks for the document's path, `docs/exploration.md` by default, writes it and opens the pane.
-- **Continue exploration** picks up the Markdown document in the open tab. The chat starts again from the document.
+- **Start exploration assistant** opens the pane. When the open tab holds an exploration, it continues that one, and a note says so. The chat starts again from the document. Otherwise it asks for the path of a new one, `docs/exploration.md` by default, and writes it. To start a second exploration, open another tab first.
 - **Suggest next step** asks Claude where to go next, as if you typed it.
 - **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with a checklist: each check holds (`✓`) or is open (`○`), and the verdict follows from them. It is information for you. Nothing closes or blocks the document.
-- **Exit exploration** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
+- **Exit exploration assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
 
 **Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
 
@@ -130,13 +129,12 @@ The spec assistant works the same way as the exploration, in the same pane, with
 
 **The commands**, in the command palette:
 
-- **Start spec** asks for the document's path, `docs/spec.md` by default, writes it and opens the pane.
-- **Continue spec** picks up the Markdown document in the open tab as a spec.
-- **Exit spec** first asks what the chat found that the spec lacks, then closes the pane.
+- **Start spec assistant** opens the pane. When the open tab holds a spec, it continues that one. Otherwise it asks for the path of a new one, `docs/spec.md` by default, and writes it.
+- **Exit spec assistant** first asks what the chat found that the spec lacks, then closes the pane.
 
 Suggest next step, Review changes and Review whole document work as for an exploration. One session is open at a time, so exit an exploration before you start a spec.
 
-**From an exploration.** When the open tab holds an exploration as you run Start spec, the spec starts from it. A note says so, Claude reads the exploration as if you typed `read`, and one call proposes what fills the spec from what the exploration settled: the purpose, the non-goals from parked ideas, failure modes from the unknowns, the decisions and the open questions. These come all at once, under SKELETON, and you answer them with `yes all`, `no all` or by number. When the tab holds anything else, the note says the spec starts empty, and the chat begins with the purpose.
+**From an exploration.** When the open tab holds an exploration as you run Start spec assistant, the new spec starts from it. A note says so, Claude reads the exploration as if you typed `read`, and one call proposes what fills the spec from what the exploration settled: the purpose, the non-goals from parked ideas, failure modes from the unknowns, the decisions and the open questions. These come all at once, under SKELETON, and you answer them with `yes all`, `no all` or by number. When the tab holds neither a spec nor an exploration, the note says the spec starts empty, and the chat begins with the purpose.
 
 If that first call fails or is stopped, ask in the chat, for example "fill the spec from the exploration". Claude still reads it.
 

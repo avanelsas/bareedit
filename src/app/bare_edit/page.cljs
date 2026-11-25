@@ -22,20 +22,23 @@
   "The dialog that asks for a path, titled `title`, whose button `label` answers `choice`.
   It shows the path of `question` and its `problem`, if any, and disables the button while
   there is one. Typing calls `dispatch` with `[:question-path text]`, and Enter answers
-  like the button."
-  [title label choice {:keys [path]} problem dispatch]
-  (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
-    [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
-     [:div {:slot "header"} title]
-     [:x-form-field {:label "Path in the project" :value path :error (or problem "")
-                     :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
-                     :on-keydown (fn [^js e]
-                                   (when (= "Enter" (.-key e))
-                                     (.preventDefault e)
-                                     (dispatch [:answer choice])))}]
-     [:div {:slot "footer" :class "actions"}
-      (button "secondary" "Cancel" (answer :cancel))
-      [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]]))
+  like the button. A `note`, when given, shows above the path."
+  ([title label choice question problem dispatch]
+   (path-dialog title label choice question problem dispatch nil))
+  ([title label choice {:keys [path]} problem dispatch note]
+   (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
+     [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
+      [:div {:slot "header"} title]
+      (when note [:p note])
+      [:x-form-field {:label "Path in the project" :value path :error (or problem "")
+                      :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
+                      :on-keydown (fn [^js e]
+                                    (when (= "Enter" (.-key e))
+                                      (.preventDefault e)
+                                      (dispatch [:answer choice])))}]
+      [:div {:slot "footer" :class "actions"}
+       (button "secondary" "Cancel" (answer :cancel))
+       [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]])))
 
 (defn question-view
   "The dialog for the first open question in the state `s`, or `nil` when there is none.
@@ -71,8 +74,9 @@
       (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
 
       :new-document
-      (path-dialog (get-in documents/kinds [(:document question) :start-title]) "Start" :start question
-                   (steps/question-problem s question) dispatch)
+      (path-dialog (documents/start-title (:document question)) "Start" :start question
+                   (steps/question-problem s question) dispatch
+                   (some->> (:passed-over question) (documents/passed-over-text (:document question))))
 
       nil)))
 

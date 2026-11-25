@@ -112,56 +112,69 @@
 (def kinds
   "The kinds of document, by kind. Each is a map of:
 
-  - `:title`, the level-one heading of a new document, and the bar's title
+  - `:title`, the level-one heading of a new document
+  - `:assistant-title`, the name of the kind's assistant: the bar's title, and the name in
+    its commands, see [[start-title]] and [[exit-title]]
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
   - `:checks`, its readiness checks in order, each a sentence
-  - `:start-title`, `:continue-title` and `:exit-title`, the labels of the kind's commands,
-    where the start title is also the title of the question for a new document
   - `:opening`, the kind of the note a new session opens with
   - `:starts-from`, for a kind whose new document may start from another kind's, that kind
 
   These are all that differ by kind."
-  {:exploration {:title        "Exploration"
-                 :a-noun       "an exploration"
-                 :default-path "docs/exploration.md"
-                 :template     exploration-template
-                 :checks       exploration-checks
-                 :start-title    "Start exploration"
-                 :continue-title "Continue exploration"
-                 :exit-title     "Exit exploration"
-                 :opening      :opening}
-   :spec        {:title          "Spec"
-                 :a-noun         "a spec"
-                 :default-path   "docs/spec.md"
-                 :template       spec-template
-                 :checks         spec-checks
-                 :start-title    "Start spec"
-                 :continue-title "Continue spec"
-                 :exit-title     "Exit spec"
-                 :opening        :spec-opening
-                 :starts-from    :exploration}})
+  {:exploration {:title           "Exploration"
+                 :assistant-title "Exploration assistant"
+                 :a-noun          "an exploration"
+                 :default-path    "docs/exploration.md"
+                 :template        exploration-template
+                 :checks          exploration-checks
+                 :opening         :opening}
+   :spec        {:title           "Spec"
+                 :assistant-title "Spec assistant"
+                 :a-noun          "a spec"
+                 :default-path    "docs/spec.md"
+                 :template        spec-template
+                 :checks          spec-checks
+                 :opening         :spec-opening
+                 :starts-from     :exploration}})
+
+(defn start-title
+  "The label of the command that starts the assistant of the kind `kind`.
+  It is also the title of the question for a new document."
+  [kind]
+  (str "Start " (str/lower-case (get-in kinds [kind :assistant-title]))))
+
+(defn exit-title
+  "The label of the command that ends the assistant of the kind `kind`."
+  [kind]
+  (str "Exit " (str/lower-case (get-in kinds [kind :assistant-title]))))
 
 (defn open-text
   "The sentence that says a session on a document of the kind `kind` is open already.
   It names the command that ends it, so the developer knows what to do."
   [kind]
-  (let [{:keys [a-noun exit-title]} (get kinds kind)]
-    (str "There is " a-noun " open. Run " exit-title " first.")))
+  (str "There is " (get-in kinds [kind :a-noun]) " open. Run " (exit-title kind) " first."))
 
 (defn nothing-open-text
   "The sentence that says no session is open, naming the commands that start one."
   []
   (str "Nothing is open. Run "
-       (str/join " or " (map :start-title (vals kinds)))
+       (str/join " or " (map start-title (keys kinds)))
        " first."))
+
+(defn passed-over-text
+  "The sentence that says why Start did not continue the Markdown file `path`.
+  It is not a document of the kind `kind`, so a new one starts."
+  [kind path]
+  (str path " is not " (get-in kinds [kind :a-noun]) ". Its sections differ, so a new one starts."))
 
 (defn of-kind?
   "Whether the Markdown text `text` has every section of the kind `kind`.
   A section is there when a suggestion could be placed in it, see
-  [[bare-edit.assistant.anchors/section-range]]. It is a guess from the headings. Start spec
-  uses it only to decide whether it starts from an exploration, and says what it decided."
+  [[bare-edit.assistant.anchors/section-range]]. It is a guess from the headings. Start
+  uses it only to decide whether to continue the document in the open tab, or to begin a
+  new one from it, and says what it decided."
   [kind text]
   (every? #(anchors/section-range (str text) %) (map :heading (get-in kinds [kind :template]))))
 

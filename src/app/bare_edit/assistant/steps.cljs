@@ -34,7 +34,7 @@
             [clojure.string :as str]))
 
 (def continue-words
-  "The developer's words that continue a session on an existing document."
+  "The developer's words that continue a session on a document that exists."
   "Where were we?")
 
 (def next-step-words
@@ -186,28 +186,45 @@
 
 ;; ── Commands ───────────────────────────────────────────────────────────
 
-(defn- start-from
-  "The path of the document a new document of the kind `kind` starts from, or `nil`.
-  It is the document in the open tab of the state `s`, when that is of the kind's
-  `:starts-from` kind, by its headings, see [[bare-edit.documents/of-kind?]]."
-  [s kind]
-  (let [{:keys [path state]} (get-in s [:buffers (:active s)])
-        from (get-in documents/kinds [kind :starts-from])]
-    (when (and from state (documents/of-kind? from (editor/text state)))
-      path)))
+(defn- open-markdown
+  "The open tab of the state `s` as `{:path :state}`, when it holds a Markdown file, or `nil`."
+  [s]
+  (let [{:keys [path state] :as tab} (get-in s [:buffers (:active s)])]
+    (when (and (string? path) (= :markdown (model/language-of path)) state)
+      tab)))
 
-(defn- ask-path
-  "Returns the result `r` asking for the path of a new document of the kind `kind`.
-  The question starts from the kind's default path, and keeps as `:starts-from` the
-  document in the open tab that the new one starts from, see [[start-from]]. With a
-  session open, a toast says so."
+(defn- open-document
+  "The path and editor state of the open tab of the state `s`, when it is of the kind `kind`.
+  It must be a Markdown file whose headings are those of the kind, see
+  [[bare-edit.documents/of-kind?]]. Returns `[path state]` or `nil`."
+  [s kind]
+  (let [{:keys [path state]} (open-markdown s)]
+    (when (and path (documents/of-kind? kind (editor/text state)))
+      [path state])))
+
+(defn- start
+  "Returns the result `r` with the assistant of the kind `kind` started, from the open tab.
+  When the open tab holds a document of the kind, the session continues it at once, a note
+  says so, and \"Where were we?\" goes to the model. Otherwise the path of a new document is
+  asked for. The question keeps as `:starts-from` the document in the open tab when it is
+  of the kind's `:starts-from` kind, and as `:passed-over` any other Markdown file there,
+  so the dialog can say why it was not continued. With a session open, a toast says so."
   [{s :state :as r} kind]
   (if-let [open (:assistant s)]
     (steps/toast r :info (documents/open-text (:kind open)))
-    (let [from (start-from s kind)]
-      (steps/change r steps/ask (cond-> {:kind :new-document :document kind
-                                         :path (get-in documents/kinds [kind :default-path])}
-                                  from (assoc :starts-from from))))))
+    (if-let [[path state] (open-document s kind)]
+      (-> r
+          (begin kind path state)
+          (note :continuing {:path path})
+          (say continue-words)
+          to-pane)
+      (let [[from] (when-let [from-kind (get-in documents/kinds [kind :starts-from])]
+                     (open-document s from-kind))
+            passed-over (when-not from (:path (open-markdown s)))]
+        (steps/change r steps/ask (cond-> {:kind :new-document :document kind
+                                           :path (get-in documents/kinds [kind :default-path])}
+                                    from        (assoc :starts-from from)
+                                    passed-over (assoc :passed-over passed-over)))))))
 
 (defn- skeleton
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
@@ -225,11 +242,8 @@
                     #(select-keys % [:files :document])
                     nil)))))
 
-(defmethod steps/run-command :start-exploration [r _]
-  (ask-path r :exploration))
-
-(defmethod steps/run-command :start-spec [r _]
-  (ask-path r :spec))
+(defmethod steps/run-command :bare-edit.steps/start [r command]
+  (start r (:start command)))
 
 (defmethod steps/answer :new-document [r {:keys [document path starts-from]} choice]
   (case choice
@@ -244,31 +258,6 @@
                   (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
                   to-pane))
     :cancel r))
-
-(defn- continue-session
-  "Returns the result `r` with a session on the document in the open tab, of the kind `kind`.
-  The command states the kind, so the document is taken to be one. It must be a Markdown
-  file. \"Where were we?\" then goes to the model."
-  [{s :state :as r} kind]
-  (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
-    (cond
-      (:assistant s)
-      (steps/toast r :info (documents/open-text (get-in s [:assistant :kind])))
-
-      (not (and (string? path) (= :markdown (model/language-of path)) state))
-      (steps/toast r :info "Open a Markdown file to continue it.")
-
-      :else
-      (-> r
-          (begin kind path state)
-          (say continue-words)
-          to-pane))))
-
-(defmethod steps/run-command :continue-exploration [r _]
-  (continue-session r :exploration))
-
-(defmethod steps/run-command :continue-spec [r _]
-  (continue-session r :spec))
 
 (defn- refusal
   "Why a command of the session cannot run in the state `s` now, as a sentence, or `nil`.
@@ -351,11 +340,8 @@
                          :pending  (pending-part a)})
                       nil))))))
 
-(defmethod steps/run-command :exit-exploration [r _]
-  (exit-session r :exploration))
-
-(defmethod steps/run-command :exit-spec [r _]
-  (exit-session r :spec))
+(defmethod steps/run-command :bare-edit.steps/exit [r command]
+  (exit-session r (:exit command)))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 

@@ -368,7 +368,7 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} (get-in documents/kinds [(:kind a) :title])]
+     [:span {:class "title"} (get-in documents/kinds [(:kind a) :assistant-title])]
      [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
       (:path a)]
      (when-let [call (talk/running a)]

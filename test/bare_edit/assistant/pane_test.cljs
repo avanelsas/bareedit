@@ -167,8 +167,8 @@
     (is (= "100" (:position (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane))))))))
   (testing "a read-only project lists no exploration commands"
     (let [labels #(set (map :label (page/palette-items (assoc % :palette {:kind :commands :query ""}))))]
-      (is (contains? (labels steps/initial-state) "Start exploration"))
-      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration"))))))
+      (is (contains? (labels steps/initial-state) "Start exploration assistant"))
+      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration assistant"))))))
 
 (deftest the-input-box
   (let [events (atom [])
@@ -389,3 +389,10 @@
       (let [id (:id (request-of r :assistant/call))
             h2 (page/page (:state (run (:state r) (message (p/event :assistant/text {:call id :text "So"})))) (fn [_]))]
         (is (empty? (with-class h2 :div "waiting")))))))
+
+(deftest a-start-that-did-not-continue-says-why
+  (let [s (assoc steps/initial-state :questions [{:kind :new-document :document :spec :path "docs/spec.md"
+                                                  :passed-over "notes/idea.md"}])
+        h (page/page s (fn [_]))]
+    (is (str/includes? (text (first (elements h :x-modal)))
+                       "notes/idea.md is not a spec. Its sections differ, so a new one starts."))))
