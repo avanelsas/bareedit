@@ -4,7 +4,8 @@
   kind, see [[bare-edit.documents/kinds]], and the session's `:kind` is the assistant.
   The commands that start and end each assistant, and the sentences that name them, are
   made from [[assistants]], so a new assistant needs only its row."
-  (:require [clojure.string :as str]))
+  (:require [bare-edit.words :as words]
+            [clojure.string :as str]))
 
 (def assistants
   "The assistants, by assistant. Each is a map of:
@@ -16,17 +17,29 @@
   - `:levels?`, for an assistant whose chat climbs the levels of
     [[bare-edit.assistant.threads/levels]], and whose questions are about code
   - `:deps`, for the coding assistant, the project files that name its dependencies,
-    sent with every call when they exist"
+    sent with every call when they exist
+  - `:documents`, for the coding assistant, the kinds of document its calls read at
+    their default paths, see [[document-paths]]"
   {:exploration {:title "Exploration assistant" :document :exploration :opening :opening}
    :spec        {:title "Spec assistant"        :document :spec        :opening :spec-opening}
+   :plan        {:title "Plan assistant"        :document :plan        :opening :plan-opening}
    :coding      {:title "Coding assistant"                             :opening :coding-opening
                  :levels? true
+                 :documents [:spec :plan]
                  :deps ["deps.edn" "bb.edn" "shadow-cljs.edn" "package.json"]}})
 
 (defn document
   "The kind of document the assistant `assistant` is bound to, or `nil`."
   [assistant]
   (get-in assistants [assistant :document]))
+
+(defn document-paths
+  "The kinds of document the calls of the assistant `assistant` read, by kind, as paths.
+  Each is its default path in `kinds`, see [[bare-edit.documents/kinds]]. An open tab of one
+  is sent over the disk, so the browser and the server both read this."
+  [assistant kinds]
+  (into {} (for [k (get-in assistants [assistant :documents])]
+             [k (get-in kinds [k :default-path])])))
 
 (defn levels?
   "Whether the chat of the assistant `assistant` climbs levels, as the coding assistant's does."
@@ -36,10 +49,9 @@
 (defn document-only-text
   "The sentence that says the command labelled `label` works in a document assistant only."
   [label]
-  (str label " works in the "
-       (str/join " and the " (for [[_ {:keys [title document]}] assistants :when document]
-                               (str/lower-case title)))
-       "."))
+  (let [names (for [[_ {:keys [title document]}] assistants :when document]
+                (str "the " (str/lower-case title)))]
+    (str label " works in " (words/series names "and") ".")))
 
 (defn start-title
   "The label of the command that starts the assistant `assistant`.
@@ -63,6 +75,4 @@
   "The sentence that says no session is open, naming the commands that start one."
   []
   (let [titles (map start-title (keys assistants))]
-    (str "Nothing is open. Run "
-         (str/join ", " (butlast titles)) " or " (last titles)
-         " first.")))
+    (str "Nothing is open. Run " (words/series titles "or") " first.")))

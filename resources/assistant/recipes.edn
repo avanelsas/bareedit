@@ -51,21 +51,44 @@
                             :prefix []
                             :parts  [:files :document]
                             :stream [{:key :points :send :items :event :assistant/point}]}}
+ :plan        {:talk       {:prompt ["plan-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :assistant/move}
+                                     {:key :text :send :growing :event :assistant/text}
+                                     {:key :suggestion :send :complete :event :assistant/suggestion
+                                      :started :assistant/suggestion-follows}]}
+               :review     {:prompt ["plan-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :exit-check {:prompt ["plan-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :skeleton   {:prompt ["plan-skeleton.txt"]
+                            :schema :points
+                            :prefix []
+                            :parts  [:files :document]
+                            :stream [{:key :points :send :items :event :assistant/point}]}}
  :coding      {:review-changes {:prompt [:ref/lens "coding-review-changes-rules.txt"]
                                 :schema :coding-review-changes
                                 :prefix []
-                                :parts  [:deps :spec :commit-diff :files :review-changes-ask]
+                                :parts  [:deps :spec :plan-step :commit-diff :files :review-changes-ask]
                                 :stream [{:key :points :send :items :event :assistant/point}]}
                :review     {:prompt [:ref/lens "coding-review-rules.txt"]
                             :schema :coding-review
                             :prefix []
-                            :parts  [:deps :spec :signatures :callers :files :source :focus :review-ask]
+                            :parts  [:deps :spec :plan-step :signatures :callers :files :source :focus :review-ask]
                             :stream [{:key :points :send :items :event :assistant/point}]}
                :talk       {:prompt ["coding-talk.txt"]
                             :schema :coding-reply
                             :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
                             :prefix [:talk]
-                            :parts  [:result :deps :spec :signatures :files :source :evaluations :focus :level :text]
+                            :parts  [:result :deps :spec :plan-step :signatures :files :source :evaluations :focus :level :text]
                             :stream [{:key :text :send :growing :event :assistant/text}
                                      {:key :suggestion :send :complete :event :assistant/suggestion
                                       :started :assistant/suggestion-follows}]}}}

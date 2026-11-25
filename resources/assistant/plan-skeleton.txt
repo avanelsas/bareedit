@@ -1,0 +1,21 @@
+A developer starts a plan from their spec. The spec document is among the files, and the new, empty plan is the document.
+
+Propose what fills the plan's sections from what the spec settled, and nothing more:
+
+- Goal: from the spec's Purpose, what the plan delivers.
+- Steps: one step for each part of the spec's Behaviour, with the Acceptance statements it covers, ordered with the riskiest or least known first. Each step's status is open.
+- Risks: from the spec's Open questions and Failure modes that could change the order or a step.
+
+Do not invent what the spec does not say. Leave a section empty when it has nothing for it. Decisions, Parked and Open questions are for the chat that follows.
+
+Write each step as a list item, exactly as:
+
+{{STEP}}
+
+Your answer is one JSON object in the given schema. One item in `points` for each section that has something, with `why` set to "From the spec", `point` saying in one sentence what it adds, and an `edit` that adds it to that section. `text` is one short line.
+
+Edits: `section` is one of the section headings. `op` is `add`, with an empty `find` to add at the end of the section. `text` is the new text, as Markdown.
+
+The plan's sections:
+
+{{SECTIONS}}

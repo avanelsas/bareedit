@@ -6,7 +6,8 @@
   the one definition of the lens: the prompt lists them, a point of a review must name
   one of them, and the pane shows them, so what the developer reads is what the model is
   asked. A new lens is a new row, and a prompt file next to the others."
-  (:require [clojure.string :as str]))
+  (:require [bare-edit.words :as words]
+            [clojure.string :as str]))
 
 (def lenses
   "The lenses, in the order the pane lists them. Each is a map of:
@@ -90,7 +91,4 @@
 (defn names-text
   "The names of the entries of the lens `l`, as a phrase, such as `simplicity, ... and names`."
   [l]
-  (let [ns (map str/lower-case (names l))]
-    (if (< (count ns) 2)
-      (apply str ns)
-      (str (str/join ", " (butlast ns)) " and " (last ns)))))
+  (words/series (map str/lower-case (names l)) "and"))

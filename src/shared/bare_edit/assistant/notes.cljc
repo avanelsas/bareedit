@@ -6,22 +6,18 @@
   (:require [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
+            [bare-edit.words :as words]
             [clojure.string :as str]))
 
 (defn- ids-text
   "The suggestion ids `ids` as words, in number order, such as `#12 and #14`."
   [ids]
-  (let [tags (map #(str "#" %) (sort ids))]
-    (if (< (count tags) 2)
-      (apply str tags)
-      (str (apply str (interpose ", " (butlast tags))) " and " (last tags)))))
+  (words/series (map #(str "#" %) (sort ids)) "and"))
 
 (defn- paths-text
   "The paths `paths` as words, such as `a.md`, or `a.md and b.md`."
   [paths]
-  (if (< (count paths) 2)
-    (apply str paths)
-    (str (apply str (interpose ", " (butlast paths))) " and " (last paths))))
+  (words/series paths "and"))
 
 (defn- stale-text
   "Why a suggestion is stale, from `by`, the maker of the change that touched it."
@@ -48,7 +44,7 @@
 (defn text
   "The words of the note `note`. The kinds and what each holds:
 
-  - `:privacy`, and `:opening`, `:spec-opening` or `:coding-opening`, the notes a session
+  - `:privacy`, and `:opening`, `:spec-opening`, `:plan-opening` or `:coding-opening`, the notes a session
     starts with
   - `:new-thread`, with the `:name` and `:path` of what the new thread is about, when known
   - `:level`, with the thread's new `:level`, or `:level-end`, with the `:level` it is at
@@ -78,7 +74,8 @@
   - `:no-review` and `:none-stale`, an answer with nothing to answer
   - `:no-changes`, a review of the changes when nothing changed since the last one
   - `:unplaced`, a suggestion that could not be placed, with its `:section`, or in code its
-    `:path`, and `:find`, and the `:reason`, `:no-section`, `:no-file` or `:not-found`, and
+    `:path`, and `:find`, and the `:reason`, `:no-section`, `:no-file`, `:not-at-code` or
+    `:not-found`, and
     the `:count` of the problem
   - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
   - `:reads`, `:forgets`, `:reads-already`, `:not-reading` and `:no-file`, with a `:path`
@@ -124,6 +121,7 @@
     :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
+    :plan-opening  "What should be built first? Type to start with the goal, or with the riskiest step."
     :continuing    (str "Continuing " path ".")
     :starting-from (str "Starting from " path ". The LLM now reads it.")
     :starting-empty (str "Starting from an empty "
@@ -139,6 +137,7 @@
     :unplaced      (case reason
                      :no-section (str "Could not place a suggestion: there is no section " section ".")
                      :no-file    (str "Could not place a point: " path " is not one of the files the review saw.")
+                     :not-at-code "Could not place a suggestion: an edit comes only at the Code level, and this reply was not."
                      (str "Could not place a suggestion for " (or section path) ": \"" find "\" occurs "
                           (:count note) (if (= 1 (:count note)) " time." " times.")))
     :pending       (if (seq ids) (str "Pending: " (ids-text ids) ".") "Nothing is pending.")

@@ -8,6 +8,7 @@
             [bare-edit.assistant.threads :as threads]
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
+            [bare-edit.plan :as plan]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -76,7 +77,8 @@
   `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
   `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]],
   `{{LEVELS}}` the levels of a coding chat, see [[bare-edit.assistant.threads/levels-text]],
-  and `{{ASKS}}` the entries of the lens `lens` of a review of code, see
+  `{{STEP}}` how a plan's step is written, see [[bare-edit.plan/example-step]],
+  `{{STATUSES}}` the statuses a step can have, and `{{ASKS}}` the entries of the lens `lens` of a review of code, see
   [[bare-edit.assistant.lenses/asks-text]]."
   ([text kind] (system-prompt text kind nil))
   ([text kind lens]
@@ -84,6 +86,8 @@
        (str/replace "{{SECTIONS}}" (documents/sections-text kind))
        (str/replace "{{CHECKS}}" (documents/checks-text kind))
        (str/replace "{{LEVELS}}" (threads/levels-text))
+       (str/replace "{{STEP}}" (plan/step-text plan/example-step))
+       (str/replace "{{STATUSES}}" (plan/statuses-text))
        (str/replace "{{ASKS}}" (if lens (lenses/asks-text lens) "")))))
 
 (defn fill

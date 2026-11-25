@@ -4,6 +4,7 @@
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
+            [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -142,7 +143,7 @@
       (is (every? string? (vals (:prompts data)))))))
 
 (deftest a-coding-talk-call
-  (let [parts {:talk [] :result nil :text "How should this merge?"
+  (let [parts {:talk [] :result nil :plan-step nil :text "How should this merge?"
                :level "Shape"
                :focus {:path "src/a.clj" :lines [3 5] :name "merge-settings" :text "(defn merge-settings [a b])"}
                :source {:path "src/a.clj" :text "(ns a)"}
@@ -180,7 +181,7 @@
       (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))))
 
 (deftest a-review-of-code-looks-through-its-lens
-  (let [parts {:lens "bugs" :deps [] :spec nil :signatures nil :callers nil :files []
+  (let [parts {:lens "bugs" :deps [] :spec nil :plan-step nil :signatures nil :callers nil :files []
                :source {:path "src/a.clj" :text "(ns a)"}
                :focus {:path "src/a.clj" :lines [3 5] :name "f" :text "(defn f [x] x)"}}
         {:keys [body message]} (request/build :coding :review parts p/default-assistant data)
@@ -203,4 +204,20 @@
              (get-in body [:output_config :format :schema :properties :points :items :required]))))
     (testing "the message asks for the review"
       (is (= "Review the asked-about code." (:text (last (:content message))))))))
+
+(deftest a-plan-has-its-own-prompts
+  (let [talk (request/build :plan :talk (assoc talk-parts :document "# Plan\n") p/default-assistant data)
+        review (request/build :plan :review {:scope "whole" :read {:files []} :files [] :document "# Plan\n" :diff nil}
+                              p/default-assistant data)]
+    (testing "the chat plans the build, and names the plan's sections"
+      (is (str/starts-with? (get-in talk [:body :system 0 :text]) "You help a developer plan how to build from their spec."))
+      (is (str/includes? (get-in talk [:body :system 0 :text]) "What is the smallest thing that runs end to end?")))
+    (testing "the step the prompt shows is the one the reader reads, with no marker left"
+      (is (str/includes? (get-in talk [:body :system 0 :text]) (plan/step-text plan/example-step)))
+      (is (not (str/includes? (get-in talk [:body :system 0 :text]) "{{"))))
+    (testing "a suggestion can name only a plan's sections, and a review only its checks"
+      (is (= (documents/headings :plan)
+             (get-in talk [:body :output_config :format :schema :properties :suggestion :anyOf 0 :properties :section :enum])))
+      (is (= (documents/checks :plan)
+             (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
 

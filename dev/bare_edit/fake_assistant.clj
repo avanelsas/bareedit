@@ -139,12 +139,46 @@
                            :path "src/app/settings.clj" :find "(filter d/known? (keys user))"}]
                  :text "One point about the changes."}))
 
+(def plan-talk
+  "The talk replies to a plan, in turn: one that adds to Goal, then one about the first step."
+  [(reply-stream {:move "restate"
+                  :text "So the plan delivers flashcards from the parts of your notes you mark."
+                  :suggestion {:section "Goal" :op "add" :find ""
+                               :text "Flashcards from the marked parts of my Markdown notes, reviewed in the editor."}})
+   (reply-stream {:move "ask"
+                  :text "What is the riskiest part: finding the marks, or turning them into cards?"
+                  :suggestion nil})])
+
+(def plan-skeleton
+  "The reply to a plan's skeleton: a goal and a first step from the spec."
+  (reply-stream {:points [{:why "From the spec" :point "The goal, from the spec's purpose."
+                           :edit {:section "Goal" :op "add" :find ""
+                                  :text "Turn the marked parts of my notes into flashcards."}}
+                          {:why "From the spec" :point "A first step, the riskiest part."
+                           :edit {:section "Steps" :op "add" :find ""
+                                  :text "- **1. Find the marks** (open)\n  Delivers: the marked parts of a note, as values.\n  Covers: Acceptance 1."}}]
+                 :text "A goal and a first step from the spec."}))
+
+(def plan-review
+  "The reply to every review of a plan, with a point and its readiness checks."
+  (reply-stream {:points [{:why "Checks" :point "Step 1 does not say how to check it is done."
+                           :edit {:section "Open questions" :op "add" :find ""
+                                  :text "- How do I check that step 1 is done?"}}]
+                 :checks [{:check "The first step is the riskiest or least known, or a walking skeleton" :holds true}
+                          {:check "Each step says how to check it is done" :holds false}]}))
+
+(def plan-exit-check
+  "The reply to every exit check of a plan: nothing the chat found is missing."
+  (reply-stream {:points [] :text "The plan holds what the chat found."}))
+
 (def replies
   "The replies by assistant, then by role.
   Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
                  :skeleton spec-skeleton}
+   :plan        {:talk plan-talk :review plan-review :exit-check plan-exit-check
+                 :skeleton plan-skeleton}
    :coding      {:talk coding-talk :review coding-review :review-changes coding-review-changes}})
 
 (defn- call-of

@@ -63,14 +63,15 @@
     (write "src/app/files.cljc" files-src)
     (let [paths {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
           parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
-                              (context/reader root {}) (:never-send p/default-assistant) paths)]
+                              (context/reader root {}) (:never-send p/default-assistant) paths [:signatures])]
       (is (str/includes? (:signatures parts) "app.paths/inside? [root rel]")))
     (testing "with a form asked about, only what the forms on its lines use"
       (let [ask (fn [lines text]
                   (:signatures (context/fill {:read {:source "src/app/files.cljc" :files []}
                                               :focus {:path "src/app/files.cljc" :name "" :lines lines :text text}}
                                              :coding (context/reader root {}) (:never-send p/default-assistant)
-                                             {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)})))]
+                                             {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
+                                             [:signatures])))]
         (is (nil? (ask [10 10] "(defn host [] :jvm)")))
         (is (str/includes? (ask [5 8] "(defn save! ...)") "app.paths/inside? [root rel]"))
         (testing "a selection inside a form gets what that whole form uses"
@@ -82,7 +83,8 @@
             parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
                                 (context/reader root {"src/app/paths.clj" edited})
                                 (:never-send p/default-assistant)
-                                {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)})]
+                                {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
+                                [:signatures])]
         (is (str/includes? (:signatures parts) "app.paths/inside? [root rel opts]"))))))
 
 (deftest a-form-is-known-by-its-lines

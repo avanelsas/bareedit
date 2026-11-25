@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.context-test
   "Tests that a call's files are read in one place, a buffer's text over the disk."
   (:require [bare-edit.assistant.context :as context]
+            [clojure.string :as str]
             [bare-edit.assistant.index :as index]
             [bare-edit.protocol :as p]
             [babashka.fs :as fs]
@@ -19,6 +20,10 @@
   "The default patterns of files never sent."
   (:never-send p/default-assistant))
 
+(def ^:private coding-talk
+  "The parts a coding question's recipe names that come from files."
+  [:source :deps :spec :plan-step :signatures])
+
 (deftest a-call-is-one-snapshot
   (let [root (project {"src/a.clj" "(ns a) ; on disk"
                        "deps.edn" "{:deps {}}"
@@ -26,7 +31,7 @@
                        "notes/b.md" "B"})
         read-text (context/reader root {"src/a.clj" "(ns a) ; in the buffer"})
         parts (context/fill {:read {:source "src/a.clj" :files ["notes/b.md"]} :buffers {"x" "y"} :text "How?"}
-                            :coding read-text never {:paths [] :cache (index/new-cache)})]
+                            :coding read-text never {:paths [] :cache (index/new-cache)} coding-talk)]
     (testing "a file open in a buffer goes as the buffer, another as on disk"
       (is (= {:path "src/a.clj" :text "(ns a) ; in the buffer"} (:source parts)))
       (is (= [{:path "notes/b.md" :text "B"}] (:files parts))))
@@ -36,13 +41,17 @@
     (testing "what was asked for, and the buffers, are not sent on as parts"
       (is (not (contains? parts :buffers)))
       (is (not (contains? parts :read))))
-    (testing "a document assistant gets its files read, and nothing about code"
-      (let [doc (context/fill {:read {:files ["notes/b.md"]} :document "# E"} :exploration read-text never {:paths [] :cache (index/new-cache)})]
+    (testing "a call gets only the parts its recipe names"
+      (let [doc (context/fill {:read {:files ["notes/b.md"]} :document "# E"} :exploration read-text never
+                              {:paths [] :cache (index/new-cache)} [:files :document])]
         (is (= [{:path "notes/b.md" :text "B"}] (:files doc)))
-        (is (not (contains? doc :deps)))))
+        (is (not-any? #(contains? doc %) [:source :deps :spec :plan-step]))))
+    (testing "an assistant reads no document its row does not name, whatever the recipe says"
+      (is (nil? (:spec (context/fill {:read {:files []}} :exploration read-text never
+                                     {:paths [] :cache (index/new-cache)} [:spec])))))
     (testing "without a spec there is none, and a missing file says it could not be read"
       (let [bare (project {"src/a.clj" "(ns a)"})
-            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader bare {}) never {:paths [] :cache (index/new-cache)})]
+            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader bare {}) never {:paths [] :cache (index/new-cache)} coding-talk)]
         (is (nil? (:spec parts)))
         (is (= [] (:deps parts)))
         (is (= context/unreadable (:text (first (:files parts)))))))))
@@ -54,3 +63,19 @@
       (is (= [".env" ".env"] (context/refused root {:read {:files [".env"]}} never))))
     (testing "a path outside the project is refused"
       (is (= ["../x.clj" :outside] (context/refused root {:read {:source "../x.clj"}} never))))))
+
+(deftest a-coding-call-gets-the-step-being-worked-on
+  (let [plan-text (str "# Plan\n\n## Goal\n\n## Steps\n\n- **1. Find the marks** (done)\n\n"
+                       "- **2. Make cards** (doing)\n  Delivers: a card per mark.\n\n## Risks\n")
+        root (project {"src/a.clj" "(ns a)" "docs/plan.md" plan-text})
+        fill (fn [buffers wanted] (context/fill {:read {:source "src/a.clj" :files []}} :coding
+                                                (context/reader root buffers) never
+                                                {:paths [] :cache (index/new-cache)} wanted))]
+    (is (= {:path "docs/plan.md" :text "- **2. Make cards** (doing)\n  Delivers: a card per mark."}
+           (:plan-step (fill {} [:plan-step]))))
+    (testing "an open buffer of the plan wins over the disk"
+      (is (= "- **1. Find the marks** (doing)"
+             (:text (:plan-step (fill {"docs/plan.md" (str/replace plan-text "(done)" "(doing)")} [:plan-step]))))))
+    (testing "a call whose recipe does not name it does not get it"
+      (is (not (contains? (fill {} [:source]) :plan-step))))))
+

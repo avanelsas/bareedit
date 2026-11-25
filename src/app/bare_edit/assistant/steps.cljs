@@ -253,11 +253,13 @@
 (defn- coding-reads
   "What a coding call about `scope` reads, in the state `s`, with the read files `files`.
   It is `{:read :buffers}`: under `:read` the paths the server reads, the scope's file and
-  the files read, and under `:buffers` the text of each open buffer among those, the spec
-  and the dependency files, which the server takes over the disk."
+  the files read, and under `:buffers` the text of each open buffer among those, the
+  documents and the dependency files of the coding assistant, which the server takes over
+  the disk."
   [s scope files]
   {:read    {:source (:path scope) :files files}
-   :buffers (open-buffers s (concat [(:path scope) (get-in documents/kinds [:spec :default-path])]
+   :buffers (open-buffers s (concat [(:path scope)]
+                                    (vals (assistants/document-paths :coding documents/kinds))
                                     (get-in assistants/assistants [:coding :deps])
                                     files))})
 
@@ -665,8 +667,10 @@
   call's recipe. It is placed against what the call sent: in a document by its section,
   in code within the scope's `:range` of the code, or in the whole file the value's
   `:path` names, for a review of changes. A call's `:code` is `{path text}`. It names its
-  `:file`: the code's path, or `:document`, see [[bare-edit.assistant.session/file-state]]. One that cannot be placed is kept without
-  `:at`, and a note says why."
+  `:file`: the code's path, or `:document`, see [[bare-edit.assistant.session/file-state]].
+  One that cannot be placed is kept without `:at`, and a note says why. A talk call below
+  the Code level, as its `:level` records, keeps no code, so an edit its reply holds
+  anyway, which its schema does not allow, is one of those."
   [{s :state :as r} call value extra]
   (let [code (:code call)
         path (when code (or (:path value) (first (keys code))))
@@ -677,9 +681,10 @@
                     :file (if code path :document)
                     :version (:version call))
         placed (cond
-                 (nil? code) (anchors/place (:document call) sugg)
-                 (nil? text) {:problem {:reason :no-file :count 0}}
-                 :else       (anchors/place-in text (or (:range call) [0 (count text)]) sugg))]
+                 (and (nil? code) (:document call)) (anchors/place (:document call) sugg)
+                 (some-> (:level call) (not= :code)) {:problem {:reason :not-at-code :count 0}}
+                 (nil? text)  {:problem {:reason :no-file :count 0}}
+                 :else        (anchors/place-in text (or (:range call) [0 (count text)]) sugg))]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
       (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find])
                                                         (when code {:path path})

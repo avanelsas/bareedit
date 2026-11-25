@@ -21,5 +21,5 @@
     (is (= "The exploration assistant is open. Run Exit exploration assistant first."
            (assistants/open-text :exploration))))
   (testing "with nothing open, the commands that start a session are named"
-    (is (= "Nothing is open. Run Start exploration assistant, Start spec assistant or Start coding assistant first."
+    (is (= "Nothing is open. Run Start exploration assistant, Start spec assistant, Start plan assistant or Start coding assistant first."
            (assistants/nothing-open-text)))))

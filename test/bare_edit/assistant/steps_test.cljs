@@ -460,7 +460,7 @@
       (is (= [:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]
              (last (:fx (run s [:command {:id :start-exploration}]))))))
     (testing "a command of the session with nothing open names the commands that start one"
-      (is (= [:toast :info "Nothing is open. Run Start exploration assistant, Start spec assistant or Start coding assistant first."]
+      (is (= [:toast :info "Nothing is open. Run Start exploration assistant, Start spec assistant, Start plan assistant or Start coding assistant first."]
              (last (:fx (run connected [:command {:id :review-document}]))))))))
 
 (deftest the-palette-names-the-kinds-commands-as-the-kind-does
@@ -542,3 +542,19 @@
     (testing "without an exploration in the open tab, the spec starts empty, and nothing is sent"
       (is (= {:kind :starting-empty :document :spec} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
       (is (nil? (request-of r :assistant/call))))))
+
+(deftest a-plan-from-a-spec
+  (let [s (with-open-file connected "docs/old.md" (documents/markdown :spec))
+        r (run s [:command {:id :start-plan}])
+        r2 (run (:state r) [:answer :start])
+        req (request-of r2 :assistant/call)
+        a (get-in r2 [:state :assistant])]
+    (testing "Start plan assistant on a spec in the open tab begins a plan from it"
+      (is (= {:kind :new-document :assistant :plan :path "docs/plan.md" :starts-from "docs/old.md"}
+             (first (get-in r [:state :questions]))))
+      (is (= :plan (:kind a)))
+      (is (= (documents/markdown :plan) (document (:state r2)))))
+    (testing "the model reads the spec, and one call proposes the plan's skeleton"
+      (is (= ["docs/old.md"] (talk/files-now (:reads a))))
+      (is (= [:plan :skeleton] [(:assistant req) (:recipe req)])))))
+

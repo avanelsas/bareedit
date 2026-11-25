@@ -30,6 +30,11 @@
   [req status extra]
   [:message (p/encode (p/reply (:id req) status extra))])
 
+(defn- event
+  "The `:message` event of the server event `k` for the call `call`, holding `extra`."
+  [call k extra]
+  [:message (p/encode (p/event k (assoc extra :call call)))])
+
 (defn- last-note
   "The latest note of the session in the state `s`, without its `:t`."
   [s]
@@ -88,7 +93,7 @@
     (testing "the bar names the assistant and the level"
       (is (str/includes? (pr-str (page/page s (fn [_]))) "Coding assistant · Direction")))
     (testing "the document's commands are refused, saying where they work"
-      (is (= [:toast :info "Suggest next step works in the exploration assistant and the spec assistant."]
+      (is (= [:toast :info "Suggest next step works in the exploration assistant, the spec assistant and the plan assistant."]
              (last (:fx (run s [:command {:id :suggest-next-step :label "Suggest next step"}]))))))
     (testing "another assistant does not start while it is open"
       (is (= [:toast :info "The coding assistant is open. Run Exit coding assistant first."]
@@ -484,4 +489,13 @@
                 (testing "exit removes the scratch namespace from the REPL"
                   (is (some #(= "(remove-ns 'bareedit.scratch.app.settings)" (:code %))
                             (keep #(when (= :send (first %)) (second %)) (:fx (run s3 [:command {:id :exit-coding}]))))))))))))))
+
+(deftest an-edit-below-code-does-not-break-the-page
+  (let [r (run (coding) [:assistant-send "How?"])
+        req (request-of r :assistant/call)
+        edit {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}
+        s (:state (run (:state r) (event (:id req) :assistant/suggestion {:suggestion edit})))]
+    (testing "an edit a reply below Code holds anyway is kept unplaced, with a note, and nothing throws"
+      (is (= :unplaced (:status (talk/suggestion-status (:assistant s) (last (get-in s [:assistant :suggestions]))))))
+      (is (= :not-at-code (:reason (last-note s)))))))
 
