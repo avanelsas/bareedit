@@ -109,6 +109,17 @@
       (is (str/includes? (get-in body [:system 0 :text]) "Do not invent what the exploration does not say."))
       (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))))
 
+(deftest a-review-asks-for-the-kinds-checks
+  (doseq [kind [:exploration :spec]]
+    (let [{:keys [body]} (request/build kind :review {:scope "whole" :files [] :document "# D\n" :diff nil}
+                                        p/default-assistant data)
+          system (get-in body [:system 0 :text])]
+      (testing (str kind ": the prompt lists its checks, and a check can be only one of them")
+        (is (every? #(str/includes? system (str "- " %)) (documents/checks kind)))
+        (is (not (str/includes? system "{{CHECKS}}")))
+        (is (= (documents/checks kind)
+               (get-in body [:output_config :format :schema :properties :checks :items :properties :check :enum])))))))
+
 (deftest a-shared-rule-is-written-once
   (let [prompt (fn [kind role parts]
                  (get-in (request/build kind role parts p/default-assistant data) [:body :system 0 :text]))
@@ -121,8 +132,8 @@
         (is (str/includes? (talk kind) "Ask one question at most, always.") (str kind))
         (is (str/includes? (talk kind) "Challenge only when the developer asks") (str kind))))
     (testing "each kind's review prompt has its own readiness checks, and the shared rules"
-      (is (str/includes? (review :exploration) "the problem statement is stable"))
-      (is (str/includes? (review :spec) "no section is still empty"))
+      (is (str/includes? (review :exploration) "- The problem statement is stable"))
+      (is (str/includes? (review :spec) "- No section is still empty"))
       (doseq [kind [:exploration :spec]]
         (is (str/includes? (review kind) "Give no verdict of your own.") (str kind))))
     (testing "every file a recipe names is there"

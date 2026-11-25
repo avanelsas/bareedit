@@ -44,3 +44,14 @@
     (is (not (documents/of-kind? :spec (str/replace (documents/markdown :spec) "## Purpose\n" "## Purpose  \n")))))
   (testing "text in the sections does not matter, only the headings"
     (is (documents/of-kind? :spec (str (documents/markdown :spec) "More.\n")))))
+
+(deftest the-readiness-of-a-document
+  (let [[a b & more] (documents/checks :exploration)]
+    (testing "every check of the kind shows, in order, and only an answer that holds makes it hold"
+      (is (= (into [{:check a :holds true} {:check b :holds false}]
+                   (map (fn [c] {:check c :holds false}) more))
+             (documents/readiness :exploration [{:check b :holds false} {:check a :holds true}]))))
+    (testing "a check the model left out is open, and an answer for no check of the kind is dropped"
+      (is (= (count (documents/checks :exploration))
+             (count (documents/readiness :exploration [{:check "Something else" :holds true}]))))
+      (is (not-any? :holds (documents/readiness :exploration [{:check "Something else" :holds true}]))))))

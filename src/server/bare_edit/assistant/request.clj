@@ -32,20 +32,25 @@
 (defn schema
   "The reply schema named `schema-name` in `schemas`, for a document of the kind `kind`.
   Every reference is filled in: `:ref/headings` becomes the section headings of the
-  kind's template, and `:ref/edit` and `:ref/point` the schemas of the same name."
+  kind's template, `:ref/checks` its readiness checks, and any other `:ref/name` the
+  schema of that name."
   [schemas schema-name kind]
   (walk/prewalk (fn [x]
                   (cond
                     (= x :ref/headings) (documents/headings kind)
+                    (= x :ref/checks) (documents/checks kind)
                     (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) kind)
                     :else x))
                 (get schemas schema-name)))
 
 (defn system-prompt
-  "The system prompt `text` for a document of the kind `kind`, its `{{SECTIONS}}` filled in.
-  The marker becomes the kind's sections, see [[bare-edit.documents/sections-text]]."
+  "The system prompt `text` for a document of the kind `kind`, its markers filled in.
+  `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
+  and `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]]."
   [text kind]
-  (str/replace text "{{SECTIONS}}" (documents/sections-text kind)))
+  (-> text
+      (str/replace "{{SECTIONS}}" (documents/sections-text kind))
+      (str/replace "{{CHECKS}}" (documents/checks-text kind))))
 
 (defn fill
   "The wording `template` with each `{name}` filled in from `values`.

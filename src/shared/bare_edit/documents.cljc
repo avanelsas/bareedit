@@ -91,6 +91,24 @@
     :asks    ["What is still unclear?"
               "Which open question is accepted as a risk?"]}])
 
+(def exploration-checks
+  "The readiness checks of an exploration, in order: when each holds, it is done."
+  ["The problem statement is stable"
+   "Each assumption is defended or dropped"
+   "Each unknown is resolved or accepted as a risk"
+   "The alternatives include \"do nothing\" and the developer can say why not"])
+
+(def spec-checks
+  "The readiness checks of a spec, in order: when each holds, it is done."
+  ["No section is still empty"
+   "No vague words are left in Behaviour"
+   "Each Glossary word has one meaning, and is used that way"
+   "Data has example values for the core data"
+   "Each part of Behaviour has at least one Acceptance statement"
+   "Each Failure mode says what happens then"
+   "Each Decision has its reason and the options rejected"
+   "Open questions is empty, or each one left is marked as an accepted risk"])
+
 (def kinds
   "The kinds of document, by kind. Each is a map of:
 
@@ -98,6 +116,7 @@
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
+  - `:checks`, its readiness checks in order, each a sentence
   - `:start-title`, `:continue-title` and `:exit-title`, the labels of the kind's commands,
     where the start title is also the title of the question for a new document
   - `:opening`, the kind of the note a new session opens with
@@ -108,6 +127,7 @@
                  :a-noun       "an exploration"
                  :default-path "docs/exploration.md"
                  :template     exploration-template
+                 :checks       exploration-checks
                  :start-title    "Start exploration"
                  :continue-title "Continue exploration"
                  :exit-title     "Exit exploration"
@@ -116,6 +136,7 @@
                  :a-noun         "a spec"
                  :default-path   "docs/spec.md"
                  :template       spec-template
+                 :checks         spec-checks
                  :start-title    "Start spec"
                  :continue-title "Continue spec"
                  :exit-title     "Exit spec"
@@ -171,3 +192,22 @@
               (str "- " heading ": " holds
                    (when (seq asks)
                      (str " Questions: " (str/join " " asks)))))))
+
+(defn checks
+  "The readiness checks of a document of the kind `kind`, in order."
+  [kind]
+  (get-in kinds [kind :checks]))
+
+(defn checks-text
+  "The readiness checks of a document of the kind `kind`, for a prompt, one line each."
+  [kind]
+  (str/join "\n" (map #(str "- " %) (checks kind))))
+
+(defn readiness
+  "The readiness of a document of the kind `kind`, from the model's `answers`.
+  It is every check of the kind, in order, as `{:check :holds}`. `answers` are the
+  `{:check :holds}` a review returned. A check holds only when an answer for it says so,
+  so a check the model left out is open, and the verdict cannot skip it."
+  [kind answers]
+  (let [held (set (map :check (filter :holds answers)))]
+    (mapv (fn [c] {:check c :holds (contains? held c)}) (checks kind))))

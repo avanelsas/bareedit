@@ -35,10 +35,11 @@
   - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
     that arrives now, from the call's scratch, where `:follows?` says a suggestion is
     on its way
-  - `{:row :points :call :recipe :scope :since :ids :checks :running? :stopped?}`, a
-    review or an exit check, with the ids of its points so far. `:since` is the id of the
-    review a review of the changes follows, and `:latest?` says it is the one `yes all`
-    answers. A call that failed shows only its note.
+  - `{:row :points :call :recipe :scope :files :since :ids :checks :running? :stopped?}`,
+    a call that answers with points, with the ids of its points so far. `:checks` is the
+    readiness of a review of the whole document, every check of the kind, see
+    [[bare-edit.documents/readiness]]. `:since` is the id of the review a review of the
+    changes follows, and `:latest?` says it is the one `yes all` answers. A call that failed shows only its note.
   - `{:row :note :note}`, a note of the editor
   - `{:row :cut}`, the line above which turns are no longer sent
 
@@ -72,7 +73,8 @@
                  :scope (:scope call) :files (:files call)
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
-                 :checks (:checks review)
+                 :checks (when (and review (not= :changes (:scope call)))
+                           (documents/readiness (:kind a) (:checks review)))
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]

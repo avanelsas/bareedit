@@ -2,6 +2,7 @@
   "Tests the exploration pane as a value, with no browser.
   It checks the transcript rows, the views and their events, and the pane's own steps."
   (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.documents :as documents]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
@@ -294,7 +295,8 @@
     (:state (apply run (:state r)
                    (concat events
                            (when end?
-                             [(message (p/reply (:id req) :ok {:value {:points points :checks [{:check "Open" :holds false} {:check "Done" :holds true}]}
+                             [(message (p/reply (:id req) :ok {:value {:points points :checks [{:check (first (documents/checks :exploration)) :holds false}
+                                                                                                {:check (second (documents/checks :exploration)) :holds true}]}
                                                                 :message {} :content [] :usage {:input 1000 :output 200}
                                                                 :stop-reason "end_turn" :sent {}}))]))))))
 
@@ -314,8 +316,11 @@
         (is (= 2 (count (with-class block :div "suggestion pending")))))
       (testing "the footer names the answers, and the readiness checks end it, with their verdict"
         (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))
-        (is (= ["○ Open" "✓ Done"] (map text (with-class (with-class block :div "readiness") :div "text"))))
-        (is (= "Not done yet: 1 check is open." (text (with-class block :div "verdict"))))))))
+        (let [[a b c d] (documents/checks :exploration)]
+          (testing "every check of the kind shows, and one the model left out is open"
+            (is (= [(str "○ " a) (str "✓ " b) (str "○ " c) (str "○ " d)]
+                   (map text (with-class (with-class block :div "readiness") :div "text"))))))
+        (is (= "Not done yet: 3 checks are open." (text (with-class block :div "verdict"))))))))
 
 (deftest the-verdict
   (are [checks words] (= words (pane/verdict-text checks))

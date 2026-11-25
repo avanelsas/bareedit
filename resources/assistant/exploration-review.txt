@@ -18,4 +18,4 @@ Also check: consistency between sections, loose ends (assumptions with no status
 
 # The readiness checks
 
-In this order: the problem statement is stable, each assumption is defended or dropped, each unknown is resolved or accepted as a risk, the alternatives include "do nothing" and the developer can say why not.
+{{CHECKS}}

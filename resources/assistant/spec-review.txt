@@ -18,4 +18,4 @@ Also check: consistency between sections, a word used with two meanings or missi
 
 # The readiness checks
 
-In this order: no section is still empty, no vague words are left in Behaviour, each Glossary word has one meaning and is used that way, Data has example values for the core data, each part of Behaviour has at least one Acceptance statement, each Failure mode says what happens then, each Decision has its reason and the options rejected, and Open questions is empty or each one left is marked as an accepted risk.
+{{CHECKS}}

@@ -5,7 +5,7 @@ One JSON object in the given schema.
 - `points`: one item per point. `point` says it plainly, in one or two sentences. Each point has an `edit` to the document. When the answer is the developer's own thinking, the edit adds the question to "Open questions".
 - No two points with overlapping `find` text.
 - Firm tone: name the weak point plainly. No praise.
-- For scope "whole": `checks` has one item for each of the readiness checks above, in their order, with `check` naming it and `holds` true when it holds. Give no verdict of your own.
+- For scope "whole": `checks` has one item for each of the readiness checks above, in their order, with `check` the check's words exactly as listed and `holds` true when it holds. Give no verdict of your own.
 - For scope "changes": start from the diff, read the whole document, and do not raise what the diff did not touch. `checks` is empty.
 
 # Edits
