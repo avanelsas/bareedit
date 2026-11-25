@@ -5,7 +5,8 @@
 ;; cache holds it. :parts names the blocks of the newest message, in order, worded by
 ;; parts.edn. A part that is nil is left out. :schema-by, when there is one, picks another
 ;; schema by the value of a part, such as the coding chat's level, so what a reply may hold
-;; is data the API holds the model to, not only words in the prompt. :stream names what the page sees while the
+;; is data the API holds the model to, not only words in the prompt. In :prompt, :ref/lens
+;; stands for the prompt of the lens a review call names, from bare-edit.assistant.lenses. :stream names what the page sees while the
 ;; reply arrives: for each top-level key, whether it is sent once :complete, in pieces as
 ;; it is :growing, or as its :items complete, under which event, and an event sent as soon
 ;; as the value has :started.
@@ -50,7 +51,12 @@
                             :prefix []
                             :parts  [:files :document]
                             :stream [{:key :points :send :items :event :assistant/point}]}}
- :coding      {:talk       {:prompt ["coding-talk.txt"]
+ :coding      {:review     {:prompt [:ref/lens "coding-review-rules.txt"]
+                            :schema :coding-review
+                            :prefix []
+                            :parts  [:deps :spec :signatures :callers :files :source :focus :review-ask]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :talk       {:prompt ["coding-talk.txt"]
                             :schema :coding-reply
                             :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
                             :prefix [:talk]

@@ -515,7 +515,8 @@
     {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}]
    (for [a (keys assistants/assistants)]
      {:id (keyword (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
-   [{:id :suggest-next-step    :group :explore :label "Suggest next step"}
+   [{:id :review-this          :group :explore :label "Review this"}
+    {:id :suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :review-changes       :group :explore :label "Review changes"}
     {:id :review-document      :group :explore :label "Review whole document"}]
    (for [a (keys assistants/assistants)]

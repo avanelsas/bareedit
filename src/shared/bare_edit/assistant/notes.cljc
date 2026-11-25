@@ -3,7 +3,8 @@
   A note is a fact of the session: what happened, as a map with a `:kind` and the values
   it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
   by [[text]], so the facts keep their meaning and the wording can change without them."
-  (:require [bare-edit.assistant.threads :as threads]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
             [clojure.string :as str]))
 
@@ -40,7 +41,9 @@
       :rejected    (str tag " is rejected already.")
       :stale       (str tag " is stale: " (stale-text by))
       :conflicting (str tag " conflicts with #" with ". Answer that one first.")
-      :unplaced    (str tag " could not be placed."))))
+      :unplaced    (str tag " could not be placed.")
+      :point       (str tag " is a point, with no edit to apply. Type advice " id
+                        " for help with it, or no " id " to dismiss it."))))
 
 (defn text
   "The words of the note `note`. The kinds and what each holds:
@@ -53,12 +56,19 @@
   - `:never-send`, a file with the `:path` that matches the `:pattern` of a file never sent
   - `:renamed-away`, a file renamed `:from` one path `:to` another, while it had open
     suggestions
+  - `:unknown-lens`, a review asked for with a `:word` that names no lens, and the `:words`
+    that do, or `:no-code`, a review asked for where there is no code
+  - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
+    file `:path`, or of the file
+  - `:lenses`, the lenses listed, with what the `:lens` asks
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
     with the kind of the new `:document`
-  - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`
+  - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`, and `:dismissed`,
+    with the `:ids` of points of a review of code answered with no
   - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
-    `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
+    `:rejected`, `:unplaced`, `:stale` with `:by`, `:conflicting` with `:with`, or `:point`,
+    a point of a review of code, which has no edit to accept
   - `:no-review` and `:none-stale`, an answer with nothing to answer
   - `:no-changes`, a review of the changes when nothing changed since the last one
   - `:unplaced`, a suggestion that could not be placed, with its `:section`, or in code its
@@ -76,13 +86,20 @@
   [{:keys [kind ids path paths message section find reason document level pattern from to] :as note}]
   (case kind
     :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."
-    :coding-opening "Ask how to write something. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
+    :coding-opening "Ask how to write something, or run Review this. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
     :new-thread    (let [about (threads/about-text note)]
                      (str "New question" (when about (str " about " about)) ", at Direction."))
     :level         (let [{:keys [title allows]} (threads/level-info level)]
                      (str "Now at " title ": " allows "."))
     :level-end     (str "Already at " (:title (threads/level-info level)) ".")
     :never-send    (str path " is never sent: it matches " pattern ".")
+    :unknown-lens  (str "There is no lens " (:word note) ". Type review alone, or review and one of: "
+                        (str/join ", " (:words note)) ".")
+    :reviewing     (let [l (lenses/lens (:lens note))]
+                     (str "Reviewing " (threads/about-text note) " against " (:against l) ": "
+                          (lenses/names-text l) "."))
+    :lenses        "The lenses a review can look through:"
+    :no-code       "There is no code here to review. Put the cursor in a form, select some code, or type review file."
     :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
@@ -92,6 +109,7 @@
                          (str/lower-case (get-in documents/kinds [document :title])) ".")
     :accepted      (str "Accepted " (ids-text ids) ".")
     :rejected      (str "Rejected " (ids-text ids) ".")
+    :dismissed     (str "Dismissed " (ids-text ids) ".")
     :skipped       (str "Skipped " (ids-text ids) ": it overlaps one accepted with it.")
     :not-answered  (not-answered-text note)
     :no-review     "There is no review or exit check to answer."

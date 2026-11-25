@@ -39,6 +39,11 @@
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
   - `{:control :more :levels true}`, or `:less` or `:new`, which [[in-context]] resolves
+  - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` as the
+    scope `s`, `:file`, then a word `w` that names a lens, each optional
+  - `{:control :advice :id n :levels true}` for `advice` and one number
+  - `{:control :lenses :lens w :levels true}` for `lenses`, then a word `w` that names a
+    lens, optional
   - `{:control :read :path p}` or `{:control :forget :path p}` for `read` or `forget`
     followed by one path
   - `{:talk t}` for anything else
@@ -76,6 +81,17 @@
       (and (empty? more) (#{"more" "less" "new"} w))
       {:control (keyword w) :levels true :text text}
 
+      (and (= w "review") (<= (count more) 2)
+           (or (empty? more) (not= "file" (second more))))
+      (let [[scope lens] (if (= "file" (first more)) [:file (second more)] [nil (first more)])]
+        {:control :review :scope scope :lens lens :levels true :text text})
+
+      (and (= w "lenses") (<= (count more) 1))
+      {:control :lenses :lens (first more) :levels true :text text}
+
+      (and (= w "advice") (= 1 (count more)) (ids more))
+      {:control :advice :id (first (ids more)) :levels true :text text}
+
       (and (#{"read" "forget"} w) (= 1 (count more)) (path? path))
       {:control (keyword w) :path path}
 
@@ -94,7 +110,7 @@
   [parsed {:keys [latest exit-question? levels?]}]
   (cond
     (:levels parsed)  (if levels?
-                        (select-keys parsed [:control])
+                        (dissoc parsed :levels :text)
                         {:talk (:text parsed)})
     (:bare parsed)    (if latest
                         {:answer (:answer parsed) :ids [latest] :said (:text parsed)}

@@ -7,7 +7,8 @@
   Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
   and an optional folder, the project. Without one, it makes a temporary project with a
   note in it."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.request :as request]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
             [cheshire.core :as json]
@@ -121,23 +122,33 @@
    (reply-stream {:text "Merge nested maps one level down, so a user's partial map keeps the other defaults."
                   :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}})])
 
+(def coding-review
+  "The reply to every review of code: two points about merge-settings, with no edits."
+  (reply-stream {:points [{:why "Decomplecting" :point "The defaults are read and the user's keys are filtered in one expression. Which of these changes for its own reason?"
+                           :find "(d/defaults)"}
+                          {:why "Names" :point "`known?` says what is known, but not by whom. Would `default-key?` say more?"
+                           :find "d/known?"}]
+                 :text "Two points about the shape of merge-settings."}))
+
 (def replies
   "The replies by assistant, then by role.
   Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
                  :skeleton spec-skeleton}
-   :coding      {:talk coding-talk}})
+   :coding      {:talk coding-talk :review coding-review}})
 
 (defn- call-of
   "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
-  A recipe's prompt starts with its assistant's own file, and the first line of that file
-  is in the request's system prompt."
+  A recipe's prompt starts with its assistant's own file, or with a lens's for a review of
+  code, and the first line of that file is in the request's system prompt."
   [data body]
-  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))]
+  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))
+        first-line #(first (str/split-lines (get-in data [:prompts %])))]
     (first (for [[assistant by-role] (:recipes data)
                  [role {:keys [prompt]}] by-role
-                 :when (str/includes? system (first (str/split-lines (get-in data [:prompts (first prompt)]))))]
+                 :let [files (if (keyword? (first prompt)) (map :prompt lenses/lenses) [(first prompt)])]
+                 :when (some #(str/includes? system (first-line %)) files)]
              [assistant role]))))
 
 (defn- reply-of

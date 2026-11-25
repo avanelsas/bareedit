@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.notes-test
   "Tests the words of the notes in the assistant pane."
   (:require [bare-edit.assistant.notes :as notes]
+            [clojure.string :as str]
             [clojure.test :refer [are deftest is]]))
 
 (deftest the-words-of-a-note
@@ -49,3 +50,10 @@
     :no-file      :problem
     :accepted     :info
     :privacy      :info))
+
+(deftest a-review-says-what-it-checks-against
+  (is (= "Reviewing merge-settings in src/a.clj against common bugs: inputs not handled, off by one, laziness, side effects in swap!, equality, exceptions, resources and shared state."
+         (notes/text {:kind :reviewing :lens :bugs :name "merge-settings" :path "src/a.clj"})))
+  (is (str/starts-with? (notes/text {:kind :reviewing :lens :principles :path "src/a.clj"})
+                        "Reviewing src/a.clj against the Clojure principles: simplicity, ")))
+

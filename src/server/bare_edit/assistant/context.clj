@@ -24,43 +24,64 @@
           (try (when (.isFile (java.io.File. (str f))) (slurp (str f)))
                (catch Exception _ nil))))))
 
+(def caller-limit
+  "How many callers a call sends at most, see [[bare-edit.assistant.index/callers-text]]."
+  5)
+
 (defn fill
   "Returns `parts` with the files they ask for read by `read-text`, see [[reader]].
   What a call asks for is under `:read`, as paths: `:files`, the files read, and `:source`,
   the file a coding question is about. What the model gets is files, `{:path :text}`:
   `:files`, and for an assistant whose questions are about code, `:source`, `:deps`, the
-  dependency files of the assistant `assistant` that exist, `:spec`, the spec at its
-  default path, or `nil`, and `:signatures`, the definitions that the forms asked about
-  use from the other files of `project`, as text, or `nil`, see
-  [[bare-edit.assistant.index/signatures]]. `project` is `{:paths :cache}`, the project's
-  paths and the server's cache of readings. The forms are those on the `:lines` of the
-  `:focus`, `[from to]`. When it holds no code, such as a place between forms, they are those the
-  whole source uses. A file that matches one of the `never-send`
-  patterns is left out of `:deps`, `:spec` and the signatures. `:read` and `:buffers` are
-  dropped, since their files are now in the parts."
-  [parts assistant read-text never-send project]
-  (let [{:keys [source files]} (:read parts)
-        as-file (fn [rel] {:path rel :text (or (read-text rel) unreadable)})
-        found (fn [rel] (when-not (privacy/never-send never-send rel)
-                          (some->> (read-text rel) (hash-map :path rel :text))))]
-    (cond-> (-> parts
-                (dissoc :read :buffers)
-                (assoc :files (mapv as-file files)))
-      (assistants/levels? assistant)
-      (assoc :source     (some-> source as-file)
-             :deps       (vec (keep found (get-in assistants/assistants [assistant :deps])))
-             :spec       (found (get-in documents/kinds [:spec :default-path]))
-             :signatures (when-let [text (some-> source read-text)]
-                           (let [{:keys [lines] focus-text :text} (:focus parts)
-                                 file (cond-> (index/reading source text)
-                                        (and lines (not (str/blank? focus-text)))
-                                        (index/used-in lines))
-                                 sigs (index/signatures
-                                       file
-                                       (index/read-project (:cache project)
-                                                           (remove #(privacy/never-send never-send %) (:paths project))
-                                                           read-text))]
-                             (when (seq sigs) (index/signatures-text sigs))))))))
+  dependency files of the assistant `assistant` that exist, and `:spec`, the spec at its
+  default path, or `nil`.
+
+  Two parts come from the project's code, `project`, `{:paths :cache}`, the project's
+  paths and the server's cache of readings, see [[bare-edit.assistant.index]]. They are
+  filled only when `wanted`, the parts the call's recipe names, holds them, or always
+  when `wanted` is `nil`:
+
+  - `:signatures`, the definitions that the forms on the `:lines` of the `:focus`,
+    `[from to]`, use from the other files, as text, or `nil`. When the focus holds no code,
+    such as a place between forms, they are those the whole source uses.
+  - `:callers`, the forms elsewhere in the project that use the var the focus is in, at
+    most [[caller-limit]], as text, or `nil`.
+
+  A file that matches one of the `never-send` patterns is left out of `:deps`, `:spec`
+  and what the project's code gives. `:read` and `:buffers` are dropped, since their files
+  are now in the parts."
+  ([parts assistant read-text never-send project]
+   (fill parts assistant read-text never-send project nil))
+  ([parts assistant read-text never-send project wanted]
+   (let [{:keys [source files]} (:read parts)
+         want? (fn [k] (or (nil? wanted) (contains? (set wanted) k)))
+         as-file (fn [rel] {:path rel :text (or (read-text rel) unreadable)})
+         found (fn [rel] (when-not (privacy/never-send never-send rel)
+                           (some->> (read-text rel) (hash-map :path rel :text))))
+         text (some-> source read-text)
+         {:keys [lines] focus-text :text} (:focus parts)
+         code? (and lines (not (str/blank? focus-text)))
+         project-readings (delay (index/read-project (:cache project)
+                                                     (remove #(privacy/never-send never-send %) (:paths project))
+                                                     read-text))
+         file (delay (index/reading source text))]
+     (cond-> (-> parts
+                 (dissoc :read :buffers)
+                 (assoc :files (mapv as-file files)))
+       (assistants/levels? assistant)
+       (assoc :source (some-> source as-file)
+              :deps   (vec (keep found (get-in assistants/assistants [assistant :deps])))
+              :spec   (found (get-in documents/kinds [:spec :default-path])))
+
+       (and (assistants/levels? assistant) text (want? :signatures))
+       (assoc :signatures (let [sigs (index/signatures (cond-> @file code? (index/used-in lines))
+                                                       @project-readings)]
+                            (when (seq sigs) (index/signatures-text sigs))))
+
+       (and (assistants/levels? assistant) text code? (want? :callers))
+       (assoc :callers (when-let [nm (index/defined-at @file lines)]
+                         (let [found (index/callers @project-readings (:ns @file) nm)]
+                           (when (seq found) (index/callers-text found read-text caller-limit)))))))))
 
 (defn refused
   "The first of the paths a call asks for in `parts` that it may not send, as `[path why]`.

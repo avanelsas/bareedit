@@ -2,7 +2,8 @@
   "Tests the coding assistant's session as values in and values out.
   It covers its start and exit, what a question is about, its threads and levels, and what
   a call sends."
-  (:require [bare-edit.assistant.pane :as pane]
+  (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.assistant.pane :as pane]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
             [bare-edit.assistant.threads :as threads]
@@ -214,4 +215,101 @@
       (is (= {:kind :renamed-away :from "src/app/settings.clj" :to "src/app/config.clj"} (last-note s3))))
     (testing "they can still be rejected"
       (is (= :rejected (:decision (last (get-in (run s3 [:assistant-send "no 1"]) [:state :assistant :decisions]))))))))
+
+(defn- reviewed
+  "The state after a review asked for with `typed`, from the state `s`, and its reply's `points`."
+  [s typed points]
+  (let [r (run s [:assistant-send typed])
+        req (request-of r :assistant/call)]
+    [req (:state (run (:state r) (reply-to req :ok {:value {:points points :text "Points."}
+                                                    :message {:role "user" :content []} :content []
+                                                    :usage {} :stop-reason "end_turn" :sent {}})))]))
+
+(def ^:private two-points
+  "Two points about merge-settings, as a review of code returns them."
+  [{:why "Decomplecting" :point "Two things in one." :find "(merge defaults user)"}
+   {:why "Names" :point "Says little." :find "[defaults user]"}])
+
+(deftest reviewing-the-form-at-the-cursor
+  (let [[req s] (reviewed (coding) "review" two-points)
+        points (get-in s [:assistant :suggestions])]
+    (testing "the review is of the form at the cursor, through the default lens"
+      (is (= [:coding :review "principles"] [(:assistant req) (:recipe req) (get-in req [:parts :lens])]))
+      (is (= "merge-settings" (get-in req [:parts :focus :name]))))
+    (testing "its points are places in the code, with no edit"
+      (is (= [:point :point] (map :op points)))
+      (is (= "(merge defaults user)" (subs code (first (:at (first points))) (second (:at (first points)))))))
+    (testing "they show in the code, and the pane says how to answer them"
+      (is (= [:pending :pending] (map :status (session/marks (:assistant s) "src/app/settings.clj"))))
+      (is (= "2 points are open: type advice and a number for help, such as advice 1, or no all to dismiss them"
+             (pane/awaiting-text (pane/awaiting (:assistant s))))))
+    (testing "the footer under the points names their answers"
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "advice and a number, such as advice 1 · no all · or no and numbers")))
+    (testing "yes cannot accept a point, and says what can"
+      (is (= {:kind :not-answered :id 1 :reason :point} (last-note (:state (run s [:assistant-send "yes 1"]))))))
+    (testing "no all dismisses them, and says so"
+      (let [s2 (:state (run s [:assistant-send "no all"]))]
+        (is (empty? (session/marks (:assistant s2) "src/app/settings.clj")))
+        (is (= {:kind :dismissed :ids [1 2]} (last-note s2)))))
+    (testing "a point whose code is edited is changed"
+      (let [s2 (edited s "(merge defaults user)" "(into defaults user)")]
+        (is (= :stale (:status (first (session/marks (:assistant s2) "src/app/settings.clj")))))))))
+
+(deftest lenses-and-scopes
+  (testing "a word chooses another lens"
+    (is (= "bugs" (get-in (first (reviewed (coding) "review bugs" [])) [:parts :lens]))))
+  (testing "a word that names no lens gets a note that lists them"
+    (is (= {:kind :unknown-lens :word "bugz" :words ["principles" "bugs"]} (last-note (:state (run (coding) [:assistant-send "review bugz"]))))))
+  (testing "review file reviews the whole file"
+    (is (= {:path "src/app/settings.clj" :lines [1 10] :name ""}
+           (select-keys (get-in (first (reviewed (coding) "review file" [])) [:parts :focus]) [:path :lines :name]))))
+  (testing "the palette's Review this does the same as review"
+    (is (= :review (:recipe (request-of (run (coding) [:command {:id :review-this :label "Review this"}]) :assistant/call))))))
+
+(deftest advice-on-a-point
+  (let [[_ s] (reviewed (coding) "review" two-points)
+        r (run s [:assistant-send "advice 1"])
+        a (get-in r [:state :assistant])
+        req (request-of r :assistant/call)]
+    (testing "a thread starts on the point, at Direction"
+      (is (= 1 (:point (threads/current a))))
+      (is (= "Direction" (get-in req [:parts :level]))))
+    (testing "the point's code is selected, and the request for help goes to the model"
+      (is (= "merge-settings" (get-in req [:parts :focus :name])))
+      (is (= "Help me with point 1: Two things in one." (get-in req [:parts :text]))))))
+
+(deftest advice-comes-from-the-point-not-the-cursor
+  (let [[_ s] (reviewed (coding) "review" two-points)
+        r (run (at s "(slurp path)") [:assistant-send "advice 1"])
+        a (get-in r [:state :assistant])
+        req (request-of r :assistant/call)]
+    (testing "with the cursor in another function, the thread is still about the point's code"
+      (is (= {:point 1 :name "merge-settings"} {:point (:point (threads/current a)) :name (:name (:scope (threads/current a)))}))
+      (is (= "(merge defaults user)" (get-in req [:parts :focus :text]))))
+    (testing "the review call keeps values, and the pane makes the words"
+      (is (= {:name "merge-settings" :path "src/app/settings.clj"} (:scope-of (first (:calls a)))))
+      (is (str/includes? (pr-str (page/page (:state r) (fn [_]))) "REVIEW · Clojure principles · merge-settings in src/app/settings.clj")))))
+
+(deftest what-a-review-looks-for-is-shown
+  (let [r (run (coding) [:assistant-send "review"])
+        s (:state r)
+        page #(pr-str (page/page % (fn [_])))
+        note (first (filter #(= :reviewing (:kind %)) (get-in s [:assistant :notes])))]
+    (testing "the review says what it reviews against, by name"
+      (is (= (str "Reviewing merge-settings in src/app/settings.clj against the Clojure principles: "
+                  "simplicity, decomplecting, values not places, composition over inheritance, transparency, "
+                  "epochal time, data over functions over macros, idioms and names.")
+             (notes/text note))))
+    (testing "a fold under it shows what each asks, from the lens's data"
+      (is (str/includes? (page s) "Show what each asks"))
+      (let [open (:state (run s [:assistant-unfold [:asks (:t note)]]))]
+        (is (str/includes? (page open) "values passed along, not atoms, mutation or state hidden in closures"))
+        (is (str/includes? (page open) "Show less")))))
+  (testing "lenses lists the lenses, and what the default one asks"
+    (let [s (:state (run (coding) [:assistant-send "lenses"]))]
+      (is (= {:kind :lenses :lens :principles} (last-note s)))
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "review bugs · bugs"))))
+  (testing "lenses and a word shows what that lens asks"
+    (let [s (:state (run (coding) [:assistant-send "lenses bugs"]))]
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "an effect inside swap!, which may run it more than once")))))
 

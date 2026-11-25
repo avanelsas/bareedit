@@ -19,7 +19,7 @@
   (let [r (index/reading "src/app/paths.clj" paths-src)]
     (is (= "app.paths" (:ns r)))
     (testing "each definition, with its arglists, docstring and privacy"
-      (is (= {:name "inside?" :private false :line 4 :arglists ["[root rel]"]
+      (is (= {:name "inside?" :private false :line 4 :lines [4 8] :arglists ["[root rel]"]
               :doc "Whether `rel` is inside `root`.\n  It compares whole segments."}
              (first (:defs r))))
       (is (:private (second (:defs r))))
@@ -89,4 +89,32 @@
   (testing "a defmethod's uses are found, whatever its name means elsewhere"
     (let [r (index/reading "a.clj" "(ns a (:require [b :as b]))\n(defmulti area :shape)\n(defmethod area :circle\n  [c]\n  (b/pi-times (:r c)))\n")]
       (is (= [{:ns "b" :name "pi-times" :form [3 5]}] (:uses (index/used-in r [4 4])))))))
+
+(deftest the-callers-of-a-var
+  (let [project [(index/reading "src/app/paths.clj" paths-src)
+                 (index/reading "src/app/files.cljc" files-src)]
+        texts {"src/app/paths.clj" paths-src "src/app/files.cljc" files-src}]
+    (testing "each form that uses it, with its file and lines"
+      (is (= [{:path "src/app/files.cljc" :form [5 8]}] (index/callers project "app.paths" "inside?"))))
+    (testing "as text, with the code of each form, and how many more there are"
+      (let [text (index/callers-text [{:path "src/app/files.cljc" :form [5 8]} {:path "src/app/files.cljc" :form [5 8]}]
+                                     texts 1)]
+        (is (str/starts-with? text "src/app/files.cljc lines 5-8:\n(defn save!"))
+        (is (str/ends-with? text "And 1 more."))))
+    (testing "the var defined on a form's lines"
+      (is (= "inside?" (index/defined-at (first project) [6 6]))))))
+
+(deftest a-review-gets-the-callers-and-a-chat-does-not
+  (let [root (str (fs/create-temp-dir {:prefix "bareedit-callers-"}))
+        write (fn [rel text] (fs/create-dirs (fs/parent (fs/path root rel))) (spit (str (fs/path root rel)) text))
+        _ (write "src/app/paths.clj" paths-src)
+        _ (write "src/app/files.cljc" files-src)
+        fill (fn [wanted]
+               (context/fill {:read {:source "src/app/paths.clj" :files []}
+                              :focus {:path "src/app/paths.clj" :name "inside?" :lines [4 8] :text "(defn inside? ...)"}}
+                             :coding (context/reader root {}) (:never-send p/default-assistant)
+                             {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
+                             wanted))]
+    (is (str/includes? (:callers (fill [:source :callers])) "src/app/files.cljc lines 5-8"))
+    (is (not (contains? (fill [:source :signatures]) :callers)))))
 

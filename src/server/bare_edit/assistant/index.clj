@@ -60,7 +60,8 @@
       (vec (keep #(when (and (seq? %) (vector? (first %))) (first %)) body)))))
 
 (defn- definition
-  "What the top-level form `form` defines, as `{:name :arglists :doc :private :line}`, or `nil`."
+  "What the top-level form `form` defines, as `{:name :arglists :doc :private :line :lines}`.
+  `:lines` is the `[from to]` lines of the form. It is `nil` for a form that defines nothing."
   [form]
   (when (and (seq? form) (def-forms (first form)) (symbol? (second form)))
     (let [[op nm & body] form
@@ -68,7 +69,8 @@
           doc (if (and (= 'def op) (= 1 (count body))) nil doc)]
       (cond-> {:name     (str nm)
                :private  (boolean (or (= 'defn- op) (:private (meta nm))))
-               :line     (:row (meta form))}
+               :line     (:row (meta form))
+               :lines    [(:row (meta form)) (:end-row (meta form))]}
         doc                              (assoc :doc doc)
         (#{'defn 'defn- 'defmacro} op)   (assoc :arglists (mapv str (arglists body)))))))
 
@@ -157,6 +159,39 @@
                      defs (filter #(and (names (:name %)) (not (:private %))) (:defs r))]
                :when (seq defs)]
            {:ns ns :defs (mapv #(select-keys % [:name :arglists :doc]) defs)}))))
+
+(defn defined-at
+  "The name of the var that the reading `file` defines on the lines `lines`, or `nil`.
+  `lines` is `[from to]`. It is the first definition whose form overlaps them."
+  [file lines]
+  (let [[a b] lines]
+    (:name (first (filter (fn [{[f t] :lines}] (and f (<= f b) (<= a t))) (:defs file))))))
+
+(defn callers
+  "The places in `project` that use the var `nm` of the namespace `ns`, as `{:path :form}`.
+  `project` is a list of readings. `:form` is the `[from to]` lines of the top-level form
+  that uses it, in path and line order."
+  [project ns nm]
+  (vec (sort-by (juxt :path :form)
+                (distinct (for [r project
+                                u (:uses r)
+                                :when (and (= ns (:ns u)) (= nm (:name u)))]
+                            {:path (:path r) :form (:form u)})))))
+
+(defn callers-text
+  "The callers `found`, see [[callers]], as text for a prompt, at most `limit` of them.
+  Each is its path and lines, then the code of its form, which `read-text` gives from the
+  file. When there are more, a last line says how many are left out."
+  [found read-text limit]
+  (let [shown (take limit found)
+        more (- (count found) (count shown))]
+    (str/join "\n\n"
+              (concat (for [{:keys [path] [a b] :form} shown]
+                        (str path " lines " a "-" b ":\n"
+                             (str/join "\n" (->> (str/split-lines (or (read-text path) ""))
+                                                 (drop (dec a))
+                                                 (take (inc (- b a)))))))
+                      (when (pos? more) [(str "And " more " more.")])))))
 
 (defn signatures-text
   "The signatures `sigs`, see [[signatures]], as text for a prompt.

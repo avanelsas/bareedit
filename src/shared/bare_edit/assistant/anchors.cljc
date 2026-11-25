@@ -197,10 +197,12 @@
 (defn status-at
   "What the suggestion `s` is now, given `now`, where it is now, see [[status]].
   `now` is what [[anchor-now]] gives. With a `decision`, it is not needed. `earlier` are
-  the suggestions its call made before it."
+  the suggestions its call made before it. A point of a review of code, operation
+  `:point`, has no edit, so it conflicts with nothing."
   [s decision now earlier]
-  (let [clash (when (:at s)
-                (first (filter #(and (:at %) (overlap? (:at %) (:at s))) earlier)))]
+  (let [edit? #(not= :point (:op %))
+        clash (when (and (:at s) (edit? s))
+                (first (filter #(and (:at %) (edit? %) (overlap? (:at %) (:at s))) earlier)))]
     (cond
       decision        {:status (:decision decision)}
       (:unplaced now) {:status :unplaced}

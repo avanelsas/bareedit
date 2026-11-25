@@ -19,4 +19,6 @@
  :signatures   "<signatures of what the source uses from the project>\n{signatures}\n</signatures>"
  :source       "<source path=\"{path}\">\n{text}\n</source>"
  :focus        "<asked-about path=\"{path}\" lines=\"{lines}\" name=\"{name}\">\n{text}\n</asked-about>"
- :level        "Answer at the level {level}. Never above it."}
+ :level        "Answer at the level {level}. Never above it."
+ :callers      "<callers of the asked-about var>\n{callers}\n</callers>"
+ :review-ask   "Review the asked-about code."}

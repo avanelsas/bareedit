@@ -25,6 +25,7 @@
   (:require [bare-edit.assistant.anchors :as anchors]
             [bare-edit.assistant.diff :as diff]
             [bare-edit.assistant.input :as input]
+            [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.privacy :as privacy]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.threads :as threads]
@@ -175,28 +176,38 @@
   [text pos]
   (inc (count (filter #(= "\n" %) (subs text 0 (min pos (count text)))))))
 
+(defn- scope-in
+  "What a question about the range `from` to `to` of the file `path` is about.
+  `state` is the file's editor state. It is `{:path :from :to :text :name :lines}`, see [[bare-edit.editor/scope-of]], where
+  `:name` is the var the form that holds it defines, when it is a `def` form, and `:lines`
+  is `[from to]`, numbers from 1."
+  [path state from to]
+  (let [{:keys [from to text form]} (editor/scope-of state from to)
+        doc (editor/text state)]
+    {:path path :from from :to to :text text
+     :name (threads/defined-name form)
+     :lines [(line-of doc from) (line-of doc to)]}))
+
 (defn- scope-now
   "What a question asked now in the state `s` is about, from the open tab, or `nil`.
-  It is `{:path :from :to :text :name :lines}`, where `:lines` is `[from to]`, numbers from
-  1: the selection, or else the top-level form at
-  the cursor, or else the cursor's place, see [[bare-edit.editor/scope-at]]. `:name` is the
-  var the form that holds it defines, when it is a `def` form."
+  It is the selection, or else the top-level form at the cursor, or else the cursor's
+  place, see [[scope-in]]."
   [s]
   (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
     (when (and (string? path) state)
-      (let [{:keys [from to text form]} (editor/scope-at state)
-            doc (editor/text state)]
-        {:path path :from from :to to :text text
-         :name (threads/defined-name form)
-         :lines [(line-of doc from) (line-of doc to)]}))))
+      (let [{:keys [from to]} (editor/scope-at state)]
+        (scope-in path state from to)))))
 
 (defn- new-thread
-  "Returns the result `r` with a new thread about `scope`, at Direction, and a note that says so."
-  [r scope]
-  (let [id (inc (count (get-in r [:state :assistant :threads])))]
-    (-> r
-        (add :threads {:id id :scope scope})
-        (note :new-thread (select-keys scope [:name :path])))))
+  "Returns the result `r` with a new thread about `scope`, at Direction, and a note that says so.
+  `extra` holds more keys of the thread, such as the `:point` it gives advice on, so the
+  fact is whole when it is added."
+  ([r scope] (new-thread r scope nil))
+  ([r scope extra]
+   (let [id (inc (count (get-in r [:state :assistant :threads])))]
+     (-> r
+         (add :threads (merge extra {:id id :scope scope}))
+         (note :new-thread (select-keys scope [:name :path]))))))
 
 (defn- with-thread
   "Returns the result `r` with a thread for a question about `scope`.
@@ -217,6 +228,17 @@
                    :when (and state (wanted path))]
                [path (editor/text state)]))))
 
+(defn- coding-reads
+  "What a coding call about `scope` reads, in the state `s`, with the read files `files`.
+  It is `{:read :buffers}`: under `:read` the paths the server reads, the scope's file and
+  the files read, and under `:buffers` the text of each open buffer among those, the spec
+  and the dependency files, which the server takes over the disk."
+  [s scope files]
+  {:read    {:source (:path scope) :files files}
+   :buffers (open-buffers s (concat [(:path scope) (get-in documents/kinds [:spec :default-path])]
+                                    (get-in assistants/assistants [:coding :deps])
+                                    files))})
+
 (defn- coding-parts
   "The parts of a coding chat call that says `text` about `scope`, in the state `s`.
   `scope` is what the question is about as it is now, not as it was when its thread
@@ -224,19 +246,16 @@
   suggestion, as the document chat says it, and under `:read` the paths the server
   reads: the scope's file and the files read. The server also reads the dependencies and
   the spec, and takes the text of an open buffer over the disk, so the call is the files
-  as the developer sees them now."
+  as the developer sees them now, see [[coding-reads]]."
   [s text scope {:keys [a from files]}]
   (let [thread (threads/current a)
-        level (threads/level-info (threads/level a (:id thread)))
-        deps (get-in assistants/assistants [(:kind a) :deps])
-        spec (get-in documents/kinds [:spec :default-path])]
-    {:talk    (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
-     :result  (talk/last-result a)
-     :text    text
-     :level   (:title level)
-     :focus   (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))
-     :read    {:source (:path scope) :files files}
-     :buffers (open-buffers s (concat [(:path scope) spec] deps files))}))
+        level (threads/level-info (threads/level a (:id thread)))]
+    (merge {:talk   (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+            :result (talk/last-result a)
+            :text   text
+            :level  (:title level)
+            :focus  (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
+           (coding-reads s scope files))))
 
 (defn- talk-call
   "Returns the result `r` with a talk call that says `text`, about `scope`, sent.
@@ -259,20 +278,23 @@
 
 (defn- say
   "Returns the result `r` after the developer said `text` to the model.
-  While a reply runs, the text waits, after any text that waits already. When no call can
-  be sent, a note says why, see [[cannot-call]]."
-  [{s :state :as r} text]
+  In an assistant whose questions are about code, the question is about `given-scope`, or
+  when it is `nil`, about what the open tab shows now, see [[scope-now]]. While a reply runs,
+  the text waits, after any text that waits already. When no call can be sent, a note
+  says why, see [[cannot-call]]."
+  ([r text] (say r text nil))
+  ([{s :state :as r} text given-scope]
   (let [a (:assistant s)]
     (if (talk/running a)
       (steps/change r update :assistant assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
       (if-let [[kind values] (cannot-call s)]
         (note r kind values)
-        (let [scope (when (assistants/levels? (:kind a)) (scope-now s))]
+        (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now s)))]
           (-> r
               (cond-> (assistants/levels? (:kind a)) (with-thread scope))
               (add :talk (cond-> {:role :developer :call (steps/next-request-id s) :text text}
                            scope (assoc :scope scope)))
-              (talk-call text scope)))))))
+              (talk-call text scope))))))))
 
 (defn- send-queued
   "Returns the result `r` with the waiting message sent, when there is one."
@@ -368,6 +390,81 @@
                   to-pane))
     :cancel r))
 
+(defn- file-scope
+  "The whole file in the open tab of the state `s`, as a scope, or `nil` without one.
+  It names no var, see [[scope-now]]."
+  [s]
+  (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
+    (when (and (string? path) state)
+      (let [text (editor/text state)]
+        {:path path :from 0 :to (count text) :text text :name nil
+         :lines [1 (line-of text (count text))]}))))
+
+(defn- review-code
+  "Returns the result `r` with a review of code sent, through a lens, of a scope.
+  `scope` is `:file` for the whole file in the open tab, or `nil` for the selection or the
+  form at the cursor, see [[scope-now]]. `word` names the lens, see
+  [[bare-edit.assistant.lenses/by-word]], or is `nil` for the default one. A word that
+  names no lens gets a note that lists the words. The call keeps the code it sent and the
+  scope's range, where its points are placed, and the session watches the file."
+  [{s :state :as r} scope word]
+  (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))
+        scope (if (= :file scope) (file-scope s) (scope-now s))
+        state (some->> (:path scope) (session/state-of s))]
+    (cond
+      (nil? lens)
+      (note r :unknown-lens {:word word :words (vec (lenses/words))})
+
+      (or (nil? state) (threads/blank-scope? scope))
+      (note r :no-code)
+
+      :else
+      (if-let [[kind values] (cannot-call s)]
+        (note r kind values)
+        (-> r
+            (steps/change update :assistant session/watching (:path scope) state)
+            (note :reviewing (merge {:lens (:lens lens)} (select-keys scope [:name :path])))
+            (call-model :review
+                        (fn [{:keys [files]}]
+                          (merge {:lens  (name (:lens lens))
+                                  :focus (-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
+                                 (coding-reads s scope files)))
+                        {:code     {:path (:path scope) :text (editor/text state)}
+                         :range    [(:from scope) (:to scope)]
+                         :lens     (:lens lens)
+                         :scope-of (select-keys scope [:name :path])}))))))
+
+(defn- advice
+  "Returns the result `r` with a new thread about the point `id` of a review of code.
+  The thread is about the point's code, where it is now, and starts at Direction, and the
+  developer's request for help with the point goes to the model. The point's code is
+  selected in its file, to show it. A point that is not in
+  code, or whose file is in no tab, gets a note that says why."
+  [{s :state :as r} id]
+  (let [a (:assistant s)
+        sugg (first (filter #(= id (:id %)) (:suggestions a)))
+        file (:file sugg)
+        buffer (when (string? file) (session/buffer-of s file))
+        state (session/state-of s file)
+        [from to] (or (:range (talk/anchor-of a sugg))
+                      (some-> (anchors/point-now sugg (talk/changes-of a file)) (#(vector % %))))]
+    (cond
+      (or (nil? sugg) (not (string? file)))
+      (note r :not-answered {:id id :reason :unknown})
+
+      (or (nil? state) (nil? from))
+      (note r :closed {:path file :for :advice})
+
+      :else
+      (let [scope (scope-in file state from to)]
+        (-> r
+            ;; the selection shows the point, and the scope says what the thread is about
+            (steps/change #(-> %
+                               (assoc :active buffer)
+                               (assoc-in [:buffers buffer :state] (editor/with-selection state from to))))
+            (new-thread scope {:point id})
+            (say (str "Help me with point " id ": " (:point sugg)) scope))))))
+
 (defn- refusal
   "Why a command of the session cannot run in the state `s` now, as a sentence, or `nil`.
   It needs an open session, and no call that runs."
@@ -415,6 +512,11 @@
                     (fn [{:keys [document files]}]
                       {:scope (name scope) :read {:files files} :document document :diff changes})
                     {:scope scope})))))
+
+(defmethod steps/run-command :review-this [{s :state :as r} command]
+  (if (and (:assistant s) (not (assistants/levels? (get-in s [:assistant :kind]))))
+    (steps/toast r :info (str (:label command) " works in the coding assistant."))
+    (with-session r #(review-code % nil nil))))
 
 (defmethod steps/run-command :review-changes [r command]
   (with-document-session r (:label command) #(review % :changes)))
@@ -512,9 +614,12 @@
   (on-call r event #(add-suggestion %1 %2 (:suggestion event) nil)))
 
 (defn- add-point
-  "Returns the result `r` with `point`, `{:why :point :edit}`, a suggestion of the call `call`."
-  [r call {:keys [edit] :as point}]
-  (add-suggestion r call edit (select-keys point [:why :point])))
+  "Returns the result `r` with `point`, a suggestion of the call `call`.
+  A point of a document is `{:why :point :edit}`, and its edit is the suggestion. A point
+  of a review of code is `{:why :point :find}`, with no edit: a place in the code and a
+  sentence, a suggestion whose operation is `:point`."
+  [r call {:keys [edit find] :as point}]
+  (add-suggestion r call (or edit {:op "point" :find find :text ""}) (select-keys point [:why :point])))
 
 (defmethod steps/on-event :assistant/point [r event]
   (on-call r event #(add-point %1 %2 (:point event))))
@@ -600,12 +705,14 @@
 
 (defn- why-not
   "Why the suggestion `id` cannot take the answer `verdict`, as a `:not-answered` note, or `nil`.
-  `st` is its status, or `nil` when there is no such suggestion. Only a pending one can be
-  accepted. One with no decision can be rejected, also when it is stale."
-  [id st verdict]
+  `st` is its status, or `nil` when there is no such suggestion, and `op` its operation.
+  Only a pending one can be accepted, and never a point of a review of code, `:point`,
+  which has no edit. One with no decision can be rejected, also when it is stale."
+  [id st op verdict]
   (let [reason (:status st)]
     (cond
       (nil? st)                             {:id id :reason :unknown}
+      (and (= :point op) (= :accepted verdict)) {:id id :reason :point}
       (#{:accepted :rejected} reason)       {:id id :reason reason}
       (= :pending reason)                   nil
       (= :rejected verdict)                 nil
@@ -642,11 +749,17 @@
           (sort-by (comp str key) (group-by (comp :file :suggestion) ready))))
 
 (defn- reject
-  "Returns the result `r` with the suggestions `ids` rejected."
+  "Returns the result `r` with the suggestions `ids` rejected.
+  The note says which were rejected, and which were dismissed: a point of a review of code
+  has no edit to reject, so answering it with no dismisses it."
   [{s :state :as r} ids]
-  (let [version (talk/version (:assistant s))]
+  (let [a (:assistant s)
+        version (talk/version a)
+        point? (set (keep #(when (= :point (:op %)) (:id %)) (:suggestions a)))
+        {points true edits false} (group-by (comp boolean point?) ids)]
     (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :rejected :version version}) r ids)
-      (seq ids) (note :rejected {:ids ids}))))
+      (seq edits)  (note :rejected {:ids (vec edits)})
+      (seq points) (note :dismissed {:ids (vec points)}))))
 
 (defn- answer-ids
   "The ids that the answer `meaning` names, given the session `a`, or the kind of a note.
@@ -673,7 +786,7 @@
       (let [checked (for [id ids
                           :let [sugg (suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
-                      {:id id :suggestion sugg :status st :why (why-not id st answer)})
+                      {:id id :suggestion sugg :status st :why (why-not id st (:op sugg) answer)})
             ok (remove :why checked)
             r (reduce #(note %1 :not-answered (:why %2)) r (filter :why checked))]
         (cond
@@ -717,7 +830,7 @@
 (defn- control
   "Returns the result `r` after `meaning`, a control of the pane.
   See [[bare-edit.assistant.input/parse]] for the controls."
-  [{s :state :as r} {:keys [control path]}]
+  [{s :state :as r} {:keys [control path] :as meaning}]
   (let [a (:assistant s)
         reading (talk/files-now (:reads a))
         path (some-> path model/normalize-path)
@@ -725,6 +838,13 @@
                                           (:never-send p/default-assistant))
                                   path)]
     (case control
+      :review  (if-let [why (refusal s)]
+                 (note r :problem {:message why})
+                 (review-code r (:scope meaning) (:lens meaning)))
+      :advice  (advice r (:id meaning))
+      :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]
+                 (note r :lenses {:lens (:lens l)})
+                 (note r :unknown-lens {:word (:lens meaning) :words (vec (lenses/words))}))
       :more    (level-step r :more)
       :less    (level-step r :less)
       :new     (new-thread r (scope-now s))

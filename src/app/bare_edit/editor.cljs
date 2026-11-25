@@ -80,7 +80,9 @@
                     ".cm-sugg-chip"              {:color "var(--x-color-primary)" :fontSize "0.85em"
                                                   :marginLeft "0.5ch"}
                     ".cm-sugg-new > .cm-sugg-chip" {:marginLeft "0"}
-                    ".cm-sugg-faded"             {:opacity "0.6" :outline "1px dashed var(--x-color-border)"}})))
+                    ".cm-sugg-faded"             {:opacity "0.6" :outline "1px dashed var(--x-color-border)"}
+                    ".cm-sugg-point"             {:text-decoration "underline wavy var(--x-color-primary)"
+                                                  :text-underline-offset "3px"}})))
 
 (def syntax-colours
   "The BareDOM syntax token that colours each kind of Clojure code, as `[tag token]` pairs.
@@ -429,9 +431,12 @@
 
 (defn- chip
   "The chip that names the suggestion mark `m` in the text, such as `#12` or `#12 stale`."
-  [{:keys [id status why]}]
+  [{:keys [id status why op]}]
   (element "span" "cm-sugg-chip" why
-           (str "#" id (case status :stale " stale" :conflicting " conflict" ""))))
+           (str "#" id (case status
+                         :stale       (if (= :point op) " changed" " stale")
+                         :conflicting " conflict"
+                         ""))))
 
 (defn- chip-widget
   "The decoration that shows the chip of the suggestion mark `m` at a position."
@@ -459,9 +464,14 @@
   "The look of the text of a conflicting suggestion: faded, with a dashed outline."
   (.mark Decoration #js {:class "cm-sugg-faded"}))
 
+(def ^:private point-mark
+  "The look of the code a point of a review is about: underlined, the text left as it is."
+  (.mark Decoration #js {:class "cm-sugg-point"}))
+
 (def suggestion-parts
   "The pieces each suggestion draws in the text, by its status and operation.
-  `:old` strikes through the text it replaces or deletes, `:faded` fades its text with a
+  `:old` strikes through the text it replaces or deletes, `:point` underlines the code a
+  point of a review is about, `:faded` fades its text with a
   dashed outline, `:chip` names it after its text, and `:block` shows its new text under
   the line its range ends on, with the chip at the start for an add. A stale suggestion
   has no range, so it draws only its chip. A status that is not here draws nothing."
@@ -473,7 +483,9 @@
    [:conflicting :delete]  [:faded :chip]
    [:stale :add]           [:chip]
    [:stale :replace]       [:chip]
-   [:stale :delete]        [:chip]})
+   [:stale :delete]        [:chip]
+   [:pending :point]       [:point :chip]
+   [:stale :point]         [:chip]})
 
 (defn- part-range
   "The CodeMirror range that draws the piece `part` of the suggestion mark `m` in `doc`.
@@ -483,6 +495,7 @@
   (case part
     :old   (when (< from to) (.range old-text-mark from to))
     :faded (when (< from to) (.range faded-mark from to))
+    :point (when (< from to) (.range point-mark from to))
     :chip  (.range (chip-widget m) to)
     :block (.range (new-text-widget m) (.-to (.lineAt doc to)))))
 
@@ -809,23 +822,34 @@
                 (.sliceDoc state (.-from node) (.-to node)))))
           [-1 1])))
 
+(defn with-selection
+  "Returns `editor-state` with the range `from` to `to` selected, its text unchanged."
+  [^js editor-state from to]
+  (.-state (.update editor-state #js {:selection #js {:anchor from :head to}})))
+
 (declare top-form-range)
 
-(defn scope-at
-  "What a question about code is about in `state`, as `{:from :to :text :form}`.
-  It is the selection when there is one, else the top-level form at the cursor, else the
-  cursor's place between forms, with no text. `:form` is the text of the top-level form
-  that holds the start, which names what the scope is about, or `nil` between forms."
-  [^js state]
-  (let [sel  (.. state -selection -main)
-        from (.-from sel)
-        to   (.-to sel)
-        [tf tt :as top] (top-form-range state from)
+(defn scope-of
+  "What a question about the range `from` to `to` of `state` is about, as `{:from :to :text :form}`.
+  It is that range when it holds text, else the top-level form at `from`, else the place
+  `from` between forms, with no text. `:form` is the text of the top-level form that holds
+  the start, which names what the scope is about, or `nil` between forms. It reads only
+  the text, not the selection, see [[scope-at]]."
+  [^js state from to]
+  (let [[tf tt :as top] (top-form-range state from)
         form (when top (.sliceDoc state tf tt))]
     (cond
       (< from to) {:from from :to to :text (.sliceDoc state from to) :form form}
       top         {:from tf :to tt :text form :form form}
       :else       {:from from :to from :text "" :form nil})))
+
+(defn scope-at
+  "What a question about code is about in `state`, from its selection, see [[scope-of]].
+  It is the selection when there is one, else the top-level form at the cursor, else the
+  cursor's place between forms."
+  [^js state]
+  (let [sel (.. state -selection -main)]
+    (scope-of state (.-from sel) (.-to sel))))
 
 (defn- changed-range
   "The part of the string `old` that differs from the string `new`.

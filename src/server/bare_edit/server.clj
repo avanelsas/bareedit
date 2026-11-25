@@ -209,7 +209,9 @@
       (let [read-text (context/reader root (:buffers parts))
             project {:paths (when (assistants/levels? assistant) (:paths (files/listing root)))
                      :cache index-cache}
-            built (request/build assistant recipe (context/fill parts assistant read-text never-send project)
+            built (request/build assistant recipe
+                                 (context/fill parts assistant read-text never-send project
+                                               (get-in data [:recipes assistant recipe :parts]))
                                  settings data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))

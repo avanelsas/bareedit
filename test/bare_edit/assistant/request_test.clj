@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.request :as request]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
             [bare-edit.protocol :as p]
@@ -167,4 +168,29 @@
     (testing "its prompt lists the levels from their data, so the model reads the one definition"
       (is (str/includes? (get-in body [:system 0 :text]) (threads/levels-text)))
       (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))))
+
+(deftest a-review-of-code-looks-through-its-lens
+  (let [parts {:lens "bugs" :deps [] :spec nil :signatures nil :callers nil :files []
+               :source {:path "src/a.clj" :text "(ns a)"}
+               :focus {:path "src/a.clj" :lines [3 5] :name "f" :text "(defn f [x] x)"}}
+        {:keys [body message]} (request/build :coding :review parts p/default-assistant data)
+        system (get-in body [:system 0 :text])]
+    (testing "the prompt is the lens's, then the rules every review shares"
+      (is (str/starts-with? system "You review code for whether it works."))
+      (is (str/includes? system "# Your answer")))
+    (testing "the default lens is Hickey's"
+      (let [principles (request/build :coding :review (assoc parts :lens "principles") p/default-assistant data)
+            system (get-in principles [:body :system 0 :text])]
+        (is (str/starts-with? system "You review code against the design principles of the Clojure language."))
+        (testing "with the lens's entries, from its data"
+          (is (str/includes? system (lenses/asks-text (lenses/lens :principles))))
+          (is (not (str/includes? system "{{ASKS}}"))))
+        (testing "and a point names one of them"
+          (is (= (lenses/names (lenses/lens :principles))
+                 (get-in principles [:body :output_config :format :schema :properties :points :items :properties :why :enum]))))))
+    (testing "its points carry a place and no edit"
+      (is (= ["why" "point" "find"]
+             (get-in body [:output_config :format :schema :properties :points :items :required]))))
+    (testing "the message asks for the review"
+      (is (= "Review the asked-about code." (:text (last (:content message))))))))
 
