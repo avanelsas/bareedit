@@ -221,20 +221,20 @@
 
 (deftest the-marks-in-the-document
   (let [s (replied started)
-        [m] (session/marks (:assistant s))]
+        [m] (session/marks (:assistant s) :document)]
     (testing "a pending suggestion shows where it would go"
       (is (= {:id 1 :op :add :status :pending} (select-keys m [:id :op :status])))
       (is (= (:from m) (:to m)))
       (is (= "\"Cards.\"" (:text m))))
     (testing "once accepted, it shows nothing"
-      (is (empty? (session/marks (:assistant (:state (run s [:assistant-send "yes"])))))))
+      (is (empty? (session/marks (:assistant (:state (run s [:assistant-send "yes"]))) :document))))
     (testing "an edit that touches it makes it stale, at the point it moved to, with the reason"
       (let [id (session/buffer-id s)
             old (get-in s [:buffers id :state])
             doc (editor/text old)
             at (:from m)
             edited (editor/with-edits old [[(dec at) (inc at) "X"]])
-            [stale] (session/marks (:assistant (:state (run s [:editor-state old edited]))))]
+            [stale] (session/marks (:assistant (:state (run s [:editor-state old edited]))) :document)]
         (is (str/includes? doc "stated\n\n"))
         (is (= :stale (:status stale)))
         (is (= "#1 is stale: your edit changed this text." (:why stale)))))))
@@ -243,11 +243,11 @@
   (let [s (replied started)
         id (session/buffer-id s)
         old (get-in s [:buffers id :state])
-        at (:from (first (session/marks (:assistant s))))
+        at (:from (first (session/marks (:assistant s) :document)))
         ;; many lines above it, then an edit across it
         edited (editor/with-edits old [[0 0 (apply str (repeat 30 "\n"))] [(dec at) (inc at) "Z"]])
         s2 (:state (run s [:editor-state old edited]))
-        [stale] (session/marks (:assistant s2))
+        [stale] (session/marks (:assistant s2) :document)
         r (run s2 [:assistant-goto 1])]
     (is (= :stale (:status stale)))
     (is (= [:goto (inc (count (filter #{"\n"} (subs (editor/text edited) 0 (:from stale)))))]
@@ -357,7 +357,7 @@
     (testing "nothing, before anything was suggested"
       (is (nil? (pane/awaiting (:assistant started)))))
     (testing "an answer to the suggestion of the latest reply"
-      (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated"} (pane/awaiting (:assistant s))))
+      (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated" :file :document} (pane/awaiting (:assistant s))))
       (is (= "#1 Add to The idea as first stated: type yes or no" (pane/awaiting-text (pane/awaiting (:assistant s))))))
     (testing "nothing, once it is answered"
       (is (nil? (pane/awaiting (:assistant (:state (run s [:assistant-send "yes"])))))))

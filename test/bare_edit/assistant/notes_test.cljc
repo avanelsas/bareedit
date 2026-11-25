@@ -17,7 +17,7 @@
     {:kind :not-answered :id 9 :reason :stale :by :disk}         "#9 is stale: the file changed on disk."
     {:kind :not-answered :id 9 :reason :stale :by [7]}           "#9 is stale: accepting #7 changed this text."
     {:kind :not-answered :id 9 :reason :conflicting :with 8}     "#9 conflicts with #8. Answer that one first."
-    {:kind :not-answered :id 9 :reason :unplaced}                "#9 could not be placed in the document."
+    {:kind :not-answered :id 9 :reason :unplaced}                "#9 could not be placed."
     {:kind :unplaced :section "Assumptions" :find "My notes" :reason :not-found :count 2}
     "Could not place a suggestion for Assumptions: \"My notes\" occurs 2 times."
     {:kind :unplaced :section "Nowhere" :reason :no-section :count 0}

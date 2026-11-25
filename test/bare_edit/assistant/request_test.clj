@@ -141,7 +141,7 @@
       (is (every? string? (vals (:prompts data)))))))
 
 (deftest a-coding-talk-call
-  (let [parts {:talk [] :text "How should this merge?"
+  (let [parts {:talk [] :result nil :text "How should this merge?"
                :level "Shape"
                :focus {:path "src/a.clj" :lines "3-5" :name "merge-settings" :text "(defn merge-settings [a b])"}
                :source {:path "src/a.clj" :text "(ns a)"}
@@ -149,8 +149,13 @@
                :spec nil :files []}
         {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
         text (str/join "\n" (map :text (:content message)))]
-    (testing "the reply is text only, so no edit can come back"
+    (testing "below Code the reply is text only, so no edit can come back"
       (is (= ["text"] (get-in body [:output_config :format :schema :required]))))
+    (testing "at Code the reply may hold one edit, with no section"
+      (let [schema (get-in (request/build :coding :talk (assoc parts :level "Code") p/default-assistant data)
+                           [:body :output_config :format :schema])]
+        (is (= ["text" "suggestion"] (:required schema)))
+        (is (= ["op" "find" "text"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
     (testing "the message holds the dependencies, the file, the form asked about and the level"
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))

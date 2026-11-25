@@ -219,7 +219,8 @@
 (defn- coding-parts
   "The parts of a coding chat call that says `text` about `scope`, in the state `s`.
   `scope` is what the question is about as it is now, not as it was when its thread
-  started. The parts name it, the thread's level, and under `:read` the paths the server
+  started. The parts name it, the thread's level, what became of the latest reply's
+  suggestion, as the document chat says it, and under `:read` the paths the server
   reads: the scope's file and the files read. The server also reads the dependencies and
   the spec, and takes the text of an open buffer over the disk, so the call is the files
   as the developer sees them now."
@@ -229,6 +230,7 @@
         deps (get-in assistants/assistants [(:kind a) :deps])
         spec (get-in documents/kinds [:spec :default-path])]
     {:talk    (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+     :result  (talk/last-result a)
      :text    text
      :level   (:title level)
      :focus   (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))
@@ -237,13 +239,22 @@
 
 (defn- talk-call
   "Returns the result `r` with a talk call that says `text`, about `scope`, sent.
-  It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]."
+  It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]. A
+  coding call at the Code level, the only one whose reply may hold an edit, keeps the code
+  it sent as `:code` and the scope's `:range` in it, where the edit is placed, and the
+  session watches that file from then on, so the edits made since are followed."
   [{s :state :as r} text scope]
-  (call-model r :talk
-              (if (assistants/levels? (get-in s [:assistant :kind]))
-                #(coding-parts s text scope %)
-                #(talk-parts text %))
-              nil))
+  (if (assistants/levels? (get-in s [:assistant :kind]))
+    (let [a (:assistant s)
+          state (session/state-of s (:path scope))
+          code? (= :code (threads/level a (:id (threads/current a))))]
+      (-> r
+          (cond-> code? (steps/change update :assistant session/watching (:path scope) state))
+          (call-model :talk #(coding-parts s text scope %)
+                      (when (and code? state)
+                        {:code  {:path (:path scope) :text (editor/text state)}
+                         :range [(:from scope) (:to scope)]}))))
+    (call-model r :talk #(talk-parts text %) nil)))
 
 (defn- say
   "Returns the result `r` after the developer said `text` to the model.
@@ -455,16 +466,24 @@
 (defn- add-suggestion
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
   `extra` holds more keys, a point's `:why` and `:point`. Its source follows from the
-  call's recipe. It is placed against the document the call sent. One that cannot be
-  placed is kept without `:at`, and a note says why."
+  call's recipe. It is placed against what the call sent: in a document by its section,
+  in code within the scope's range of the code. It names its `:file`: the code's path, or
+  `:document`, see [[bare-edit.assistant.session/file-state]]. One that cannot be placed is kept without
+  `:at`, and a note says why."
   [{s :state :as r} call value extra]
-  (let [sugg (assoc (merge (select-keys value [:section :find :text]) extra)
+  (let [code (:code call)
+        sugg (assoc (merge (select-keys value [:section :find :text]) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
                     :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
+                    :file (if code (:path code) :document)
                     :version (:version call))
-        placed (anchors/place (:document call) sugg)]
+        placed (if code
+                 (anchors/place-in (:text code) (:range call) sugg)
+                 (anchors/place (:document call) sugg))]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
-      (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find]) (:problem placed))))))
+      (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find])
+                                                        (when code {:path (:path code)})
+                                                        (:problem placed))))))
 
 (defn- on-call
   "Returns the result `r` after `f` ran with the session's call that `event` names.
@@ -591,24 +610,35 @@
       (= :rejected verdict)                 nil
       :else                                 (merge {:id id :reason reason} (select-keys st [:by :with])))))
 
-(defn- accept
-  "Returns the result `r` with the suggestions `ready` accepted together, as one change.
-  Each of `ready` is `{:suggestion :range}`. Their edits are made in the document's editor
+(defn- accept-in
+  "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
+  `file` is a project path, or `:document`, see [[bare-edit.assistant.session/file-state]].
+  An addition is joined by the file's language, Markdown for the document.
+  Each of `ready` is `{:suggestion :range}`. Their edits are made in the file's editor
   state, and the session sees that state, so the change is made by the suggestions, not
-  by the developer."
-  [{s :state :as r} ready]
-  (let [before (session/document-state s)
-        {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready)
-        buffer (session/buffer-id s)
-        now (editor/with-edits before edits)
-        version (inc (talk/version (:assistant s)))
-        r (-> r
-              (steps/change assoc-in [:buffers buffer :state] now)
-              (steps/change assoc-in [:assistant :seen] now)
-              (add :changes {:version version :by ids :edits edits}))]
-    (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
-      (seq ids)     (note :accepted {:ids ids})
-      (seq skipped) (note :skipped {:ids skipped}))))
+  by the developer. When no tab holds the file, a note says so and nothing changes."
+  [{s :state :as r} file ready]
+  (if-let [before (session/file-state s file)]
+    (let [language (if (= :document file) :markdown (model/language-of file))
+          {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready language)
+          now (editor/with-edits before edits)
+          version (inc (talk/version (:assistant s)))
+          r (-> r
+                (steps/change assoc-in [:buffers (if (= :document file) (session/buffer-id s) (session/buffer-of s file)) :state] now)
+                (steps/change assoc-in [:assistant :seen file] now)
+                (add :changes {:file file :version version :by ids :edits edits}))]
+      (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
+        (seq ids)     (note :accepted {:ids ids})
+        (seq skipped) (note :skipped {:ids skipped})))
+    (note r :closed {:path (if (= :document file) (get-in s [:assistant :path]) file) :for :accept})))
+
+(defn- accept
+  "Returns the result `r` with the suggestions `ready` accepted, one change for each file.
+  See [[accept-in]]."
+  [r ready]
+  (reduce (fn [r [path in-file]] (accept-in r path in-file))
+          r
+          (sort-by (comp str key) (group-by (comp :file :suggestion) ready))))
 
 (defn- reject
   "Returns the result `r` with the suggestions `ids` rejected."
@@ -632,8 +662,8 @@
 
 (defn- answer-ids-of
   "Returns the result `r` after the answer `meaning`, `{:answer :ids}` or `{:answer :which}`.
-  Each id that cannot take the answer gets a note that says why. Accepting needs the
-  document in a tab."
+  Each id that cannot take the answer gets a note that says why. Accepting needs each
+  suggestion's file in a tab."
   [{s :state :as r} {:keys [answer] :as meaning}]
   (let [a (:assistant s)
         ids (answer-ids a meaning)]
@@ -648,8 +678,6 @@
         (cond
           (empty? ok)            r
           (= :rejected answer)   (reject r (map :id ok))
-          (nil? (session/document-state s))
-          (note r :closed {:path (:path a) :for :accept})
           :else
           (accept r (for [{:keys [suggestion status]} ok]
                       {:suggestion suggestion :range (:range status)})))))))
@@ -784,11 +812,15 @@
       :else r)))
 
 (defmethod steps/step :assistant-goto [{s :state :as r} [_ id]]
-  ;; where its start is now, also for a stale suggestion, as its chip in the document
+  ;; where its start is now, also for a stale suggestion, as its chip in the file
   (let [a (:assistant s)
         sugg (suggestion a id)
-        from (some-> sugg (anchors/point-now (:changes a)))
-        doc (session/document-state s)]
-    (if (and from doc)
-      (show-document r (line-of (editor/text doc) from))
-      (show-document r nil))))
+        path (:file sugg)
+        from (some-> sugg (anchors/point-now (talk/changes-of a path)))
+        st (session/file-state s path)]
+    (cond
+      (nil? sugg)          r
+      (= :document path)   (show-document r (when (and from st) (line-of (editor/text st) from)))
+      (and from st) (-> (steps/change r assoc :active (session/buffer-of s path))
+                        (update :fx conj [:goto (line-of (editor/text st) from)]))
+      :else         (steps/step r [:open-file path]))))

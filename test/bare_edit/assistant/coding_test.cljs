@@ -2,7 +2,9 @@
   "Tests the coding assistant's session as values in and values out.
   It covers its start and exit, what a question is about, its threads and levels, and what
   a call sends."
-  (:require [bare-edit.assistant.steps]
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistant.session :as session]
+            [bare-edit.assistant.steps]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
             [bare-edit.page :as page]
@@ -156,3 +158,60 @@
       (is (str/includes? (get-in (request-of r :assistant/call) [:parts :focus :text]) "(merge-with merge defaults user)")))
     (testing "each turn keeps the scope it was asked about"
       (is (str/includes? (get-in (last (:talk a)) [:scope :text]) "merge-with")))))
+
+(defn- answered-with
+  "The state after the reply `text` with the edit `edit` to the call of the result `r`."
+  [r text edit]
+  (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
+                                    {:value {:text text :suggestion edit} :message {:role "user" :content []}
+                                     :content [] :usage {} :stop-reason "end_turn" :sent {}}))))
+
+(defn- file-text
+  "The text of `src/app/settings.clj` in the state `s`."
+  [s]
+  (editor/text (get-in s [:buffers (:active s) :state])))
+
+(deftest an-answer-at-code-is-a-suggestion-in-the-file
+  (let [s (:state (run (coding) [:assistant-send "more"] [:assistant-send "more"] [:assistant-send "more"]))
+        r (run s [:assistant-send "Write it."])
+        edit {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}
+        s2 (answered-with r "Merge one level down." edit)
+        sugg (last (get-in s2 [:assistant :suggestions]))]
+    (testing "the call is at Code"
+      (is (= "Code" (get-in (request-of r :assistant/call) [:parts :level]))))
+    (testing "the edit is a suggestion in the file, placed within the form asked about"
+      (is (= {:file "src/app/settings.clj" :op :replace}
+             (select-keys sugg [:file :op])))
+      (is (= "(merge defaults user)" (subs code (first (:at sugg)) (second (:at sugg))))))
+    (testing "the line above the input names the file"
+      (is (= "#1 Replace in src/app/settings.clj: type yes or no" (pane/awaiting-text (pane/awaiting (:assistant s2))))))
+    (testing "the file shows it, and nothing is written until yes"
+      (is (= :pending (:status (first (session/marks (:assistant s2) "src/app/settings.clj")))))
+      (is (= code (file-text s2))))
+    (testing "only a call at Code keeps a copy of the file, and one below Code keeps none"
+      (is (some? (:code (last (get-in s2 [:assistant :calls])))))
+      (is (nil? (:code (last (get-in (run (coding) [:assistant-send "How?"]) [:state :assistant :calls]))))))
+    (testing "yes applies it to the file, as a change of that file, and the next call says so"
+      (let [r3 (run s2 [:assistant-send "yes"])
+            s3 (:state r3)]
+        (is (= {:id 1 :status :accepted} (get-in (request-of r3 :assistant/call) [:parts :result])))
+        (is (str/includes? (file-text s3) "(merge-with merge defaults user)"))
+        (is (= "src/app/settings.clj" (:file (last (get-in s3 [:assistant :changes])))))))
+    (testing "an edit to that code first makes it stale"
+      (let [s3 (edited s2 "(merge defaults user)" "(into defaults user)")]
+        (is (= :stale (:status (first (session/marks (:assistant s3) "src/app/settings.clj")))))))
+    (testing "an edit whose code is not in the form asked about is not placed"
+      (let [s3 (answered-with (run s [:assistant-send "Again."]) "No." {:op "replace" :find "(slurp path)" :text "x"})]
+        (is (= :unplaced (:kind (last-note s3))))))))
+
+(deftest renaming-a-file-with-open-suggestions
+  (let [s (:state (run (coding) [:assistant-send "more"] [:assistant-send "more"] [:assistant-send "more"]))
+        s2 (answered-with (run s [:assistant-send "Write it."]) "One level down."
+                          {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"})
+        r (run s2 [:command {:id :rename-file}] [:question-path "src/app/config.clj"] [:answer :rename])
+        s3 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
+    (testing "a note says the open suggestions stay with the old name"
+      (is (= {:kind :renamed-away :from "src/app/settings.clj" :to "src/app/config.clj"} (last-note s3))))
+    (testing "they can still be rejected"
+      (is (= :rejected (:decision (last (get-in (run s3 [:assistant-send "no 1"]) [:state :assistant :decisions]))))))))
+

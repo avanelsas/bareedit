@@ -40,7 +40,7 @@
       :rejected    (str tag " is rejected already.")
       :stale       (str tag " is stale: " (stale-text by))
       :conflicting (str tag " conflicts with #" with ". Answer that one first.")
-      :unplaced    (str tag " could not be placed in the document."))))
+      :unplaced    (str tag " could not be placed."))))
 
 (defn text
   "The words of the note `note`. The kinds and what each holds:
@@ -51,6 +51,8 @@
   - `:level`, with the thread's new `:level`, or `:level-end`, with the `:level` it is at
     already, at an end of the levels
   - `:never-send`, a file with the `:path` that matches the `:pattern` of a file never sent
+  - `:renamed-away`, a file renamed `:from` one path `:to` another, while it had open
+    suggestions
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
     with the kind of the new `:document`
@@ -59,8 +61,8 @@
     `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
   - `:no-review` and `:none-stale`, an answer with nothing to answer
   - `:no-changes`, a review of the changes when nothing changed since the last one
-  - `:unplaced`, a suggestion that could not be placed, with its `:section` and `:find`,
-    and the `:reason` and `:count` of the problem
+  - `:unplaced`, a suggestion that could not be placed, with its `:section`, or in code its
+    `:path`, and `:find`, and the `:reason` and `:count` of the problem
   - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
   - `:reads`, `:forgets`, `:reads-already`, `:not-reading` and `:no-file`, with a `:path`
   - `:request`, with the `:call` whose request the pane shows under it, or `:no-request`
@@ -71,7 +73,7 @@
   - `:exit-question`, with the number of suggestions still `:pending` and how many of
     them are `:new` from the exit check
   - `:problem` and `:error`, with the server's `:message`"
-  [{:keys [kind ids path paths message section find reason document level pattern] :as note}]
+  [{:keys [kind ids path paths message section find reason document level pattern from to] :as note}]
   (case kind
     :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."
     :coding-opening "Ask how to write something. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
@@ -81,6 +83,7 @@
                      (str "Now at " title ": " allows "."))
     :level-end     (str "Already at " (:title (threads/level-info level)) ".")
     :never-send    (str path " is never sent: it matches " pattern ".")
+    :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
     :continuing    (str "Continuing " path ".")
@@ -96,7 +99,7 @@
     :no-changes    "Nothing changed since the last review."
     :unplaced      (if (= :no-section reason)
                      (str "Could not place a suggestion: there is no section " section ".")
-                     (str "Could not place a suggestion for " section ": \"" find "\" occurs "
+                     (str "Could not place a suggestion for " (or section path) ": \"" find "\" occurs "
                           (:count note) (if (= 1 (:count note)) " time." " times.")))
     :pending       (if (seq ids) (str "Pending: " (ids-text ids) ".") "Nothing is pending.")
     :files         (if (seq paths)
@@ -126,5 +129,5 @@
   (case kind
     (:error :closed :not-connected)                       :error
     (:problem :not-answered :unplaced :skipped :no-file
-     :not-reading :never-send)                            :problem
+     :not-reading :never-send :renamed-away)              :problem
     :info))

@@ -162,3 +162,16 @@
       [{:version 1 :edits [[5 12 "x"]]}]              6
       [{:version 1 :edits [[0 2 ""]] } {:version 2 :edits [[30 31 ""]]}] 8)
     (is (nil? (anchors/point-now {:at nil :version 0} [])))))
+
+(deftest placing-and-accepting-code
+  (let [code "(defn f\n  [x]\n  (inc x))\n\n(defn g [y] (inc y))\n"
+        f [0 23]]
+    (testing "an edit is placed within the form asked about, not elsewhere in the file"
+      (is (= {:at [16 23]} (anchors/place-in code f {:op :replace :find "(inc x)"})))
+      (is (= {:problem {:reason :not-found :count 0}} (anchors/place-in code f {:op :replace :find "(inc y)"}))))
+    (testing "an addition with no find goes after the form, as a form of its own"
+      (is (= {:at [23 23]} (anchors/place-in code f {:op :add :find ""})))
+      (is (= [23 23 "\n\n(defn h [])"] (anchors/edit-for code {:op :add :find "" :text "(defn h [])"} [23 23] :clojure))))
+    (testing "an addition after code inside the form goes on the next line"
+      (is (= [12 12 "\n  ;; why"] (anchors/edit-for code {:op :add :find "[x]" :text "  ;; why"} [9 12] :clojure))))))
+

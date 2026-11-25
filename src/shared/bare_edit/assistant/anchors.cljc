@@ -40,6 +40,22 @@
   [s]
   (count (re-find #"\n*$" s)))
 
+(defn place-in
+  "Where the suggestion `s` goes in the range `region` of `text`, the code the model saw.
+  `region` is `[from to]`, the code the question was about. `s` holds `:op` and `:find`. Returns `{:at [from to]}`: for `:replace` and `:delete` the
+  code that changes, and for `:add` the code it follows, or an empty range at the end of
+  the range when `:find` is blank. Returns `{:problem {:reason :not-found :count n}}` when
+  `:find` does not occur exactly once in the range."
+  [text region {:keys [op find]}]
+  (let [[from to] region]
+   (if (and (= op :add) (str/blank? find))
+    {:at [to to]}
+    (let [hits (occurrences (subs text from to) find)]
+      (if (= 1 (count hits))
+        (let [start (+ from (first hits))]
+          {:at [start (+ start (count find))]})
+        {:problem {:reason :not-found :count (count hits)}})))))
+
 (defn place
   "Where the suggestion `s` goes in `doc`, the document the model saw.
   `s` holds `:section`, `:op` and `:find`. Returns `{:at [from to]}`: for `:replace` and
@@ -241,33 +257,46 @@
            text
            (when-not (str/blank? after) (need 2 (newlines after)))))))
 
+(defn- added-code
+  "The code that adds `text` after the range ending at `to`, for a suggestion with `find`.
+  After a whole form, when `find` is blank, it is a form of its own, after a blank line.
+  After code inside a form, it goes on the next line."
+  [find text]
+  (str (if (str/blank? find) "\n\n" "\n") text))
+
 (defn edit-for
   "The edit `[from to inserted]` that accepts the suggestion `s`, now at `r` in `doc`.
   A replacement puts its `:text` in place of the range, and a deletion removes the range.
-  An addition puts its `:text` after the range: a list item after a list item on the next
-  line, and anything else as a paragraph of its own, with a blank line before and after."
-  [doc s r]
-  (let [{:keys [op text]} s
-        [from to] r]
-    (case op
-      :replace [from to text]
-      :delete  [from to ""]
-      :add     [to to (added doc to text)])))
+  An addition puts its `:text` after the range, joined by the `language` of `doc`. In
+  Markdown, the language of a document and the default, a list item after a list item
+  goes on the next line, and anything else is a paragraph of its own, with a blank line
+  before and after. In code, the addition is joined as [[added-code]] says."
+  ([doc s r] (edit-for doc s r :markdown))
+  ([doc s r language]
+   (let [{:keys [op text find]} s
+         [from to] r]
+     (case op
+       :replace [from to text]
+       :delete  [from to ""]
+       :add     [to to (if (= :markdown language) (added doc to text) (added-code find text))]))))
 
 (defn edits-for
   "The edits that accept the pending suggestions `ready` together in `doc`, as one change.
+  `doc` is in `language`, Markdown by default, which decides how an addition is joined,
+  see [[edit-for]].
   Each item of `ready` is `{:suggestion s :range r}`, with `r` where `s` is now. The
   suggestions are taken in document order. One that overlaps a suggestion before it is
   skipped, so the edits never overlap. Returns `{:edits :ids :skipped}`: the edits in the
   coordinates before the change, the ids applied, and the ids skipped."
-  [doc ready]
+  ([doc ready] (edits-for doc ready :markdown))
+  ([doc ready language]
   (let [ordered (sort-by (comp vec :range) ready)
         step (fn [acc {:keys [suggestion range]}]
                (let [[_ last-to] (:last acc)]
                  (if (and last-to (< (first range) last-to))
                    (update acc :skipped conj (:id suggestion))
                    (-> acc
-                       (update :edits conj (edit-for doc suggestion range))
+                       (update :edits conj (edit-for doc suggestion range language))
                        (update :ids conj (:id suggestion))
                        (assoc :last range)))))]
-    (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last)))
+    (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last))))

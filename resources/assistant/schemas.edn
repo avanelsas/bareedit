@@ -1,5 +1,5 @@
 ;; The shape of each reply, as JSON schema written in EDN.
-;; :ref/edit and :ref/point stand for the shapes of the same name below. :ref/headings
+;; :ref/edit, :ref/point and :ref/code-edit stand for the shapes of the same name below. :ref/headings
 ;; stands for the section headings of the template of the call's kind of document, and
 ;; :ref/checks for its readiness checks.
 {:edit   {:type "object" :additionalProperties false
@@ -31,6 +31,15 @@
  :coding-reply {:type "object" :additionalProperties false
                 :required ["text"]
                 :properties {:text {:type "string"}}}
+ :code-edit    {:type "object" :additionalProperties false
+                :required ["op" "find" "text"]
+                :properties {:op   {:type "string" :enum ["add" "replace" "delete"]}
+                             :find {:type "string"}
+                             :text {:type "string"}}}
+ :coding-code-reply {:type "object" :additionalProperties false
+                     :required ["text" "suggestion"]
+                     :properties {:text       {:type "string"}
+                                  :suggestion {:anyOf [:ref/code-edit {:type "null"}]}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

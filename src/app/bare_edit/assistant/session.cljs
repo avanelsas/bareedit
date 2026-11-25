@@ -2,8 +2,9 @@
   "The exploration session inside the page state, as pure functions of that state.
   The session is the map under `:assistant`: the facts of
   [[bare-edit.assistant.talk/empty-session]], and also `:kind`, the assistant it is, see
-  [[bare-edit.assistants/assistants]], `:path`, the document's project
-  path, `:seen`, the editor state its changes lead to, `:scratch`, the move and the text
+  [[bare-edit.assistants/assistants]], `:path`, the document's project path, or `nil` for
+  an assistant bound to no document, `:seen`, the editor state the changes of each file
+  it watches lead to, by the file, see [[file-state]], `:scratch`, the move and the text
   that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`, the
   request body of the latest call that ended, and `:queued`, a message that waits for the running reply to
   end. Only the facts are history. The rest is kept for a short time and may be replaced."
@@ -13,46 +14,97 @@
             [bare-edit.editor :as editor]))
 
 (defn start
-  "Returns the state `s` with a new session on the document `path`, of the kind `kind`.
-  `editor-state` is the document's editor state now, from which changes are counted."
+  "Returns the state `s` with a new session of the assistant `kind`, on the document `path`.
+  `editor-state` is the document's editor state now, from which its changes are counted.
+  An assistant bound to no document has no `path`, and watches no file yet."
   [s kind path editor-state]
   (assoc s :assistant (merge talk/empty-session
-                             {:kind kind :path path :seen editor-state :scratch {} :last-sent nil
-                              :queued nil})))
+                             {:kind kind :path path :seen (if path {:document editor-state} {})
+                              :scratch {} :last-sent nil :queued nil})))
+
+(defn watching
+  "Returns the session `a` watching the file `path`, whose editor state is `editor-state` now.
+  Its changes are counted from then on. A file it watches already is unchanged, since its
+  changes are counted from earlier."
+  [a path editor-state]
+  (cond-> a
+    (and path editor-state (not (contains? (:seen a) path))) (assoc-in [:seen path] editor-state)))
+
+(declare document-state state-of)
+
+(defn file-state
+  "The editor state of the file `file` in the state `s`, or `nil`.
+  A change or a suggestion names its file as `:file`. The session's document is
+  `:document`, so its changes and suggestions follow it when it is renamed. Any other file,
+  such as code in a coding session, is its project path."
+  [s file]
+  (if (= :document file) (document-state s) (state-of s file)))
 
 (defn add-fact
   "Returns the session `a` with `fact` added to its list `k`, with the next `:t`."
   [a k fact]
   (update a k conj (assoc fact :t (talk/next-t a))))
 
+(defn renamed
+  "Returns the state `s` after the file `from` was renamed `to`, as its session sees it.
+  When `from` is the session's document, the session follows it to `to`, since it is
+  still the same document. When `from` is code with open suggestions of the session,
+  they stay with the old name, since they are facts about that file, and a note says
+  so. Without a session, nothing changes."
+  [s from to]
+  (if-let [a (:assistant s)]
+    (let [open (seq (filter #(= from (:file (:suggestion %))) (talk/pending a)))]
+      (cond-> s
+        (= from (:path a)) (assoc-in [:assistant :path] to)
+        open               (update :assistant add-fact :notes {:kind :renamed-away :from from :to to})))
+    s))
+
+(defn buffer-of
+  "The id of the buffer that holds the file `path` in the state `s`, or `nil`."
+  [s path]
+  (when path
+    (first (sort (keep (fn [[id b]] (when (= path (:path b)) id)) (:buffers s))))))
+
+(defn state-of
+  "The editor state of the file `path` in the state `s`, or `nil`.
+  It is `nil` when no tab holds the file, or while it loads."
+  [s path]
+  (get-in s [:buffers (buffer-of s path) :state]))
+
 (defn buffer-id
   "The id of the buffer that holds the session's document in the state `s`, or `nil`."
   [s]
-  (when-let [path (get-in s [:assistant :path])]
-    (first (sort (keep (fn [[id b]] (when (= path (:path b)) id)) (:buffers s))))))
+  (buffer-of s (get-in s [:assistant :path])))
 
 (defn document-state
   "The editor state of the session's document in the state `s`, or `nil`.
   It is `nil` when no tab holds the document, or while it loads."
   [s]
-  (get-in s [:buffers (buffer-id s) :state]))
+  (state-of s (get-in s [:assistant :path])))
 
 (defn observed
-  "Returns the state `s` with the latest edit to the session's document as a change.
-  The edit is what turns the text of `:seen` into the document's text now, as one edit,
-  made `by` `:developer` or `:disk`. Nothing changes without a session, without the
-  document in a tab, or when its editor state is the one seen. An editor state with the
-  same text is only seen."
+  "Returns the state `s` with the latest edit to each file the session watches as a change.
+  For each file of `:seen`, the edit is what turns the text seen into the file's text now,
+  as one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, see
+  [[file-state]]. Nothing
+  changes for a file in no tab, or whose editor state is the one seen. An editor state
+  with the same text is only seen."
   [s by]
-  (let [a (:assistant s)
-        now (document-state s)]
-    (if (or (nil? a) (nil? now) (identical? now (:seen a)))
-      s
-      (let [edit (anchors/edit-between (editor/text (:seen a)) (editor/text now))]
-        (assoc s :assistant (cond-> (assoc a :seen now)
-                              edit (add-fact :changes {:version (inc (talk/version a))
-                                                       :by by
-                                                       :edits [edit]})))))))
+  (if-let [a (:assistant s)]
+    (assoc s :assistant
+           (reduce (fn [a [path seen]]
+                     (let [now (file-state s path)]
+                       (if (or (nil? now) (identical? now seen))
+                         a
+                         (let [edit (anchors/edit-between (editor/text seen) (editor/text now))]
+                           (cond-> (assoc-in a [:seen path] now)
+                             edit (add-fact :changes {:file path
+                                                      :version (inc (talk/version a))
+                                                      :by by
+                                                      :edits [edit]}))))))
+                   a
+                   (sort-by (comp str key) (:seen a))))
+    s))
 
 (defn ended-running
   "Returns the state `s` with the running call of its session ended as failed.
@@ -66,19 +118,21 @@
     s))
 
 (defn marks
-  "What the document of the session `a` shows of each open suggestion, as data.
-  Each is `{:id :op :text :status :from :to}`, in the coordinates of the document now.
+  "What the file `path` shows of each open suggestion of the session `a` in it, as data.
+  `path` is a project path, or `:document` for the session's document, see [[file-state]].
+  Each is `{:id :op :text :status :from :to}`, in the coordinates of the file now.
   A pending or conflicting suggestion covers its range. A stale one has no range, since
   an edit touched it, so it sits at the point its start moved to, with `:from` and `:to`
   the same. A conflicting or stale one has `:why`, the words that say why. An accepted,
   rejected or unplaced suggestion shows nothing."
-  [a]
+  [a path]
   (vec (for [sugg (:suggestions a)
+             :when (= path (:file sugg))
              :let [st (talk/suggestion-status a sugg)
                    status (:status st)]
              :when (#{:pending :conflicting :stale} status)
              :let [[from to] (if (= :stale status)
-                               (let [p (anchors/point-now sugg (:changes a))] [p p])
+                               (let [p (anchors/point-now sugg (talk/changes-of a path))] [p p])
                                (:range (talk/anchor-of a sugg)))]]
          (cond-> (assoc (select-keys sugg [:id :op :text]) :status status :from from :to to)
            (not= :pending status)

@@ -101,7 +101,7 @@
   4)
 
 (def ^:private op-words
-  "The words before the section's name in a suggestion line, by operation."
+  "The words before the section's name, or the file's, in a suggestion line, by operation."
   {:add "Add to" :replace "Replace in" :delete "Delete in"})
 
 (def ^:private status-words
@@ -128,11 +128,12 @@
 
 (defn suggestion-view
   "The line of the suggestion `s` in the session `a`, with the whole change under it.
+  It names the section the change is in, or in code the file.
   An add shows its new text, a replace the old text struck through and then the new text,
   and a delete the old text struck through. Long text is folded unless `unfolded?`. A
   click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
   `[:assistant-unfold id]`."
-  [a {:keys [id op section find text] :as s} unfolded? dispatch]
+  [a {:keys [id op section file find text] :as s} unfolded? dispatch]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (folded-text "old" find unfolded?)
         [new new-cut?] (folded-text "new" text unfolded?)]
@@ -140,7 +141,7 @@
      [:div {:class "suggestion-head"}
       [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
        (str "#" id)]
-      [:span (str (op-words op) " " section)]
+      [:span (str (op-words op) " " (or section file))]
       [:span {:class "fill"}]
       [:span {:class "answer"} (if (= :pending status) "(yes/no)" (status-words status))]]
      (when (#{:replace :delete} op) old)
@@ -278,7 +279,8 @@
 (defn awaiting
   "What the session `a` waits for the developer to answer, as data, or `nil`.
   In this order: the question at exit, `{:kind :exit :count n}` with the number of open
-  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`;
+  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`,
+  or in code its `:file` in place of `:section`;
   or the open points of the latest review or exit check that has ended,
   `{:kind :points :ids}`. It is what a typed answer would answer now, see
   [[bare-edit.assistant.talk/input-context]]."
@@ -292,14 +294,14 @@
       exit-question?     {:kind :exit :count (count pending)}
       latest             (merge {:kind :suggestion}
                                 (select-keys (first (filter #(= latest (:id %)) (:suggestions a)))
-                                             [:id :op :section]))
+                                             [:id :op :section :file]))
       (seq open-points)  {:kind :points :ids (vec open-points)})))
 
 (defn awaiting-text
   "The words of what the pane waits for, `waiting`, see [[awaiting]]."
-  [{:keys [kind id op section ids] n :count}]
+  [{:keys [kind id op section file ids] n :count}]
   (case kind
-    :suggestion (str "#" id " " (op-words op) " " section ": type yes or no")
+    :suggestion (str "#" id " " (op-words op) " " (or section file) ": type yes or no")
     :points     (str (count ids) (if (= 1 (count ids)) " point is" " points are")
                      " open: type yes all, no all, or yes and their numbers, such as yes "
                      (str/join " " (take 2 ids)))

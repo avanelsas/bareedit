@@ -114,9 +114,12 @@
                  :text "Two sections filled from the exploration."}))
 
 (def coding-talk
-  "The talk replies of the coding assistant, in turn: a question, then one about the data."
+  "The talk replies of the coding assistant, in turn: a question, one about the data, and an edit.
+  The last, at the Code level, replaces the body of merge-settings."
   [(reply-stream {:text "What should `merge-settings` do when both maps hold the same key: keep the user's value, or the default's?"})
-   (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat should happen to a key the defaults do not know?"})])
+   (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat should happen to a key the defaults do not know?"})
+   (reply-stream {:text "Merge nested maps one level down, so a user's partial map keeps the other defaults."
+                  :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}})])
 
 (def replies
   "The replies by assistant, then by role.

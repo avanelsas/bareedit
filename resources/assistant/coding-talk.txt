@@ -21,4 +21,10 @@ When the developer asks for something above the level, say what the next level w
 
 # Your answer
 
-One JSON object in the given schema. `text` is your reply, as Markdown. Code, at the Code level, goes in fenced blocks.
+One JSON object in the given schema. `text` is your reply, as Markdown.
+
+At the Code level only, the schema has a `suggestion`: one edit to the asked-about code, which the developer answers with yes or no. Use it when the reply proposes a change, and set it to null when it does not. Say in `text` what the edit does, in a sentence, and do not repeat the code there.
+
+- `op` is `replace`, `delete` or `add`.
+- `find` is code copied exactly from the asked-about code, occurring once in it. For `replace` and `delete` it is the code that changes. For `add` it is the code the new code follows, or empty to add a new form after the asked-about one.
+- `text` is the new code, indented as the code around it. For `delete` it is empty.

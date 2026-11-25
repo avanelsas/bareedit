@@ -180,15 +180,15 @@
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
   The buffers keep their text, their unsaved changes and their undo history. When `to`
   is in another language, such as `.md` renamed to `.clj`, their editor states change to
-  it, see [[bare-edit.model/language-of]]. When `from` is the document of the exploration
-  session, the session follows it to `to`, since it is still the same document."
+  it, see [[bare-edit.model/language-of]]. What the rename means to the assistant's
+  session, the session decides, see [[bare-edit.assistant.session/renamed]]."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
                            (and (:state b) (not= language (model/language-of from)))
                            (update :state editor/with-language language)))]
-    (cond-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
-      (= from (get-in s [:assistant :path])) (assoc-in [:assistant :path] to))))
+    (-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
+        (session/renamed from to))))
 
 (defn busy?
   "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.

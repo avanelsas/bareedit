@@ -45,6 +45,14 @@
                     :else x))
                 (get schemas schema-name)))
 
+(defn schema-name
+  "The name of the reply schema for a call of `recipe` with `parts`.
+  It is the recipe's `:schema`, unless its `:schema-by` names another for the value of a
+  part, as `{:part :level :schemas {\"Code\" :coding-code-reply}}`."
+  [recipe parts]
+  (let [{:keys [part schemas]} (:schema-by recipe)]
+    (or (get schemas (get parts part)) (:schema recipe))))
+
 (defn system-prompt
   "The system prompt `text` for a document of the kind `kind`, its markers filled in.
   `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
@@ -142,7 +150,7 @@
                 :max_tokens    64000
                 :stream        true
                 :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (:schema recipe) document)}}
+                                :format {:type "json_schema" :schema (schema schemas (schema-name recipe parts) document)}}
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"

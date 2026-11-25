@@ -3,7 +3,9 @@
 ;; part first, then the rules its role shares with every kind. :schema names the shape of the
 ;; reply in schemas.edn. :prefix names what goes before the newest message, where the
 ;; cache holds it. :parts names the blocks of the newest message, in order, worded by
-;; parts.edn. A part that is nil is left out. :stream names what the page sees while the
+;; parts.edn. A part that is nil is left out. :schema-by, when there is one, picks another
+;; schema by the value of a part, such as the coding chat's level, so what a reply may hold
+;; is data the API holds the model to, not only words in the prompt. :stream names what the page sees while the
 ;; reply arrives: for each top-level key, whether it is sent once :complete, in pieces as
 ;; it is :growing, or as its :items complete, under which event, and an event sent as soon
 ;; as the value has :started.
@@ -50,6 +52,9 @@
                             :stream [{:key :points :send :items :event :assistant/point}]}}
  :coding      {:talk       {:prompt ["coding-talk.txt"]
                             :schema :coding-reply
+                            :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
                             :prefix [:talk]
-                            :parts  [:deps :spec :files :source :focus :level :text]
-                            :stream [{:key :text :send :growing :event :assistant/text}]}}}
+                            :parts  [:result :deps :spec :files :source :focus :level :text]
+                            :stream [{:key :text :send :growing :event :assistant/text}
+                                     {:key :suggestion :send :complete :event :assistant/suggestion
+                                      :started :assistant/suggestion-follows}]}}}

@@ -45,6 +45,24 @@
   [session]
   (or (:version (peek (:changes session))) 0))
 
+(def ^:private changes-by-file
+  "The changes of a session by the file they name, by the list of changes they come from.
+  A list of changes is a value, so each is grouped once, however many suggestions ask."
+  #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
+
+(defn changes-of
+  "The changes of the file `file` in `session`, in order.
+  A change names the file it was made in as `:file`, so suggestions in one file follow
+  only its changes. The session's document is `:document`."
+  [session file]
+  (let [changes (:changes session)
+        by-file (or (.get ^java.util.Map changes-by-file changes)
+                    (let [g (group-by :file changes)]
+                      #?(:cljs (.set changes-by-file changes g)
+                         :clj  (.put ^java.util.Map changes-by-file changes g))
+                      g))]
+    (or (get by-file file) [])))
+
 (defn reply-of
   "The reply of the call with the id `call-id` in `session`, or `nil` while it runs.
   A failed call has a reply with `:error`."
@@ -125,12 +143,12 @@
   #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
 
 (defn anchor-of
-  "Where the suggestion `s` is in the current document of `session`, following new changes.
+  "Where the suggestion `s` is in its file now, in `session`, following new changes.
   The answer is the one [[bare-edit.assistant.anchors/anchor-now]] gives, but only the
   changes not seen yet are followed. An answer kept from earlier is used only when the changes it saw still begin the
   session's changes, so a different list of changes is followed from the start."
   [session s]
-  (let [changes (vec (:changes session))
+  (let [changes (changes-of session (:file s))
         n (count changes)
         [seen-n seen-last answer] (.get ^java.util.Map anchors-seen s)
         known? (and seen-n (pos? seen-n) (<= seen-n n) (identical? seen-last (nth changes (dec seen-n))))
