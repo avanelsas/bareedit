@@ -62,7 +62,7 @@
   - `:problem` and `:error`, with the server's `:message`"
   [{:keys [kind ids path paths message section find reason] :as note}]
   (case kind
-    :privacy       "The exploration document, the chat and the files you point to are sent to the model's API."
+    :privacy       "The document, the chat and the files you point to are sent to the model's API."
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :accepted      (str "Accepted " (ids-text ids) ".")
     :rejected      (str "Rejected " (ids-text ids) ".")

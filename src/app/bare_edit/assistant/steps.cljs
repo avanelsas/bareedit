@@ -28,14 +28,10 @@
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
-            [bare-edit.exploration :as exploration]
+            [bare-edit.documents :as documents]
             [bare-edit.model :as model]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
-
-(def default-path
-  "The path the question for a new exploration document starts with."
-  "docs/exploration.md")
 
 (def continue-words
   "The developer's words that continue a session on an existing document."
@@ -86,12 +82,12 @@
     (-> r (steps/change assoc :privacy-noted? true) (note :privacy))))
 
 (defn- begin
-  "Returns the result `r` with a session on the document `path` begun, and its pane open.
-  `editor-state` is the document's editor state now. The privacy note comes first, once
-  per page."
-  [r path editor-state]
+  "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
+  Its pane opens. `editor-state` is the document's editor state now. The privacy note
+  comes first, once per page."
+  [r kind path editor-state]
   (-> r
-      (steps/change session/start path editor-state)
+      (steps/change session/start kind path editor-state)
       (steps/change assoc :assistant-pane pane-defaults)
       privacy))
 
@@ -162,7 +158,7 @@
     (-> r
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
                                   :files files :from from}))
-        (steps/send :assistant/call {:recipe recipe
+        (steps/send :assistant/call {:kind (:kind a) :recipe recipe
                                      :parts (parts-of {:a a :from from :document document :files files})}))))
 
 (defn- talk-parts
@@ -198,21 +194,28 @@
 
 ;; ── Commands ───────────────────────────────────────────────────────────
 
-(defmethod steps/run-command :start-exploration [{s :state :as r} _]
-  (if (:assistant s)
-    (steps/toast r :info "An exploration is open already.")
-    (steps/change r steps/ask {:kind :exploration :path default-path})))
+(defn- ask-path
+  "Returns the result `r` asking for the path of a new document of the kind `kind`.
+  The question starts from the kind's default path. With a session open, a toast says so."
+  [{s :state :as r} kind]
+  (if-let [open (:assistant s)]
+    (steps/toast r :info (documents/open-text (:kind open)))
+    (steps/change r steps/ask {:kind :new-document :document kind
+                               :path (get-in documents/kinds [kind :default-path])})))
 
-(defmethod steps/answer :exploration [r {:keys [path]} choice]
+(defmethod steps/run-command :start-exploration [r _]
+  (ask-path r :exploration))
+
+(defmethod steps/answer :new-document [r {:keys [document path]} choice]
   (case choice
     :start  (let [path (model/normalize-path path)
-                  state (editor/new-state (exploration/markdown) (model/language-of path))
+                  state (editor/new-state (documents/markdown document) (model/language-of path))
                   r (steps/change r steps/add-buffer {:path path :disk-text "" :disk-version :absent
                                                       :state state})]
               (-> r
                   (steps/save-buffer (get-in r [:state :active]))
-                  (begin path state)
-                  (note :opening)
+                  (begin document path state)
+                  (note (get-in documents/kinds [document :opening]))
                   to-pane))
     :cancel r))
 
@@ -220,14 +223,14 @@
   (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
     (cond
       (:assistant s)
-      (steps/toast r :info "An exploration is open already.")
+      (steps/toast r :info (documents/open-text (get-in s [:assistant :kind])))
 
       (not (and (string? path) (= :markdown (model/language-of path)) state))
-      (steps/toast r :info "Open the exploration document, a Markdown file, to continue it.")
+      (steps/toast r :info "Open a Markdown file to continue it.")
 
       :else
       (-> r
-          (begin path state)
+          (begin :exploration path state)
           (say continue-words)
           to-pane))))
 
@@ -236,7 +239,7 @@
   It needs an open session, and no call that runs."
   [s]
   (cond
-    (nil? (:assistant s))           "No exploration is open."
+    (nil? (:assistant s))           (documents/nothing-open-text)
     (talk/running (:assistant s))   "A reply is still running. Wait for it, or stop it with Esc."))
 
 (defn- with-session

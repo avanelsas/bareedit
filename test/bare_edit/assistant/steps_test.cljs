@@ -5,7 +5,7 @@
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
-            [bare-edit.exploration :as exploration]
+            [bare-edit.documents :as documents]
             [bare-edit.protocol :as p]
             [bare-edit.steps :as steps]
             [clojure.string :as str]
@@ -102,12 +102,14 @@
 (deftest starting-an-exploration
   (let [r (run connected [:command {:id :start-exploration}])]
     (testing "the path is asked for, starting from the default"
-      (is (= {:kind :exploration :path asteps/default-path} (first (get-in r [:state :questions]))))))
+      (is (= {:kind :new-document :document :exploration :path "docs/exploration.md"}
+             (first (get-in r [:state :questions]))))))
   (let [{s :state :as r} (started connected)]
     (testing "the template is written to the new file, which opens in a tab"
-      (is (= (exploration/markdown) (document s)))
-      (is (= asteps/default-path (get-in s [:buffers (:active s) :path])))
-      (is (= asteps/default-path (:path (request-of r :save)))))
+      (is (= (documents/markdown :exploration) (document s)))
+      (is (= "docs/exploration.md" (get-in s [:buffers (:active s) :path])))
+      (is (= "docs/exploration.md" (:path (request-of r :save))))
+      (is (= :exploration (get-in s [:assistant :kind]))))
     (testing "the pane says what is sent, then what to do, and nothing is sent to the model"
       (is (= [:privacy :opening] (kinds s)))
       (is (nil? (request-of r :assistant/call))))
@@ -147,10 +149,10 @@
         r (run s [:assistant-send "I want flashcards."])
         req (request-of r :assistant/call)
         a (get-in r [:state :assistant])]
-    (testing "the turn and the call are facts, and the call sends the parts"
-      (is (= :talk (:recipe req)))
+    (testing "the turn and the call are facts, and the call names its kind and role, and sends the parts"
+      (is (= [:exploration :talk] [(:kind req) (:recipe req)]))
       (is (= {:talk [] :result nil :text "I want flashcards." :files []
-              :document (exploration/markdown) :pending []}
+              :document (documents/markdown :exploration) :pending []}
              (:parts req)))
       (is (= {:role :developer :call (:id req) :text "I want flashcards."}
              (dissoc (last (:talk a)) :t)))
@@ -443,3 +445,19 @@
       (let [s3 (:state (run s2 [:assistant-send "yes"]))]
         (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:assistant :notes]))))))
         (is (str/includes? (document s3) "Flashcards from my notes."))))))
+
+(deftest the-words-come-from-the-kind
+  (let [s (:state (started connected))]
+    (testing "starting while a session is open names it, and the command that ends it"
+      (is (= [:toast :info "There is an exploration open. Run Exit exploration first."]
+             (last (:fx (run s [:command {:id :start-exploration}]))))))
+    (testing "a command of the session with nothing open names the commands that start one"
+      (is (= [:toast :info "Nothing is open. Run Start exploration first."]
+             (last (:fx (run connected [:command {:id :review-document}]))))))))
+
+(deftest the-palette-names-the-kinds-commands-as-the-kind-does
+  (let [label (fn [id] (:label (first (filter #(= id (:id %)) steps/commands))))
+        kind (:exploration documents/kinds)]
+    (is (= (:start-title kind) (label :start-exploration)))
+    (is (= (:continue-title kind) (label :continue-exploration)))
+    (is (= (:exit-title kind) (label :exit-exploration)))))

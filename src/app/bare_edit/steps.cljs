@@ -16,6 +16,7 @@
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
   (:require [bare-edit.assistant.session :as session]
+            [bare-edit.documents :as documents]
             [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
@@ -159,10 +160,10 @@
   a tab. Its own path is fine, and renames nothing."
   [s {:keys [kind buffer path]}]
   (or (model/path-problem path)
-      (when (and (= :exploration kind)
+      (when (and (= :new-document kind)
                  (let [to (model/normalize-path path)]
                    (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))))
-        "A file with that path exists. Choose another, or open it and run Continue exploration.")
+        "A file with that path exists. Choose another, or open it and continue it.")
       (when (= :rename kind)
         (let [to (model/normalize-path path)]
           (when (not= to (get-in s [:buffers buffer :path]))
@@ -215,7 +216,8 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :exploration :path path}` asks for the path of a new exploration document.
+  - `{:kind :new-document :document kind :path path}` asks for the path of a new document
+    of the assistant, of the kind `kind`, see [[bare-edit.documents/kinds]].
 
   A question of the same kind about the same buffer is replaced where it stands, so a file
   that changes twice is asked about once, with its latest text. Asking closes an open
@@ -444,7 +446,7 @@
    {:id :results   :label "Results"}
    {:id :edit      :label "Edit"}
    {:id :structure :label "Structure"}
-   {:id :explore   :label "Exploration"}
+   {:id :explore   :label "Assistant"}
    {:id :settings  :label "Settings"}])
 
 (def group-labels
@@ -501,12 +503,12 @@
    {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
    {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
    {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}
-   {:id :start-exploration    :group :explore :label "Start exploration"}
-   {:id :continue-exploration :group :explore :label "Continue exploration"}
+   {:id :start-exploration    :group :explore :label (get-in documents/kinds [:exploration :start-title])}
+   {:id :continue-exploration :group :explore :label (get-in documents/kinds [:exploration :continue-title])}
    {:id :suggest-next-step    :group :explore :label "Suggest next step"}
    {:id :review-changes       :group :explore :label "Review changes"}
    {:id :review-document      :group :explore :label "Review whole document"}
-   {:id :exit-exploration     :group :explore :label "Exit exploration"}
+   {:id :exit-exploration     :group :explore :label (get-in documents/kinds [:exploration :exit-title])}
    {:id :open-settings     :group :settings  :label "Open settings"}
    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
    {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])
@@ -864,8 +866,8 @@
   - `[:answer choice]` answers the first open question, see [[ask]]. A close question takes
     `:save`, `:discard` or `:cancel`, a changed-on-disk question `:keep` or `:take`, a
     new-file question `:create` or `:cancel`, a rename question `:rename` or `:cancel`, and
-    an exploration question `:start` or `:cancel`. See [[answer]].
-  - `[:question-path text]` stores the path typed in a new-file, rename or exploration
+    a new-document question `:start` or `:cancel`. See [[answer]].
+  - `[:question-path text]` stores the path typed in a new-file, rename or new-document
     question.
   - `[:palette-query text]` stores the query typed in the open palette.
   - `[:palette-pick id]` runs what was picked: a file opens, a command runs. Either way the
@@ -1043,7 +1045,7 @@
       :else (answer (change r update :questions #(vec (rest %))) question choice))))
 
 (defmethod step :question-path [{s :state :as r} [_ text]]
-  (if (#{:new-file :rename :exploration} (:kind (first (:questions s))))
+  (if (#{:new-file :rename :new-document} (:kind (first (:questions s))))
     (change r assoc-in [:questions 0 :path] text)
     r))
 

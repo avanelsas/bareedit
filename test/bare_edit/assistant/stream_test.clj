@@ -13,7 +13,7 @@
 (defn- schema-of
   "The reply schema of the recipe `recipe`."
   [recipe]
-  (request/schema (:schemas data) (get-in data [:recipes recipe :schema])))
+  (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema]) :exploration))
 
 (defn- api-events
   "The API events in the server-sent event text `text`."
@@ -26,7 +26,7 @@
   (let [[st out] (reduce (fn [[st out] ev]
                            (let [[st' evs] (stream/step st ev)]
                              [st' (into out evs)]))
-                         [(stream/start (get-in data [:recipes recipe :stream]) (schema-of recipe)) []]
+                         [(stream/start (get-in data [:recipes :exploration recipe :stream]) (schema-of recipe)) []]
                          events)]
     {:events out :result (stream/result st)}))
 

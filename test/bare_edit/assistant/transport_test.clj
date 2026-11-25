@@ -19,7 +19,7 @@
   "A request body that names the schema of a talk reply, as a built one does."
   {:model "m"
    :output_config {:format {:type "json_schema"
-                            :schema (request/schema (:schemas data) (get-in data [:recipes :talk :schema]))}}})
+                            :schema (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) :exploration)}}})
 
 (defn- with-api
   "Calls `f` with the address of a fake API, and stops the API after.
@@ -36,7 +36,7 @@
   [url]
   (let [events (atom []) done (promise)
         stop! (transport/start! {:url url :key "test-key" :body body
-                                 :stream (get-in data [:recipes :talk :stream])
+                                 :stream (get-in data [:recipes :exploration :talk :stream])
                                  :on-event #(swap! events conj %) :on-done #(deliver done %)
                                  :waits [10 10]})]
     {:events events :done done :stop! stop!}))
@@ -123,7 +123,7 @@
       (fn [url]
         (let [events (atom []) done (promise)
               stop! (transport/start! {:url url :key "k" :body body
-                                       :stream (get-in data [:recipes :talk :stream])
+                                       :stream (get-in data [:recipes :exploration :talk :stream])
                                        :on-event #(swap! events conj %) :on-done #(deliver done %)
                                        :waits [300 300]})]
           (Thread/sleep 100)

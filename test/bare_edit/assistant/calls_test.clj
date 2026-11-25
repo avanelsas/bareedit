@@ -30,7 +30,7 @@
 
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  (p/request :assistant/call 7 {:recipe :talk
+  (p/request :assistant/call 7 {:kind :exploration :recipe :talk
                                 :parts {:talk [] :result nil :text "Hi" :files ["idea.md"]
                                         :document "# Exploration\n" :pending []}}))
 
@@ -78,9 +78,13 @@
       (finally (hk/server-stop! api)))))
 
 (deftest an-unknown-recipe
-  (is (= {:id 7 :status :error :message "Unknown recipe: :dance"}
+  (is (= {:id 7 :status :error :message "Unknown recipe: :exploration :dance"}
          (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                         (p/encode (assoc talk-request :recipe :dance))))))
+                         (p/encode (assoc talk-request :recipe :dance)))))
+  (testing "a kind of document with no recipes is unknown too"
+    (is (= {:id 7 :status :error :message "Unknown recipe: :poem :talk"}
+           (server/respond (context (atom []) "http://127.0.0.1:1" "k")
+                           (p/encode (assoc talk-request :kind :poem)))))))
 
 (deftest the-config-says-whether-there-is-a-key
   (are [key has-key] (= has-key (get-in (server/respond (context (atom []) "http://127.0.0.1:1" key)
@@ -91,9 +95,10 @@
     ""  false))
 
 (deftest every-recipe-streams-known-events
-  (doseq [[recipe {:keys [stream]}] (:recipes (request/load-data))
+  (doseq [[kind by-role] (:recipes (request/load-data))
+          [role {:keys [stream]}] by-role
           ev (keep identity (mapcat (juxt :event :started) stream))]
-    (is (contains? p/events ev) (str recipe " " ev))))
+    (is (contains? p/events ev) (str kind " " role " " ev))))
 
 (deftest no-key
   (let [sent (atom [])

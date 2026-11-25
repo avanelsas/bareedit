@@ -4,6 +4,7 @@
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:assistant-pane` of the page state."
   (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.documents :as documents]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
             [clojure.string :as str]))
@@ -353,7 +354,7 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} "Exploration"]
+     [:span {:class "title"} (get-in documents/kinds [(:kind a) :title])]
      [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
       (:path a)]
      (when-let [call (talk/running a)]

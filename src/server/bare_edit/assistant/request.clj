@@ -1,9 +1,10 @@
 (ns bare-edit.assistant.request
   "Building a request to the model from a recipe and the parts of a call, as pure functions.
   What a call holds is data in `resources/assistant/`: the recipes, the reply schemas, the
-  wording of each part, and the system prompts. One builder makes every request. It never
-  branches on the name of a recipe, so a new kind of call is a new recipe, not new code."
-  (:require [bare-edit.exploration :as exploration]
+  wording of each part, and the system prompts. A recipe is found by the kind of document,
+  then the role of the call. One builder makes every request. It never branches on a
+  kind or a role, so a new kind of call is a new recipe, not new code."
+  (:require [bare-edit.documents :as documents]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -16,31 +17,34 @@
 
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
-  `:prompts` maps each recipe's prompt file to its text."
+  `:recipes` is keyed by the kind of document, then the role of the call. `:prompts` maps
+  each recipe's prompt file to its text."
   []
   (let [recipes (edn/read-string (resource-text "recipes.edn"))]
     {:recipes recipes
      :schemas (edn/read-string (resource-text "schemas.edn"))
      :parts   (edn/read-string (resource-text "parts.edn"))
-     :prompts (into {} (for [{:keys [prompt]} (vals recipes)] [prompt (resource-text prompt)]))}))
+     :prompts (into {} (for [by-role (vals recipes)
+                             {:keys [prompt]} (vals by-role)]
+                         [prompt (resource-text prompt)]))}))
 
 (defn schema
-  "The reply schema named `schema-name` in `schemas`, with every reference filled in.
-  `:ref/headings` becomes the section headings of the template, and `:ref/edit` and
-  `:ref/point` the schemas of the same name."
-  [schemas schema-name]
+  "The reply schema named `schema-name` in `schemas`, for a document of the kind `kind`.
+  Every reference is filled in: `:ref/headings` becomes the section headings of the
+  kind's template, and `:ref/edit` and `:ref/point` the schemas of the same name."
+  [schemas schema-name kind]
   (walk/prewalk (fn [x]
                   (cond
-                    (= x :ref/headings) exploration/headings
-                    (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)))
+                    (= x :ref/headings) (documents/headings kind)
+                    (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) kind)
                     :else x))
                 (get schemas schema-name)))
 
 (defn system-prompt
-  "The system prompt `text` with its `{{SECTIONS}}` marker filled in.
-  The marker becomes the template's sections, see [[bare-edit.exploration/sections-text]]."
-  [text]
-  (str/replace text "{{SECTIONS}}" (exploration/sections-text)))
+  "The system prompt `text` for a document of the kind `kind`, its `{{SECTIONS}}` filled in.
+  The marker becomes the kind's sections, see [[bare-edit.documents/sections-text]]."
+  [text kind]
+  (str/replace text "{{SECTIONS}}" (documents/sections-text kind)))
 
 (defn fill
   "The wording `template` with each `{name}` filled in from `values`.
@@ -104,13 +108,15 @@
   (cond-> {:type "ephemeral"} (= "1h" ttl) (assoc :ttl "1h")))
 
 (defn build
-  "The request for a call with the recipe `recipe-name` and the values in `parts`.
-  `settings` are the assistant's settings, and `data` is what [[load-data]] gives. Returns
+  "The request for a call on a document of the kind `kind`, in the role `role`.
+  The recipe is the one `data` holds for that kind and role, and `parts` are the values
+  of the call. `settings` are the assistant's settings, and `data` is what [[load-data]]
+  gives. Returns
   `{:body :message}`: the body to send, and the newest message as it was sent, which later
   calls send again unchanged. Returns `{:missing [...]}` when `parts` lacks a part the
   recipe names. `:talk` in `parts` holds the earlier messages, exactly as they were sent."
-  [recipe-name parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
-  (let [recipe (get recipes recipe-name)
+  [kind role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
+  (let [recipe (get-in recipes [kind role])
         wording (:parts data)
         lacking (missing recipe parts wording)]
     (if (seq lacking)
@@ -122,10 +128,10 @@
                 :max_tokens    64000
                 :stream        true
                 :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (:schema recipe))}}
+                                :format {:type "json_schema" :schema (schema schemas (:schema recipe) kind)}}
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"
-                                 :text (system-prompt (get prompts (:prompt recipe)))
+                                 :text (system-prompt (get prompts (:prompt recipe)) kind)
                                  :cache_control mark}]
                 :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))
