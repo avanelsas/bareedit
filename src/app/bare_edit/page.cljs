@@ -4,6 +4,7 @@
   [[bare-edit.steps/step]]. The page reads nothing else and changes nothing, so a test can
   render it from a state value and check which event each control sends."
   (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.editor :as editor]
             [bare-edit.keys :as keymap]
@@ -74,9 +75,9 @@
       (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
 
       :new-document
-      (path-dialog (documents/start-title (:document question)) "Start" :start question
+      (path-dialog (assistants/start-title (:assistant question)) "Start" :start question
                    (steps/question-problem s question) dispatch
-                   (some->> (:passed-over question) (documents/passed-over-text (:document question))))
+                   (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
       nil)))
 

@@ -1,10 +1,11 @@
 (ns bare-edit.assistant.request
   "Building a request to the model from a recipe and the parts of a call, as pure functions.
   What a call holds is data in `resources/assistant/`: the recipes, the reply schemas, the
-  wording of each part, and the system prompts. A recipe is found by the kind of document,
-  then the role of the call. One builder makes every request. It never branches on a
+  wording of each part, and the system prompts. A recipe is found by the assistant, then
+  the role of the call. One builder makes every request. It never branches on a
   kind or a role, so a new kind of call is a new recipe, not new code."
-  (:require [bare-edit.documents :as documents]
+  (:require [bare-edit.assistants :as assistants]
+            [bare-edit.documents :as documents]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -17,7 +18,7 @@
 
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
-  `:recipes` is keyed by the kind of document, then the role of the call. `:prompts` maps
+  `:recipes` is keyed by the assistant, then the role of the call. `:prompts` maps
   each file a recipe's prompt is made of to its text."
   []
   (let [recipes (edn/read-string (resource-text "recipes.edn"))]
@@ -114,15 +115,17 @@
   (cond-> {:type "ephemeral"} (= "1h" ttl) (assoc :ttl "1h")))
 
 (defn build
-  "The request for a call on a document of the kind `kind`, in the role `role`.
-  The recipe is the one `data` holds for that kind and role, and `parts` are the values
-  of the call. `settings` are the assistant's settings, and `data` is what [[load-data]]
+  "The request for a call of the assistant `assistant`, in the role `role`.
+  The recipe is the one `data` holds for that assistant and role, and `parts` are the
+  values of the call. The schema and the prompt are filled from the assistant's kind of
+  document. `settings` are the assistant's settings, and `data` is what [[load-data]]
   gives. Returns
   `{:body :message}`: the body to send, and the newest message as it was sent, which later
   calls send again unchanged. Returns `{:missing [...]}` when `parts` lacks a part the
   recipe names. `:talk` in `parts` holds the earlier messages, exactly as they were sent."
-  [kind role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
-  (let [recipe (get-in recipes [kind role])
+  [assistant role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
+  (let [recipe (get-in recipes [assistant role])
+        document (assistants/document assistant)
         wording (:parts data)
         lacking (missing recipe parts wording)]
     (if (seq lacking)
@@ -134,11 +137,11 @@
                 :max_tokens    64000
                 :stream        true
                 :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (:schema recipe) kind)}}
+                                :format {:type "json_schema" :schema (schema schemas (:schema recipe) document)}}
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"
                                  :text (system-prompt (str/join "\n\n" (map #(str/trim (get prompts %)) (:prompt recipe)))
-                                                      kind)
+                                                      document)
                                  :cache_control mark}]
                 :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))

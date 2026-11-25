@@ -1,4 +1,4 @@
-;; What each call to the model holds, by the kind of document, then by the role of the call.
+;; What each call to the model holds, by the assistant, then by the role of the call.
 ;; :prompt is the system prompt, as files next to this one, joined in order: the kind's own
 ;; part first, then the rules its role shares with every kind. :schema names the shape of the
 ;; reply in schemas.edn. :prefix names what goes before the newest message, where the

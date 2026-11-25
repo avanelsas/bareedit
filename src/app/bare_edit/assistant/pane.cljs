@@ -4,6 +4,7 @@
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:assistant-pane` of the page state."
   (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
@@ -74,7 +75,7 @@
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
                  :checks (when (and review (not= :changes (:scope call)))
-                           (documents/readiness (:kind a) (:checks review)))
+                           (documents/readiness (assistants/document (:kind a)) (:checks review)))
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
@@ -368,7 +369,7 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} (get-in documents/kinds [(:kind a) :assistant-title])]
+     [:span {:class "title"} (get-in assistants/assistants [(:kind a) :title])]
      [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
       (:path a)]
      (when-let [call (talk/running a)]

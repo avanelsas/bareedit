@@ -198,22 +198,22 @@
                                 (swap! assistant-calls dissoc k)
                                 (reply! (call-reply id built r)))}))))
 
-(defmethod handle :assistant/call [{:keys [root config-file assistant-data] :as ctx} {:keys [id kind recipe parts]}]
+(defmethod handle :assistant/call [{:keys [root config-file assistant-data] :as ctx} {:keys [id assistant recipe parts]}]
   (let [settings (:assistant (config/check (config/read-file config-file)))
         key (api-key ctx settings)
         data @assistant-data
         bad (outside root (:files parts))]
     (if-let [problem (cond
-                       (nil? (get-in data [:recipes kind recipe])) [:error (str "Unknown recipe: " kind " " recipe)]
+                       (nil? (get-in data [:recipes assistant recipe])) [:error (str "Unknown recipe: " assistant " " recipe)]
                        bad                                     [:error (str "Not a file in this project: " bad)]
                        (nil? key)                              [:unavailable (str "No API key. Set the environment variable "
                                                                                   (:key-env settings)
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
-      (let [built (request/build kind recipe (update parts :files #(file-parts root %)) settings data)]
+      (let [built (request/build assistant recipe (update parts :files #(file-parts root %)) settings data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
-          (do (start-call! ctx id built key (get-in data [:recipes kind recipe :stream]))
+          (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
               nil))))))
 
 (defmethod handle :assistant/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]

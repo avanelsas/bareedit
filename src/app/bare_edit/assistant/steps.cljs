@@ -28,6 +28,7 @@
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.model :as model]
             [bare-edit.steps :as steps]
@@ -150,7 +151,7 @@
     (-> r
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
                                   :files files :from from}))
-        (steps/send :assistant/call {:kind (:kind a) :recipe recipe
+        (steps/send :assistant/call {:assistant (:kind a) :recipe recipe
                                      :parts (parts-of {:a a :from from :document document :files files})}))))
 
 (defn- talk-parts
@@ -203,28 +204,30 @@
       [path state])))
 
 (defn- start
-  "Returns the result `r` with the assistant of the kind `kind` started, from the open tab.
-  When the open tab holds a document of the kind, the session continues it at once, a note
-  says so, and \"Where were we?\" goes to the model. Otherwise the path of a new document is
-  asked for. The question keeps as `:starts-from` the document in the open tab when it is
-  of the kind's `:starts-from` kind, and as `:passed-over` any other Markdown file there,
-  so the dialog can say why it was not continued. With a session open, a toast says so."
-  [{s :state :as r} kind]
+  "Returns the result `r` with the assistant `assistant` started, from the open tab.
+  When the open tab holds a document of the assistant's kind, the session continues it at
+  once, a note says so, and \"Where were we?\" goes to the model. Otherwise the path of a
+  new document is asked for. The question keeps as `:starts-from` the document in the open
+  tab when it is of the kind the new one starts from, and as `:passed-over` any other
+  Markdown file there, so the dialog can say why it was not continued. With a session
+  open, a toast says so."
+  [{s :state :as r} assistant]
   (if-let [open (:assistant s)]
-    (steps/toast r :info (documents/open-text (:kind open)))
-    (if-let [[path state] (open-document s kind)]
-      (-> r
-          (begin kind path state)
-          (note :continuing {:path path})
-          (say continue-words)
-          to-pane)
-      (let [[from] (when-let [from-kind (get-in documents/kinds [kind :starts-from])]
-                     (open-document s from-kind))
-            passed-over (when-not from (:path (open-markdown s)))]
-        (steps/change r steps/ask (cond-> {:kind :new-document :document kind
-                                           :path (get-in documents/kinds [kind :default-path])}
-                                    from        (assoc :starts-from from)
-                                    passed-over (assoc :passed-over passed-over)))))))
+    (steps/toast r :info (assistants/open-text (:kind open)))
+    (let [document (assistants/document assistant)]
+      (if-let [[path state] (open-document s document)]
+        (-> r
+            (begin assistant path state)
+            (note :continuing {:path path})
+            (say continue-words)
+            to-pane)
+        (let [[from] (when-let [from-kind (get-in documents/kinds [document :starts-from])]
+                       (open-document s from-kind))
+              passed-over (when-not from (:path (open-markdown s)))]
+          (steps/change r steps/ask (cond-> {:kind :new-document :assistant assistant
+                                             :path (get-in documents/kinds [document :default-path])}
+                                      from        (assoc :starts-from from)
+                                      passed-over (assoc :passed-over passed-over))))))))
 
 (defn- skeleton
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
@@ -232,7 +235,7 @@
   what fills the new document from it, as points. Without, a note says it starts empty."
   [r from]
   (if-not from
-    (note r :starting-empty {:document (get-in r [:state :assistant :kind])})
+    (note r :starting-empty {:document (assistants/document (get-in r [:state :assistant :kind]))})
     (let [r (-> r
                 (add :reads {:op :read :path from})
                 (note :starting-from {:path from}))]
@@ -245,16 +248,17 @@
 (defmethod steps/run-command :bare-edit.steps/start [r command]
   (start r (:start command)))
 
-(defmethod steps/answer :new-document [r {:keys [document path starts-from]} choice]
+(defmethod steps/answer :new-document [r {:keys [assistant path starts-from]} choice]
   (case choice
-    :start  (let [path (model/normalize-path path)
+    :start  (let [document (assistants/document assistant)
+                  path (model/normalize-path path)
                   state (editor/new-state (documents/markdown document) (model/language-of path))
                   r (steps/change r steps/add-buffer {:path path :disk-text "" :disk-version :absent
                                                       :state state})]
               (-> r
                   (steps/save-buffer (get-in r [:state :active]))
-                  (begin document path state)
-                  (note (get-in documents/kinds [document :opening]))
+                  (begin assistant path state)
+                  (note (get-in assistants/assistants [assistant :opening]))
                   (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
                   to-pane))
     :cancel r))
@@ -264,7 +268,7 @@
   It needs an open session, and no call that runs."
   [s]
   (cond
-    (nil? (:assistant s))           (documents/nothing-open-text)
+    (nil? (:assistant s))           (assistants/nothing-open-text)
     (talk/running (:assistant s))   "A reply is still running. Wait for it, or stop it with Esc."))
 
 (defn- with-session
@@ -316,16 +320,16 @@
       (note r :exit-question outcome))))
 
 (defn- exit-session
-  "Returns the result `r` with the session of the kind `kind` exiting, see [[finish-exit]].
-  It first asks the model what the chat found that the document lacks. A session of
-  another kind is not ended: the toast names its own exit command."
-  [r kind]
+  "Returns the result `r` with the session of the assistant `assistant` exiting.
+  See [[finish-exit]]. It first asks the model what the chat found that the document lacks. A session of
+  another assistant is not ended: the toast names its own exit command."
+  [r assistant]
   (with-session r
     (fn [{s :state :as r}]
       (let [open (get-in s [:assistant :kind])]
         (cond
-          (not= kind open)
-          (steps/toast r :info (documents/open-text open))
+          (not= assistant open)
+          (steps/toast r :info (assistants/open-text open))
 
           ;; with no talk there is nothing to check, and without a call the exit goes on
           ;; with what the session holds

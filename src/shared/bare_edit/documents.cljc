@@ -113,55 +113,25 @@
   "The kinds of document, by kind. Each is a map of:
 
   - `:title`, the level-one heading of a new document
-  - `:assistant-title`, the name of the kind's assistant: the bar's title, and the name in
-    its commands, see [[start-title]] and [[exit-title]]
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
   - `:checks`, its readiness checks in order, each a sentence
-  - `:opening`, the kind of the note a new session opens with
   - `:starts-from`, for a kind whose new document may start from another kind's, that kind
 
-  These are all that differ by kind."
-  {:exploration {:title           "Exploration"
-                 :assistant-title "Exploration assistant"
-                 :a-noun          "an exploration"
-                 :default-path    "docs/exploration.md"
-                 :template        exploration-template
-                 :checks          exploration-checks
-                 :opening         :opening}
-   :spec        {:title           "Spec"
-                 :assistant-title "Spec assistant"
-                 :a-noun          "a spec"
-                 :default-path    "docs/spec.md"
-                 :template        spec-template
-                 :checks          spec-checks
-                 :opening         :spec-opening
-                 :starts-from     :exploration}})
-
-(defn start-title
-  "The label of the command that starts the assistant of the kind `kind`.
-  It is also the title of the question for a new document."
-  [kind]
-  (str "Start " (str/lower-case (get-in kinds [kind :assistant-title]))))
-
-(defn exit-title
-  "The label of the command that ends the assistant of the kind `kind`."
-  [kind]
-  (str "Exit " (str/lower-case (get-in kinds [kind :assistant-title]))))
-
-(defn open-text
-  "The sentence that says a session on a document of the kind `kind` is open already.
-  It names the command that ends it, so the developer knows what to do."
-  [kind]
-  (str "There is " (get-in kinds [kind :a-noun]) " open. Run " (exit-title kind) " first."))
-
-(defn nothing-open-text
-  "The sentence that says no session is open, naming the commands that start one."
-  []
-  (str "Nothing is open. Run "
-       (str/join " or " (map start-title (keys kinds)))
-       " first."))
+  These are all that differ by kind of document. What differs by assistant, its name and
+  its opening note, is in [[bare-edit.assistants/assistants]]."
+  {:exploration {:title        "Exploration"
+                 :a-noun       "an exploration"
+                 :default-path "docs/exploration.md"
+                 :template     exploration-template
+                 :checks       exploration-checks}
+   :spec        {:title        "Spec"
+                 :a-noun       "a spec"
+                 :default-path "docs/spec.md"
+                 :template     spec-template
+                 :checks       spec-checks
+                 :starts-from  :exploration}})
 
 (defn passed-over-text
   "The sentence that says why Start did not continue the Markdown file `path`.

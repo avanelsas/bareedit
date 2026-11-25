@@ -1,6 +1,6 @@
 (ns bare-edit.fake-assistant
   "Runs BareEdit against a fake model API on this machine, to try the assistant pane.
-  Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
+  Each assistant gets its own replies, see [[replies]]: talk calls get the talk
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away.
@@ -114,45 +114,47 @@
                  :text "Two sections filled from the exploration."}))
 
 (def replies
-  "The replies by kind of document, then by role.
-  Each kind has a list of talk replies, and one reply for each other role of its recipes."
+  "The replies by assistant, then by role.
+  Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
                  :skeleton spec-skeleton}})
 
 (defn- call-of
-  "Which call the request body `body` is, as `[kind role]`, by the recipes of `data`.
-  A recipe's prompt starts with its kind's own file, and the first line of that file
+  "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
+  A recipe's prompt starts with its assistant's own file, and the first line of that file
   is in the request's system prompt."
   [data body]
   (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))]
-    (first (for [[kind by-role] (:recipes data)
+    (first (for [[assistant by-role] (:recipes data)
                  [role {:keys [prompt]}] by-role
                  :when (str/includes? system (first (str/split-lines (get-in data [:prompts (first prompt)]))))]
-             [kind role]))))
+             [assistant role]))))
 
 (defn- reply-of
-  "The reply stream from `by-kind` for a call of the `kind` and `role`, or `nil`.
-  It is `nil` when `by-kind` has no reply for them. A talk call gets the next talk reply of its kind, counted in the atom `calls`, and the
-  last one again after the last."
-  [by-kind calls [kind role]]
+  "The reply stream from `by-assistant` for a call of the `assistant` and `role`, or `nil`.
+  It is `nil` when `by-assistant` has no reply for them. A talk call gets the next talk
+  reply of its assistant, counted in the atom `calls`, and the last one again after the
+  last."
+  [by-assistant calls [assistant role]]
   (if (= :talk role)
-    (when-let [talk (seq (get-in by-kind [kind :talk]))]
-      (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind) (dec (count talk)))))
-    (get-in by-kind [kind role])))
+    (when-let [talk (seq (get-in by-assistant [assistant :talk]))]
+      (nth talk (min (get (swap! calls update assistant (fnil inc -1)) assistant) (dec (count talk)))))
+    (get-in by-assistant [assistant role])))
 
 (defn- fake-api
-  "Starts the fake API, which answers each call with a reply of `by-kind` for its kind and role.
-  `by-kind` is shaped like [[replies]], see [[reply-of]]. A call with no reply gets an
-  error at once that names it, which the pane shows. Returns `[url stop]`: the address of its messages
-  API and the function that stops it."
-  [by-kind]
+  "Starts the fake API, which answers each call with a reply of `by-assistant`.
+  The reply is the one for the call's assistant and role. `by-assistant` is shaped like
+  [[replies]], see [[reply-of]]. A call with no reply gets an error at once that names it,
+  which the pane shows. Returns `[url stop]`: the address of its messages API and the
+  function that stops it."
+  [by-assistant]
   (let [calls (atom {})
         data (request/load-data)
         server (hk/run-server
                 (fn [req]
                   (let [call (call-of data (slurp (:body req)))
-                        stream (reply-of by-kind calls call)]
+                        stream (reply-of by-assistant calls call)]
                     (if-not stream
                       {:status 500 :headers {"content-type" "application/json"}
                        :body (json/generate-string

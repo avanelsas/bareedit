@@ -111,7 +111,7 @@
                  :optional {:read-only :boolean}}
    :search      {:request {:query :query}
                  :reply #{:matches :more}}
-   :assistant/call {:request {:kind :keyword :recipe :keyword :parts :map}
+   :assistant/call {:request {:assistant :keyword :recipe :keyword :parts :map}
                     :reply #{:value :message :content :usage :stop-reason :sent}}
    :assistant/stop {:request {:call :int}                                :reply #{}}})
 

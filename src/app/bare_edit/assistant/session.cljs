@@ -1,8 +1,8 @@
 (ns bare-edit.assistant.session
   "The exploration session inside the page state, as pure functions of that state.
   The session is the map under `:assistant`: the facts of
-  [[bare-edit.assistant.talk/empty-session]], and also `:kind`, the kind of its document,
-  see [[bare-edit.documents/kinds]], `:path`, the document's project
+  [[bare-edit.assistant.talk/empty-session]], and also `:kind`, the assistant it is, see
+  [[bare-edit.assistants/assistants]], `:path`, the document's project
   path, `:seen`, the editor state its changes lead to, `:scratch`, the move and the text
   that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`, the
   request body of the latest call that ended, and `:queued`, a message that waits for the running reply to

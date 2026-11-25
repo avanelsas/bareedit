@@ -30,7 +30,7 @@
 
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  (p/request :assistant/call 7 {:kind :exploration :recipe :talk
+  (p/request :assistant/call 7 {:assistant :exploration :recipe :talk
                                 :parts {:talk [] :result nil :text "Hi" :files ["idea.md"]
                                         :document "# Exploration\n" :pending []}}))
 
@@ -81,10 +81,10 @@
   (is (= {:id 7 :status :error :message "Unknown recipe: :exploration :dance"}
          (server/respond (context (atom []) "http://127.0.0.1:1" "k")
                          (p/encode (assoc talk-request :recipe :dance)))))
-  (testing "a kind of document with no recipes is unknown too"
+  (testing "an assistant with no recipes is unknown too"
     (is (= {:id 7 :status :error :message "Unknown recipe: :poem :talk"}
            (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                           (p/encode (assoc talk-request :kind :poem)))))))
+                           (p/encode (assoc talk-request :assistant :poem)))))))
 
 (deftest the-config-says-whether-there-is-a-key
   (are [key has-key] (= has-key (get-in (server/respond (context (atom []) "http://127.0.0.1:1" key)

@@ -16,7 +16,7 @@
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
   (:require [bare-edit.assistant.session :as session]
-            [bare-edit.documents :as documents]
+            [bare-edit.assistants :as assistants]
             [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
@@ -222,8 +222,9 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :new-document :document kind :path path}` asks for the path of a new document
-    of the assistant, of the kind `kind`, see [[bare-edit.documents/kinds]].
+  - `{:kind :new-document :assistant assistant :path path}` asks for the path of a new
+    document of the assistant `assistant`, of the kind it is bound to, see
+    [[bare-edit.assistants/assistants]].
 
   A question of the same kind about the same buffer is replaced where it stands, so a file
   that changes twice is asked about once, with its latest text. Asking closes an open
@@ -475,8 +476,8 @@
   [[bare-edit.editor/command?]].
   [[bare-edit.keys/key-index]] reads this list, the command palette shows it, and
   [[run-command]] runs its entries. The commands that start and end each assistant are made
-  from [[bare-edit.documents/kinds]], one pair per kind, holding the kind as `:start` or
-  `:exit`."
+  from [[bare-edit.assistants/assistants]], one pair per assistant, holding the assistant as
+  `:start` or `:exit`."
   (vec (concat
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
     {:id :new-file          :group :file      :label "New file"}
@@ -512,13 +513,13 @@
     {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
     {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
     {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}]
-   (for [kind (keys documents/kinds)]
-     {:id (keyword (str "start-" (name kind))) :start kind :group :explore :label (documents/start-title kind)})
+   (for [a (keys assistants/assistants)]
+     {:id (keyword (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
    [{:id :suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :review-changes       :group :explore :label "Review changes"}
     {:id :review-document      :group :explore :label "Review whole document"}]
-   (for [kind (keys documents/kinds)]
-     {:id (keyword (str "exit-" (name kind))) :exit kind :group :explore :label (documents/exit-title kind)})
+   (for [a (keys assistants/assistants)]
+     {:id (keyword (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
    [{:id :open-settings     :group :settings  :label "Open settings"}
     {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
     {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
