@@ -1,7 +1,8 @@
 (ns bare-edit.fake-assistant
   "Runs BareEdit against a fake model API on this machine, to try the exploration pane.
-  Talk calls get the replies of [[replies]] in turn, and the last one again after that.
-  A review gets [[review]], and an exit check [[exit-check]]. Each is streamed line by
+  Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
+  replies in turn, and the last one again after that, and a review and an exit check
+  get one reply each. Each is streamed line by
   line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away.
   Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
@@ -42,8 +43,8 @@
          (data-line {:type "message_delta" :delta {:stop_reason "end_turn"} :usage {:output_tokens 120}})
          (data-line {:type "message_stop"}))))
 
-(def replies
-  "The replies the fake API gives, in turn.
+(def exploration-talk
+  "The talk replies to an exploration, in turn.
   The first is recorded from the real API and adds the idea to its section. The second
   replaces part of the idea, and the third deletes part of it. Those two expect the first
   to be accepted."
@@ -57,8 +58,8 @@
                   :suggestion {:section "The idea as first stated" :op "delete"
                                :find "a tool that " :text ""}})])
 
-(def review
-  "The reply to every review, with the readiness of a review of the whole document.
+(def exploration-review
+  "The reply to every review of an exploration, with the readiness checks of the whole document.
   Its two points add to the same place, so the second conflicts with the first."
   (reply-stream {:points [{:why "Simplicity" :point "The assumption the idea rests on is not written down."
                            :edit {:section "Assumptions" :op "add" :find ""
@@ -66,41 +67,84 @@
                           {:why "Complecting" :point "Two assumptions are braided in one."
                            :edit {:section "Assumptions" :op "add" :find ""
                                   :text "- Marking is cheap, and cards from marks are good."}}]
-                 :readiness "○ The problem is not stated yet.\n✓ The idea is written down."}))
+                 :checks [{:check "The problem statement is stable" :holds false}
+                          {:check "Each assumption is defended or dropped" :holds true}]}))
 
-(def exit-check
-  "The reply to every exit check: one thing from the talk the document lacks."
+(def exploration-exit-check
+  "The reply to every exit check of an exploration: one thing from the chat it lacks."
   (reply-stream {:points [{:why "From the chat" :point "The talk settled on marked parts."
                            :edit {:section "Decisions" :op "add" :find ""
                                   :text "- Cards come from the parts I mark, not from whole notes."}}]
                  :text "One thing from the talk is not in the document."}))
+
+(def spec-talk
+  "The talk replies to a spec, in turn: one that adds to Purpose, then one that asks for data."
+  [(reply-stream {:move "restate"
+                  :text "So the spec is for a tool that turns the parts of your notes you mark into cards."
+                  :suggestion {:section "Purpose" :op "add" :find ""
+                               :text "Turn the parts of my Markdown notes that I mark into flashcards."}})
+   (reply-stream {:move "ask"
+                  :text "Before the behaviour: what does one marked part look like, as an EDN value?"
+                  :suggestion nil})])
+
+(def spec-review
+  "The reply to every review of a spec, with a point and its readiness checks."
+  (reply-stream {:points [{:why "Information first" :point "The behaviour is described before any data."
+                           :edit {:section "Open questions" :op "add" :find ""
+                                  :text "- What are three example values of a marked part?"}}]
+                 :checks [{:check "No section is still empty" :holds false}
+                          {:check "Data has example values for the core data" :holds false}
+                          {:check "Each Decision has its reason and the options rejected" :holds true}]}))
+
+(def spec-exit-check
+  "The reply to every exit check of a spec: one thing from the chat it lacks."
+  (reply-stream {:points [{:why "From the chat" :point "The chat decided on EDN for the data."
+                           :edit {:section "Decisions" :op "add" :find ""
+                                  :text "- The data is written as EDN, because the tool is in Clojure."}}]
+                 :text "One thing from the chat is not in the spec."}))
+
+(def replies
+  "The replies by kind of document, then by role.
+  Each kind has a list of talk replies, and one reply each for a review and an exit check."
+  {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
+   :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check}})
+
+(defn- kind-of
+  "Which kind of document the request body `body` is for, from the section names its schema allows."
+  [body]
+  (let [sections (->> (tree-seq coll? seq (get-in (json/parse-string body true) [:output_config :format :schema]))
+                      (keep #(when (map? %) (get-in % [:properties :section :enum])))
+                      first)]
+    (if (some #{"Purpose"} sections) :spec :exploration)))
 
 (defn- recipe-of
   "Which kind of call the request body `body` is, from the reply schema it asks for."
   [body]
   (let [props (get-in (json/parse-string body true) [:output_config :format :schema :properties])]
     (cond (:move props)      :talk
-          (:readiness props) :review
+          (:checks props)    :review
           :else              :exit-check)))
 
 (defn- fake-api
-  "Starts the fake API, which answers a talk call with the next stream of `talk-streams`.
-  After the last one, it answers with the last one again. A review gets [[review]] and an
-  exit check [[exit-check]]. Returns `[url stop]`: the address of its messages API and the
-  function that stops it."
-  [talk-streams]
-  (let [calls (atom -1)
+  "Starts the fake API, which answers each call with a reply of `by-kind` for its kind and role.
+  `by-kind` is shaped like [[replies]]. A talk call gets the next talk reply of its kind,
+  and the last one again after the last. Returns `[url stop]`: the address of its messages
+  API and the function that stops it."
+  [by-kind]
+  (let [calls (atom {})
         server (hk/run-server
                 (fn [req]
-                  (let [recipe (recipe-of (slurp (:body req)))]
+                  (let [body (slurp (:body req))
+                        kind (kind-of body)
+                        recipe (recipe-of body)]
                     (hk/as-channel req
                                  {:on-open (fn [ch]
                                              (future
-                                               (let [stream (case recipe
-                                                              :talk (nth talk-streams (min (swap! calls inc)
-                                                                                           (dec (count talk-streams))))
-                                                              :review review
-                                                              :exit-check exit-check)
+                                               (let [talk (get-in by-kind [kind :talk])
+                                                     stream (if (= :talk recipe)
+                                                              (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind)
+                                                                             (dec (count talk))))
+                                                              (get-in by-kind [kind recipe]))
                                                      lines (str/split-lines stream)]
                                                  (hk/send! ch {:status 200 :headers {"content-type" "text/event-stream"}} false)
                                                  (Thread/sleep think-ms)

@@ -1,6 +1,6 @@
 ;; The shape of each reply, as JSON schema written in EDN.
 ;; :ref/edit and :ref/point stand for the shapes of the same name below. :ref/headings
-;; stands for the section headings of the exploration template.
+;; stands for the section headings of the template of the call's kind of document.
 {:edit   {:type "object" :additionalProperties false
           :required ["section" "op" "find" "text"]
           :properties {:section {:type "string" :enum :ref/headings}
@@ -19,10 +19,14 @@
                                            "tension" "park" "reflect" "next-step"]}
                        :text       {:type "string"}
                        :suggestion {:anyOf [:ref/edit {:type "null"}]}}}
+ :check  {:type "object" :additionalProperties false
+          :required ["check" "holds"]
+          :properties {:check {:type "string"}
+                       :holds {:type "boolean"}}}
  :review {:type "object" :additionalProperties false
-          :required ["points" "readiness"]
-          :properties {:points    {:type "array" :items :ref/point}
-                       :readiness {:anyOf [{:type "string"} {:type "null"}]}}}
+          :required ["points" "checks"]
+          :properties {:points {:type "array" :items :ref/point}
+                       :checks {:type "array" :items :ref/check}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

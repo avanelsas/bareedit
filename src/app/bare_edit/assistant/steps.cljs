@@ -206,6 +206,9 @@
 (defmethod steps/run-command :start-exploration [r _]
   (ask-path r :exploration))
 
+(defmethod steps/run-command :start-spec [r _]
+  (ask-path r :spec))
+
 (defmethod steps/answer :new-document [r {:keys [document path]} choice]
   (case choice
     :start  (let [path (model/normalize-path path)
@@ -219,7 +222,11 @@
                   to-pane))
     :cancel r))
 
-(defmethod steps/run-command :continue-exploration [{s :state :as r} _]
+(defn- continue-session
+  "Returns the result `r` with a session on the document in the open tab, of the kind `kind`.
+  The command states the kind, so the document is taken to be one. It must be a Markdown
+  file. \"Where were we?\" then goes to the model."
+  [{s :state :as r} kind]
   (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
     (cond
       (:assistant s)
@@ -230,9 +237,15 @@
 
       :else
       (-> r
-          (begin :exploration path state)
+          (begin kind path state)
           (say continue-words)
           to-pane))))
+
+(defmethod steps/run-command :continue-exploration [r _]
+  (continue-session r :exploration))
+
+(defmethod steps/run-command :continue-spec [r _]
+  (continue-session r :spec))
 
 (defn- refusal
   "Why a command of the session cannot run in the state `s` now, as a sentence, or `nil`.
@@ -290,19 +303,36 @@
       (close-session r)
       (note r :exit-question outcome))))
 
-(defmethod steps/run-command :exit-exploration [r _]
+(defn- exit-session
+  "Returns the result `r` with the session of the kind `kind` exiting, see [[finish-exit]].
+  It first asks the model what the chat found that the document lacks. A session of
+  another kind is not ended: the toast names its own exit command."
+  [r kind]
   (with-session r
     (fn [{s :state :as r}]
-      ;; with no talk there is nothing to check, and without a call the exit goes on with
-      ;; what the session holds
-      (if (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
-        (finish-exit r)
-        (call-model r :exit-check
-                    (fn [{:keys [a from document]}]
-                      {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
-                       :document document
-                       :pending  (pending-part a)})
-                    nil)))))
+      (let [open (get-in s [:assistant :kind])]
+        (cond
+          (not= kind open)
+          (steps/toast r :info (documents/open-text open))
+
+          ;; with no talk there is nothing to check, and without a call the exit goes on
+          ;; with what the session holds
+          (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
+          (finish-exit r)
+
+          :else
+          (call-model r :exit-check
+                      (fn [{:keys [a from document]}]
+                        {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
+                         :document document
+                         :pending  (pending-part a)})
+                      nil))))))
+
+(defmethod steps/run-command :exit-exploration [r _]
+  (exit-session r :exploration))
+
+(defmethod steps/run-command :exit-spec [r _]
+  (exit-session r :spec))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 
@@ -384,7 +414,7 @@
 (defmethod completed :review [r call value _stopped?]
   (let [r (with-points r call value)
         a (get-in r [:state :assistant])]
-    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :readiness (:readiness value)})))
+    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :checks (vec (:checks value))})))
 
 (defmethod completed :exit-check [r call value stopped?]
   (cond-> (with-points r call value)

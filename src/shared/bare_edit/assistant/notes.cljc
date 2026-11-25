@@ -42,7 +42,7 @@
 (defn text
   "The words of the note `note`. The kinds and what each holds:
 
-  - `:privacy` and `:opening`, the notes a session starts with
+  - `:privacy`, and `:opening` or `:spec-opening`, the notes a session starts with
   - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`
   - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
     `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
@@ -64,6 +64,7 @@
   (case kind
     :privacy       "The document, the chat and the files you point to are sent to the model's API."
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
+    :spec-opening  "What are we specifying? Type to start with the purpose."
     :accepted      (str "Accepted " (ids-text ids) ".")
     :rejected      (str "Rejected " (ids-text ids) ".")
     :skipped       (str "Skipped " (ids-text ids) ": it overlaps one accepted with it.")

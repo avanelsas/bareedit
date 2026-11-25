@@ -294,7 +294,7 @@
     (:state (apply run (:state r)
                    (concat events
                            (when end?
-                             [(message (p/reply (:id req) :ok {:value {:points points :readiness "○ Open.\n✓ Done."}
+                             [(message (p/reply (:id req) :ok {:value {:points points :checks [{:check "Open" :holds false} {:check "Done" :holds true}]}
                                                                 :message {} :content [] :usage {:input 1000 :output 200}
                                                                 :stop-reason "end_turn" :sent {}}))]))))))
 
@@ -312,9 +312,16 @@
         (is (str/includes? (text block) "2 points"))
         (is (= ["SIMPLICITY" "COMPLECTING" "READY?"] (map text (with-class block :div "move"))))
         (is (= 2 (count (with-class block :div "suggestion pending")))))
-      (testing "the footer names the answers, and the readiness ends it"
+      (testing "the footer names the answers, and the readiness checks end it, with their verdict"
         (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))
-        (is (str/includes? (text (with-class block :div "readiness")) "✓ Done."))))))
+        (is (= ["○ Open" "✓ Done"] (map text (with-class (with-class block :div "readiness") :div "text"))))
+        (is (= "Not done yet: 1 check is open." (text (with-class block :div "verdict"))))))))
+
+(deftest the-verdict
+  (are [checks words] (= words (pane/verdict-text checks))
+    [{:check "a" :holds true} {:check "b" :holds true}]   "Done: every check holds."
+    [{:check "a" :holds false} {:check "b" :holds true}]  "Not done yet: 1 check is open."
+    [{:check "a" :holds false} {:check "b" :holds false}] "Not done yet: 2 checks are open."))
 
 (deftest a-review-of-the-changes-names-the-one-before
   (let [s (reviewed (replied started) [] true)

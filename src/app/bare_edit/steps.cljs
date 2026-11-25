@@ -85,6 +85,12 @@
   #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
     :focus-assistant})
 
+(def after-sync
+  "The kinds of effect that run after the editor's view is synced with the state.
+  Syncing to a new buffer gives the editor the focus, so an effect that puts the focus
+  elsewhere must come after it."
+  #{:focus-assistant})
+
 ;; ── Results ─────────────────────────────────────────────────────────────────
 
 (defn result
@@ -505,10 +511,13 @@
    {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}
    {:id :start-exploration    :group :explore :label (get-in documents/kinds [:exploration :start-title])}
    {:id :continue-exploration :group :explore :label (get-in documents/kinds [:exploration :continue-title])}
+   {:id :start-spec           :group :explore :label (get-in documents/kinds [:spec :start-title])}
+   {:id :continue-spec        :group :explore :label (get-in documents/kinds [:spec :continue-title])}
    {:id :suggest-next-step    :group :explore :label "Suggest next step"}
    {:id :review-changes       :group :explore :label "Review changes"}
    {:id :review-document      :group :explore :label "Review whole document"}
    {:id :exit-exploration     :group :explore :label (get-in documents/kinds [:exploration :exit-title])}
+   {:id :exit-spec            :group :explore :label (get-in documents/kinds [:spec :exit-title])}
    {:id :open-settings     :group :settings  :label "Open settings"}
    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
    {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])

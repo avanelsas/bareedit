@@ -16,8 +16,10 @@
     when the call failed
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
-  - `:reviews`, `{:t :id :call :readiness}` for each review that ended. Its scope is on
-    its call, and its points are the suggestions its call made, see [[points-of]]
+  - `:reviews`, `{:t :id :call :checks}` for each review that ended, with `:checks` the
+    readiness of a review of the whole document, `{:check :holds}` for each check, and
+    empty for a review of the changes. Its scope is on its call, and its points are the
+    suggestions its call made, see [[points-of]]
 
   Every fact holds `:t`, its place in the session. Nothing here is stored: a mode, the
   running call, the cut, the current files, the usage and the latest review are all

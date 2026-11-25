@@ -18,15 +18,16 @@
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
   `:recipes` is keyed by the kind of document, then the role of the call. `:prompts` maps
-  each recipe's prompt file to its text."
+  each file a recipe's prompt is made of to its text."
   []
   (let [recipes (edn/read-string (resource-text "recipes.edn"))]
     {:recipes recipes
      :schemas (edn/read-string (resource-text "schemas.edn"))
      :parts   (edn/read-string (resource-text "parts.edn"))
      :prompts (into {} (for [by-role (vals recipes)
-                             {:keys [prompt]} (vals by-role)]
-                         [prompt (resource-text prompt)]))}))
+                             {:keys [prompt]} (vals by-role)
+                             file prompt]
+                         [file (resource-text file)]))}))
 
 (defn schema
   "The reply schema named `schema-name` in `schemas`, for a document of the kind `kind`.
@@ -132,6 +133,7 @@
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"
-                                 :text (system-prompt (get prompts (:prompt recipe)) kind)
+                                 :text (system-prompt (str/join "\n\n" (map #(str/trim (get prompts %)) (:prompt recipe)))
+                                                      kind)
                                  :cache_control mark}]
                 :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))

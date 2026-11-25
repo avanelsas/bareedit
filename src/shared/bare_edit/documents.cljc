@@ -49,6 +49,47 @@
     :holds   "Questions the developer still has to answer."
     :asks    []}])
 
+(def spec-template
+  "The sections of a spec, in order.
+  Each is `{:heading :holds :asks}`, as in [[exploration-template]]. The questions carry
+  what is particular to a spec: example values before behaviour, what a vague word means,
+  and why an option was rejected."
+  [{:heading "Purpose"
+    :holds   "The problem, and who has it."
+    :asks    ["What problem does this solve, and for whom?"
+              "Why now?"]}
+   {:heading "Scope and non-goals"
+    :holds   "What it does, and what it will not do."
+    :asks    ["What is in, and what is explicitly out?"
+              "Which parked ideas stay out?"]}
+   {:heading "Glossary"
+    :holds   "The domain words, each with one meaning."
+    :asks    ["Which words could be read two ways?"
+              "Is each word used with one meaning throughout?"]}
+   {:heading "Data"
+    :holds   "Three example values of the core data, in EDN, before any function."
+    :asks    ["What are three example values of the core data?"
+              "Which keys are required, and which optional?"
+              "What does an invalid value look like?"]}
+   {:heading "Behaviour"
+    :holds   "What it does, in prose, part by part."
+    :asks    ["What happens, step by step, in each part?"
+              "What does each vague word mean here, such as fast, simple or handles errors?"]}
+   {:heading "Failure modes"
+    :holds   "What can go wrong, and what happens then."
+    :asks    ["What can go wrong?"
+              "What does the user see then, and what is kept?"]}
+   {:heading "Decisions"
+    :holds   "Each choice, its reason, and the options rejected."
+    :asks    ["What was chosen, and why not the alternatives?"]}
+   {:heading "Acceptance"
+    :holds   "What \"done\" means, as statements that can be checked."
+    :asks    ["How would you check that each part works?"]}
+   {:heading "Open questions"
+    :holds   "What is still unclear, or accepted as a risk."
+    :asks    ["What is still unclear?"
+              "Which open question is accepted as a risk?"]}])
+
 (def kinds
   "The kinds of document, by kind. Each is a map of:
 
@@ -68,7 +109,15 @@
                  :start-title    "Start exploration"
                  :continue-title "Continue exploration"
                  :exit-title     "Exit exploration"
-                 :opening      :opening}})
+                 :opening      :opening}
+   :spec        {:title          "Spec"
+                 :a-noun         "a spec"
+                 :default-path   "docs/spec.md"
+                 :template       spec-template
+                 :start-title    "Start spec"
+                 :continue-title "Continue spec"
+                 :exit-title     "Exit spec"
+                 :opening        :spec-opening}})
 
 (defn open-text
   "The sentence that says a session on a document of the kind `kind` is open already.

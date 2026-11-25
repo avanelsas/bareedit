@@ -35,7 +35,7 @@
   - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
     that arrives now, from the call's scratch, where `:follows?` says a suggestion is
     on its way
-  - `{:row :points :call :recipe :scope :since :ids :readiness :running? :stopped?}`, a
+  - `{:row :points :call :recipe :scope :since :ids :checks :running? :stopped?}`, a
     review or an exit check, with the ids of its points so far. `:since` is the id of the
     review a review of the changes follows, and `:latest?` says it is the one `yes all`
     answers. A call that failed shows only its note.
@@ -72,7 +72,7 @@
                  :scope (:scope call)
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
-                 :readiness (:readiness review)
+                 :checks (:checks review)
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
@@ -177,13 +177,32 @@
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
 
+(defn verdict-text
+  "The verdict over the readiness `checks`, each `{:check :holds}`, as a sentence.
+  It is computed from the checks, so it cannot disagree with them."
+  [checks]
+  (let [open (count (remove :holds checks))]
+    (if (zero? open)
+      "Done: every check holds."
+      (str "Not done yet: " open (if (= 1 open) " check is" " checks are") " open."))))
+
+(defn- readiness-view
+  "The readiness `checks` of a review of the whole document: each with ✓ or ○, then the verdict."
+  [checks]
+  [:div {:class "readiness"}
+   [:div {:class "move"} "READY?"]
+   (for [{:keys [check holds]} checks]
+     [:div {:class "text"} (str (if holds "✓ " "○ ") check)])
+   [:div {:class "verdict"} (verdict-text checks)]])
+
 (defn points-view
   "The view of the points row `r` of the session `a`: a review or an exit check, all at once.
   A header names it and counts its points. Each point shows its label, its sentence and
   its suggestion line. When it is the latest such row and has ended with points still
-  pending, a footer names the answers. A review of the whole document ends with its readiness checklist. The
-  suggestions use the pane's `unfolded` ids, and their controls call `dispatch`."
-  [a unfolded dispatch {:keys [ids readiness running? stopped? latest?] :as r}]
+  pending, a footer names the answers. A review of the whole document ends with its
+  readiness checks and their verdict, see [[readiness-view]]. The suggestions use the
+  pane's `unfolded` ids, and their controls call `dispatch`."
+  [a unfolded dispatch {:keys [ids checks running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
@@ -198,8 +217,8 @@
      (cond
        running? (waiting-view (:recipe r))
        stopped? [:div {:class "muted"} "(stopped)"])
-     (when (seq readiness)
-       [:div {:class "readiness"} [:div {:class "move"} "READY?"] [:div {:class "text"} readiness]])
+     (when (seq checks)
+       (readiness-view checks))
      (when (and latest? (not running?) (seq pending))
        [:div {:class "points-foot"}
         (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending)))])]))

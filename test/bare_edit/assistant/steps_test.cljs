@@ -357,13 +357,13 @@
     (let [s (:state (run (:state r)
                          (event (:id req) :assistant/point {:point point-a})
                          (event (:id req) :assistant/point {:point point-b})
-                         (ended-ok req {:points [point-a point-b] :readiness "○ The problem is open."})))
+                         (ended-ok req {:points [point-a point-b] :checks [{:check "The problem is stable" :holds false}]})))
           a (:assistant s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Complecting" "Two goals in one."] ((juxt :source :why :point) sa)))
-        (is (= {:call (:id req) :readiness "○ The problem is open."}
-               (select-keys (talk/latest-review a) [:call :readiness])))
+        (is (= {:call (:id req) :checks [{:check "The problem is stable" :holds false}]}
+               (select-keys (talk/latest-review a) [:call :checks])))
         (is (= [(:id sa) (:id sb)] (talk/points-of a (:id req)))))
       (testing "a point that overlaps an earlier point of its review conflicts with it"
         (is (= {:status :conflicting :with (:id sa)} (talk/suggestion-status a sb))))
@@ -373,7 +373,7 @@
 (deftest a-review-of-the-changes
   (let [r (run @accepted-idea [:command {:id :review-document}])
         req (request-of r :assistant/call)
-        s (:state (run (:state r) (ended-ok req {:points [] :readiness nil})))]
+        s (:state (run (:state r) (ended-ok req {:points [] :checks []})))]
     (testing "with nothing changed since the last review, nothing is sent"
       (let [r2 (run s [:command {:id :review-changes}])]
         (is (nil? (request-of r2 :assistant/call)))
@@ -452,7 +452,7 @@
       (is (= [:toast :info "There is an exploration open. Run Exit exploration first."]
              (last (:fx (run s [:command {:id :start-exploration}]))))))
     (testing "a command of the session with nothing open names the commands that start one"
-      (is (= [:toast :info "Nothing is open. Run Start exploration first."]
+      (is (= [:toast :info "Nothing is open. Run Start exploration or Start spec first."]
              (last (:fx (run connected [:command {:id :review-document}]))))))))
 
 (deftest the-palette-names-the-kinds-commands-as-the-kind-does
@@ -461,3 +461,39 @@
     (is (= (:start-title kind) (label :start-exploration)))
     (is (= (:continue-title kind) (label :continue-exploration)))
     (is (= (:exit-title kind) (label :exit-exploration)))))
+
+;; ── The spec ───────────────────────────────────────────────────────────
+
+(deftest starting-a-spec
+  (let [r (run connected [:command {:id :start-spec}])]
+    (testing "the path is asked for, starting from the spec's default"
+      (is (= {:kind :new-document :document :spec :path "docs/spec.md"} (first (get-in r [:state :questions]))))))
+  (let [{s :state} (run connected [:command {:id :start-spec}] [:answer :start])
+        req (request-of (run s [:assistant-send "A tool for cards."]) :assistant/call)]
+    (testing "the spec's template is written, and the session is a spec"
+      (is (= (documents/markdown :spec) (document s)))
+      (is (= :spec (get-in s [:assistant :kind])))
+      (is (= :spec-opening (last (kinds s)))))
+    (testing "its calls name the spec"
+      (is (= [:spec :talk] [(:kind req) (:recipe req)])))))
+
+(deftest one-session-at-a-time
+  (let [exploring (:state (started connected))
+        speccing (:state (run connected [:command {:id :start-spec}] [:answer :start]))]
+    (testing "a spec does not start while an exploration is open, and the toast says how to end it"
+      (is (= [:toast :info "There is an exploration open. Run Exit exploration first."]
+             (last (:fx (run exploring [:command {:id :start-spec}]))))))
+    (testing "Exit spec does not end an exploration, nor Exit exploration a spec"
+      (is (some? (:assistant (:state (run exploring [:command {:id :exit-spec}])))))
+      (is (some #{[:toast :info "There is a spec open. Run Exit spec first."]}
+                (:fx (run speccing [:command {:id :exit-exploration}]))))
+      (is (nil? (:assistant (:state (run speccing [:command {:id :exit-spec}]))))))))
+
+(deftest continuing-a-spec
+  (let [r (run connected [:open-file "docs/old.md"])
+        s (:state (run (:state r) (reply-to (request-of r :read) :ok {:files {"docs/old.md" {:text "# Spec\n" :version "v1"}}})))
+        r2 (run s [:command {:id :continue-spec}])]
+    (testing "the command states the kind, and Where were we? goes to the spec's talk"
+      (is (= :spec (get-in r2 [:state :assistant :kind])))
+      (is (= [:spec :talk asteps/continue-words]
+             ((juxt :kind :recipe #(get-in % [:parts :text])) (request-of r2 :assistant/call)))))))

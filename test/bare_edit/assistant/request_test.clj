@@ -69,7 +69,7 @@
       (is (= [message] (:messages body))))
     (is (= ["Review scope: changes" "<document>\n# E\n\n</document>" "<diff since the last review>\n+ x\n</diff>"]
            (map :text (:content message))))
-    (is (= #{:points :readiness} (set (keys (get-in body [:output_config :format :schema :properties])))))))
+    (is (= #{:points :checks} (set (keys (get-in body [:output_config :format :schema :properties])))))))
 
 (deftest exit-check
   (let [{:keys [body message]} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
@@ -84,3 +84,34 @@
   (testing "a part the recipe names, or the talk it sends, must be there"
     (is (= {:missing [:document :pending :talk]}
            (request/build :exploration :exit-check {} p/default-assistant data)))))
+
+(deftest a-spec-has-its-own-sections
+  (let [{:keys [body]} (request/build :spec :talk talk-parts p/default-assistant data)
+        schema (get-in body [:output_config :format :schema])]
+    (testing "a spec's suggestion can name only a spec's sections"
+      (is (= (documents/headings :spec)
+             (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum]))))
+    (testing "its prompt is the spec's, with the spec's sections and their questions"
+      (is (str/includes? (get-in body [:system 0 :text]) "write a spec"))
+      (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))
+    (testing "every recipe of the exploration has one for the spec"
+      (is (= (set (keys (get-in data [:recipes :exploration]))) (set (keys (get-in data [:recipes :spec]))))))))
+
+(deftest a-shared-rule-is-written-once
+  (let [prompt (fn [kind role parts]
+                 (get-in (request/build kind role parts p/default-assistant data) [:body :system 0 :text]))
+        talk #(prompt % :talk talk-parts)
+        review #(prompt % :review {:scope "whole" :files [] :document "# E\n" :diff nil})]
+    (testing "each kind's talk prompt has its own part, then the rules every kind shares"
+      (is (str/includes? (talk :exploration) "sparring partner"))
+      (is (str/includes? (talk :spec) "write a spec"))
+      (doseq [kind [:exploration :spec]]
+        (is (str/includes? (talk kind) "Ask one question at most, always.") (str kind))
+        (is (str/includes? (talk kind) "Challenge only when the developer asks") (str kind))))
+    (testing "each kind's review prompt has its own readiness checks, and the shared rules"
+      (is (str/includes? (review :exploration) "the problem statement is stable"))
+      (is (str/includes? (review :spec) "no section is still empty"))
+      (doseq [kind [:exploration :spec]]
+        (is (str/includes? (review kind) "Give no verdict of your own.") (str kind))))
+    (testing "every file a recipe names is there"
+      (is (every? string? (vals (:prompts data)))))))

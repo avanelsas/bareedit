@@ -34,4 +34,4 @@
   (testing "an open session names the command that ends it"
     (is (= "There is an exploration open. Run Exit exploration first." (documents/open-text :exploration))))
   (testing "with nothing open, the commands that start a session are named"
-    (is (= "Nothing is open. Run Start exploration first." (documents/nothing-open-text)))))
+    (is (= "Nothing is open. Run Start exploration or Start spec first." (documents/nothing-open-text)))))
