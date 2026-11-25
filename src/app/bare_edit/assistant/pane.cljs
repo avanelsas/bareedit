@@ -104,7 +104,13 @@
 
 (def ^:private op-words
   "The words before the section's name, or the file's, in a suggestion line, by operation."
-  {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At"})
+  {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Run, about"})
+
+(def ^:private warning-words
+  "How an experiment's warning reads, by its keyword.
+  See [[bare-edit.assistant.steps/warnings]]."
+  {:bang "call a function with side effects (!)" :write "write a file" :shell "run a program"
+   :delete "delete something" :def "define something"})
 
 (def ^:private status-words
   "What a suggestion line shows on its right for each status other than pending."
@@ -147,12 +153,16 @@
       [:span {:class "fill"}]
       [:span {:class "answer"} (cond
                                  (and (= :point op) (= :pending status)) "(advice or no)"
+                                 (and (= :run op) (= :pending status))   "(run? yes/no)"
+                                 (and (= :run op) (= :accepted status))  "ran"
                                  (and (= :point op) (= :stale status))   "changed"
                                  (and (= :point op) (= :rejected status)) "dismissed"
                                  (= :pending status)                     "(yes/no)"
                                  :else                                   (status-words status))]]
      (when (#{:replace :delete} op) old)
-     (when (#{:add :replace} op) new)
+     (when (#{:add :replace :run} op) new)
+     (when (and (= :run op) (seq (:warnings s)))
+       [:div {:class "warnings"} (str "It may " (str/join ", " (map warning-words (:warnings s))) ".")])
      (when (or old-cut? new-cut? unfolded?)
        [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
         (if unfolded? "Show less" "Show all")])]))

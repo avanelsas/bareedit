@@ -29,7 +29,7 @@
 (def empty-session
   "A session with no facts yet: every key of a session, each with an empty list."
   {:changes [] :reads [] :talk [] :notes [] :calls [] :replies []
-   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost [] :evaluations []})
+   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost [] :evaluations [] :runs []})
 
 (def ^:private fact-keys
   "The keys of a session that hold facts, taken from [[empty-session]]."
@@ -49,6 +49,18 @@
   "The changes of a session by the file they name, by the list of changes they come from.
   A list of changes is a value, so each is grouped once, however many suggestions ask."
   #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
+
+(def result-limit
+  "How many characters of a result's value, output and error are sent, each at most."
+  4000)
+
+(defn cut
+  "The text `text`, cut to [[result-limit]] characters, with a mark where it was cut."
+  [text]
+  (let [t (str text)]
+    (if (> (count t) result-limit)
+      (str (subs t 0 result-limit) " … (cut)")
+      t)))
 
 (defn changes-of
   "The changes of the file `file` in `session`, in order.
@@ -168,14 +180,16 @@
   The points that can conflict with `s` are those its call made before it. They are known
   as soon as `s` arrives, before the review it belongs to has ended. Where it is now comes
   from [[anchor-of]], which follows only the changes it has not seen. A suggestion the
-  session lost, in `:lost`, could not be followed, so it is stale, and has no place."
+  session lost, in `:lost`, could not be followed, so it is stale, and has no place. An
+  experiment, operation `:run`, has no place in the text: it is pending until answered."
   [session s]
   (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
         decision (decision-of session (:id s))
         lost (first (filter #(= (:id s) (:suggestion %)) (:lost session)))]
-    (if (and lost (not decision))
-      {:status :stale :by :disk :version (:version lost) :lost true}
-      (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
+    (cond
+      (= :run (:op s))      (if decision {:status (:decision decision)} {:status :pending})
+      (and lost (not decision)) {:status :stale :by :disk :version (:version lost) :lost true}
+      :else                 (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
 
 (defn pending
   "The pending suggestions of `session`, each as `{:suggestion s :range r}`.

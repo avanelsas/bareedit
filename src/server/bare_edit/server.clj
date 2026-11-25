@@ -135,16 +135,28 @@
 (defn- evaluate
   "Evaluates the request `req` from the connection in `ctx` in the session of its file.
   `->msg` builds the nREPL message from the request and the session kind. A path outside
-  the project, or a file that is not Clojure or ClojureScript code, is refused."
-  [ctx {:keys [id path] :as req} ->msg]
+  the project, or a file that is not Clojure or ClojureScript code, is refused. An optional
+  `:timeout`, in milliseconds, interrupts the evaluation when it runs longer, as the
+  interrupt command does. An evaluation that ended by then is not in flight, and nothing
+  happens."
+  [{:keys [repl channel] :as ctx} {:keys [id path timeout] :as req} ->msg]
   (let [kind (p/kind-for path)]
     (cond
       (outside (:root ctx) [path]) (p/failure id :error (str "Not a file in this project: " path))
       (nil? kind)                  (p/failure id :error (str path " is not a Clojure or ClojureScript file."))
-      :else                        (repl-request! ctx kind id (->msg req kind) (get-in repl/kinds [kind :fold])))))
+      :else                        (do (when (pos-int? timeout)
+                                         (future (Thread/sleep (long timeout))
+                                                 (nrepl/interrupt! repl channel id (fn [_] nil))))
+                                       (repl-request! ctx kind id (->msg req kind) (get-in repl/kinds [kind :fold]))))))
 
 (defmethod handle :eval      [ctx req] (evaluate ctx req repl/eval-message))
 (defmethod handle :load-file [ctx req] (evaluate ctx req repl/load-file-message))
+
+(defmethod handle :scratch-ns [_ctx {:keys [id path text]}]
+  (let [{:keys [problem] :as r} (index/reading path text)]
+    (if (or problem (nil? (:ns r)))
+      (p/failure id :error (str "Could not read the namespace of " path "."))
+      (p/reply id :ok (index/scratch-ns r)))))
 
 (defmethod handle :completions [ctx {:keys [id prefix ns]}]
   ;; the browser asks only for .clj and .cljc files; a .cljs file completes from its words

@@ -153,8 +153,9 @@
                :spec nil :files []}
         {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
         text (str/join "\n" (map :text (:content message)))]
-    (testing "below Code the reply is text only, so no edit can come back"
-      (is (= ["text"] (get-in body [:output_config :format :schema :required]))))
+    (testing "below Code the reply holds text and maybe an experiment, never an edit"
+      (is (= ["text" "experiment"] (get-in body [:output_config :format :schema :required])))
+      (is (nil? (get-in body [:output_config :format :schema :properties :suggestion]))))
     (testing "at Code the reply may hold one edit, with no section"
       (let [schema (get-in (request/build :coding :talk (assoc parts :level "Code") p/default-assistant data)
                            [:body :output_config :format :schema])]

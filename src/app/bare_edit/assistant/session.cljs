@@ -10,6 +10,7 @@
   end. Only the facts are history. The rest is kept for a short time and may be replaced."
   (:require [bare-edit.assistant.anchors :as anchors]
             [bare-edit.assistants :as assistants]
+            [bare-edit.protocol]
             [bare-edit.assistant.notes :as notes]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]))
@@ -48,13 +49,43 @@
 
 (defn evaluation-ended
   "Returns the state `s` after `reply` ended an evaluation, as its session sees it.
-  When it failed while an assistant whose questions are about code is open, a note
-  written by the editor offers to send it, and no call is made."
+  The evaluation is the results entry the reply fills. An experiment's, whose entry names
+  the `:experiment` it ran, one of the session's `:runs`, becomes an evaluation fact of
+  its thread, with its result cut, see [[bare-edit.assistant.talk/cut]], since the yes
+  that ran it covers sending it, and a note says how it ended. Any other evaluation the
+  developer made, one with an entry, that failed while an assistant whose questions are
+  about code is open, gets a note written by the editor that offers to send it, and no
+  call is made. An evaluation with no entry, such as the setup of a scratch namespace, is
+  offered nothing: when it fails, the experiment after it fails too, and says why."
   [s reply]
-  (let [a (:assistant s)]
-    (if (and a (assistants/levels? (:kind a)) (= :error (:status reply)))
+  (let [a (:assistant s)
+        entry (some #(when (= (:id reply) (:id %)) %) (:results s))
+        run (when-let [id (:experiment entry)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
+    (cond
+      (nil? a) s
+
+      run
+      (update s :assistant
+              #(-> %
+                   (add-fact :evaluations {:id        (inc (count (:evaluations %)))
+                                           :thread    (:thread run)
+                                           :source    :experiment
+                                           :suggestion (:suggestion run)
+                                           :repl      (bare-edit.protocol/kind-for (:path run))
+                                           :path      (:path run)
+                                           :text-hash (:text-hash entry)
+                                           :form      (:form entry)
+                                           :status    (:status reply)
+                                           :value     (some-> (:value reply) talk/cut)
+                                           :out       (some-> (:out reply) talk/cut)
+                                           :err       (some-> (:err reply) talk/cut)
+                                           :message   (:message reply)})
+                   (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status reply)})))
+
+      (and (assistants/levels? (:kind a)) (= :error (:status reply)) entry (not (:experiment entry)))
       (update s :assistant add-fact :notes {:kind :offer-send})
-      s)))
+
+      :else s)))
 
 (defn renamed
   "Returns the state `s` after the file `from` was renamed `to`, as its session sees it.
@@ -163,10 +194,11 @@
   A pending or conflicting suggestion covers its range. A stale one has no range, since
   an edit touched it, so it sits at the point its start moved to, with `:from` and `:to`
   the same. A conflicting or stale one has `:why`, the words that say why. An accepted,
-  rejected, unplaced or lost suggestion shows nothing."
+  rejected, unplaced or lost suggestion shows nothing, and neither does an experiment,
+  which has no place in the text."
   [a path]
   (vec (for [sugg (:suggestions a)
-             :when (= path (:file sugg))
+             :when (and (= path (:file sugg)) (not= :run (:op sugg)))
              :let [st (talk/suggestion-status a sugg)
                    status (:status st)]
              :when (and (#{:pending :conflicting :stale} status) (not (:lost st)))

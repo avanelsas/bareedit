@@ -319,7 +319,7 @@
     (assoc-in s [:repl kind] {:status status :message message})
     s))
 
-(defn- send-with-entry
+(defn send-with-entry
   "Returns the result `r` with a request for `op` with `args` to send, and `entry` for it.
   The entry gets the request's id and the status `:running`, see [[add-entry]], and the
   column shows. An evaluation marks its REPL `:running` too, see [[record-repl]]. Without a

@@ -102,11 +102,18 @@
 
 (defn- close-session
   "Returns the result `r` with the session ended.
-  Its document is saved first when it has unsaved changes."
+  Its document is saved first when it has unsaved changes. The scratch namespaces its
+  experiments ran in are removed from the Clojure REPL. ClojureScript cannot remove a
+  namespace, so they stay there until the page reloads."
   [{s :state :as r}]
-  (let [id (session/buffer-id s)]
+  (let [id (session/buffer-id s)
+        scratch (distinct (for [{:keys [ns path]} (get-in s [:assistant :runs])
+                                :when (= :clj (p/kind-for path))]
+                            [ns path]))]
     (-> r
         (cond-> (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id))
+        (#(reduce (fn [r [ns path]] (steps/send r :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")}))
+                  % scratch))
         end)))
 
 (defn- call-of
@@ -228,18 +235,6 @@
                    :when (and state (wanted path))]
                [path (editor/text state)]))))
 
-(def result-limit
-  "How many characters of a result's value, output and error are sent, each at most."
-  4000)
-
-(defn- cut
-  "The text `text`, cut to [[result-limit]] characters, with a mark where it was cut."
-  [text]
-  (let [t (str text)]
-    (if (> (count t) result-limit)
-      (str (subs t 0 result-limit) " … (cut)")
-      t)))
-
 (defn- evaluation-parts
   "The evaluations of the thread `thread-id` in the session `a`, as a call sends them.
   Each is a value: its `:repl`, `:path`, `:status`, `:form` and result, and `:older`,
@@ -291,7 +286,9 @@
   It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]. A
   coding call at the Code level, the only one whose reply may hold an edit, keeps the code
   it sent as `:code`, `{path text}`, and the scope's `:range` in it, where the edit is placed, and the
-  session watches that file from then on, so the edits made since are followed."
+  session watches that file from then on, so the edits made since are followed. Every
+  coding call keeps its `:scope-path` and `:level`, which an experiment it proposes needs,
+  see [[add-experiment]]."
   [{s :state :as r} text scope]
   (if (assistants/levels? (get-in s [:assistant :kind]))
     (let [a (:assistant s)
@@ -300,9 +297,10 @@
       (-> r
           (cond-> code? (steps/change update :assistant session/watching (:path scope) state))
           (call-model :talk #(coding-parts s text scope %)
-                      (when (and code? state)
-                        {:code  {(:path scope) (editor/text state)}
-                         :range [(:from scope) (:to scope)]}))))
+                      (cond-> {:scope-path (:path scope)
+                               :level      (threads/level a (:id (threads/current a)))}
+                        (and code? state) (assoc :code  {(:path scope) (editor/text state)}
+                                                 :range [(:from scope) (:to scope)])))))
     (call-model r :talk #(talk-parts text %) nil)))
 
 (defn- say
@@ -506,7 +504,7 @@
   "Returns the result `r` with the latest evaluation of the results column sent to the assistant.
   It becomes an evaluation fact of the current thread, which starts about what the open
   tab shows when there is none yet, so the thread's later calls send it. Its value, output
-  and error are cut, see [[cut]], and a note shows what went. Without an evaluation that
+  and error are cut, see [[bare-edit.assistant.talk/cut]], and a note shows what went. Without an evaluation that
   has ended, a note says there is nothing to send."
   [{s :state :as r}]
   (if-let [entry (first (filter #(and (= :eval (:kind %)) (not= :running (:status %))) (:results s)))]
@@ -520,9 +518,9 @@
                 :text-hash (:text-hash entry)
                 :form      (:form entry)
                 :status    (:status entry)
-                :value     (some-> (:value entry) cut)
-                :out       (some-> (:out entry) cut)
-                :err       (some-> (:err entry) cut)
+                :value     (some-> (:value entry) talk/cut)
+                :out       (some-> (:out entry) talk/cut)
+                :err       (some-> (:err entry) talk/cut)
                 :message   (:message entry)}]
       (-> r
           (add :evaluations fact)
@@ -687,6 +685,47 @@
                                                         (when code {:path path})
                                                         (:problem placed))))))
 
+(def ^:private defining
+  "The heads of the forms that define something, which an experiment below Code may not hold."
+  #{"def" "defn" "defn-" "defmacro" "defmulti" "defmethod" "defprotocol" "defrecord"
+    "deftype" "defonce" "definterface" "defstruct"})
+
+(defn defines
+  "The name the code `code` defines first, at any depth, or `nil` when it defines nothing.
+  It is a reading of the text, so a `(def` inside a string counts too."
+  [code]
+  (some (fn [[_ head nm]] (when (defining head) nm))
+        (re-seq #"\(\s*(def[A-Za-z-]*)\s+(?:\^\S+\s+)*([^\s()\[\]{}]+)" (str code))))
+
+(defn warnings
+  "What the code `code` may do besides answer, as a reading of its text, a list of keywords.
+  `:bang` names a function with `!`, `:write` writes a file, `:shell` runs a program,
+  `:delete` deletes, and `:def` defines something. They are warnings, not a guarantee."
+  [code]
+  (let [c (str code)]
+    (vec (keep (fn [[k re]] (when (re-find re c) k))
+               [[:bang   #"[\w-]+!"]
+                [:write  #"\b(spit|io/copy|make-parents)\b"]
+                [:shell  #"\b(sh|shell|process)\b"]
+                [:delete #"\bdelete"]
+                [:def    #"\(\s*def"]]))))
+
+(defn- add-experiment
+  "Returns the result `r` with `value`, an experiment the call `call` proposes, as a suggestion.
+  `value` is `{:code :why}`. It runs in the REPL of its file, as every evaluation does. It is a suggestion whose operation is `:run`, about the
+  file the call's question was about, with the code as its `:text` and its [[warnings]].
+  Below the Code level it may not define anything: one that does is refused, and a note
+  names what it defines."
+  [{s :state :as r} call {:keys [code why]}]
+  (let [defined (defines code)]
+    (if (and defined (not= :code (:level call)))
+      (note r :experiment-defines {:name defined :level (:level call)})
+      (add r :suggestions {:id (inc (count (get-in s [:assistant :suggestions])))
+                           :call (:id call) :source :move :op :run
+                           :file (:scope-path call) :text (str code) :why why
+                           :warnings (warnings code)
+                           :version (:version call)}))))
+
 (defn- on-call
   "Returns the result `r` after `f` ran with the session's call that `event` names.
   An event for a call the session does not have changes nothing."
@@ -710,7 +749,9 @@
   (on-call r event #(scratch! %1 %2 assoc :follows? true)))
 
 (defmethod steps/on-event :assistant/suggestion [r event]
-  (on-call r event #(add-suggestion %1 %2 (:suggestion event) nil)))
+  (on-call r event #(if (contains? (:suggestion event) :code)
+                      (add-experiment %1 %2 (:suggestion event))
+                      (add-suggestion %1 %2 (:suggestion event) nil))))
 
 (defn- add-point
   "Returns the result `r` with `point`, a suggestion of the call `call`.
@@ -742,9 +783,12 @@
 
 (defmethod completed :talk [r call value _stopped?]
   (let [id (:id call)
+        proposed (or (:suggestion value) (:experiment value))
         r (cond-> r
-            (and (:suggestion value) (nil? (move-suggestion (get-in r [:state :assistant]) id)))
-            (add-suggestion call (:suggestion value) nil))
+            (and proposed (nil? (move-suggestion (get-in r [:state :assistant]) id)))
+            (#(if (contains? proposed :code)
+                (add-experiment % call proposed)
+                (add-suggestion % call proposed nil))))
         a (get-in r [:state :assistant])
         sc (get-in a [:scratch id])]
     (add r :talk {:role :assistant :call id
@@ -828,6 +872,47 @@
       (= :rejected verdict)                 nil
       :else                                 (merge {:id id :reason reason} (select-keys st [:by :with])))))
 
+(def experiment-limits
+  "How much of an experiment's value is printed, and how long it may run, in milliseconds."
+  {:length 50 :level 6 :timeout 30000})
+
+(defn- run-experiment
+  "Returns the result `r` with the experiment `sugg` accepted, and run.
+  It runs in the scratch namespace of its file, see
+  [[bare-edit.assistant.index/scratch-ns]]: the server makes its `ns` form from the file,
+  and the reply to `:scratch-ns` evaluates it and then the experiment. Without the file in
+  a tab, a note says so."
+  [{s :state :as r} sugg]
+  (let [file (:file sugg)
+        state (session/state-of s file)
+        version (talk/version (:assistant s))]
+    (if-not state
+      (note r :closed {:path file :for :run})
+      (-> r
+          (add :decisions {:suggestion (:id sugg) :decision :accepted :version version})
+          (note :running-experiment {:id (:id sugg)})
+          (steps/send :scratch-ns {:path file :text (editor/text state)} {:experiment (:id sugg)})))))
+
+(defmethod steps/on-reply :scratch-ns [{s :state :as r} req {:keys [status message ns form]}]
+  (let [a (:assistant s)
+        sugg (first (filter #(= (:experiment req) (:id %)) (:suggestions a)))
+        path (:path req)]
+    (cond
+      (or (nil? a) (nil? sugg)) r
+      (not= :ok status)         (note r :problem {:message message})
+      :else
+      (let [text-hash (some-> (session/state-of s path) editor/text hash)]
+        (-> r
+            ;; the scratch namespace first, then the experiment in it, in the same session
+            (steps/send :eval {:path path :ns nil :line 1 :code form})
+            (steps/send-with-entry :eval {:path path :ns ns :line 1 :code (:text sugg)
+                                          :limits (select-keys experiment-limits [:length :level])
+                                          :timeout (:timeout experiment-limits)}
+                                   {:kind :eval :path path :line 1 :form (:text sugg)
+                                    :text-hash text-hash :experiment (:id sugg)})
+            (add :runs {:suggestion (:id sugg) :ns ns :path path
+                        :thread (:id (threads/current a))}))))))
+
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
   `file` is a project path, or `:document`, see [[bare-edit.assistant.session/file-state]].
@@ -903,8 +988,11 @@
           (empty? ok)            r
           (= :rejected answer)   (reject r (map :id ok))
           :else
-          (accept r (for [{:keys [suggestion status]} ok]
-                      {:suggestion suggestion :range (:range status)})))))))
+          (let [{runs true edits false} (group-by #(= :run (:op (:suggestion %))) ok)]
+            (cond-> r
+              (seq edits) (accept (for [{:keys [suggestion status]} edits]
+                                    {:suggestion suggestion :range (:range status)}))
+              (seq runs)  (#(reduce run-experiment % (map :suggestion runs))))))))))
 
 (defn- answer-suggestions
   "Returns the result `r` after the answer `meaning`, see [[answer-ids-of]].

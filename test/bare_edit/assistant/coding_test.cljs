@@ -3,9 +3,9 @@
   It covers its start and exit, what a question is about, its threads and levels, and what
   a call sends."
   (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.assistant.steps :as asteps]
             [bare-edit.assistant.pane :as pane]
             [bare-edit.assistant.session :as session]
-            [bare-edit.assistant.steps]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
@@ -432,4 +432,56 @@
           (is (empty? (get-in (request-of (run other [:assistant-send "And this?"]) :assistant/call) [:parts :evaluations])))))))
   (testing "with nothing evaluated, send says so"
     (is (= {:kind :nothing-to-send} (last-note (:state (run (coding) [:assistant-send "send"])))))))
+
+(deftest reading-an-experiment
+  (is (= "save-all" (asteps/defines "(do (defn save-all [] 1) (save-all))")))
+  (is (= "x" (asteps/defines "(let [a 1] (def ^:private x a))")))
+  (is (nil? (asteps/defines "(merge-settings {:ruler 100})")))
+  (is (= [:bang :write] (asteps/warnings "(swap! a inc) (spit \"f\" 1)")))
+  (is (= [] (asteps/warnings "(merge-settings {:ruler 100})"))))
+
+(defn- talked
+  "The state after a coding question from the state `s`, and a reply with `value`."
+  [s value]
+  (let [r (run s [:assistant-send "Show me."])]
+    (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
+                                      {:value value :message {:role "user" :content []} :content []
+                                       :usage {} :stop-reason "end_turn" :sent {}})))))
+
+(deftest an-experiment
+  (testing "below Code, one that defines something is refused, with a note"
+    (let [s (talked (coding) {:text "Try it." :experiment {:code "(defn merge2 [a b] (merge a b))" :why "w"}})]
+      (is (empty? (get-in s [:assistant :suggestions])))
+      (is (= {:kind :experiment-defines :name "merge2" :level :direction} (last-note s)))))
+  (let [s (talked (coding) {:text "Try it." :experiment {:code "(merge-settings {:ruler 100} {})" :why "Shows it."}})
+        sugg (last (get-in s [:assistant :suggestions]))]
+    (testing "one that asks a question is a suggestion to run, about the file asked about, with no mark"
+      (is (= {:op :run :file "src/app/settings.clj" :text "(merge-settings {:ruler 100} {})" :warnings []}
+             (select-keys sugg [:op :file :text :warnings])))
+      (is (empty? (session/marks (:assistant s) "src/app/settings.clj")))
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "(run? yes/no)")))
+    (testing "yes asks the server for the file's scratch namespace"
+      (let [r (run s [:assistant-send (str "yes " (:id sugg))])
+            req (request-of r :scratch-ns)]
+        (is (= {:path "src/app/settings.clj" :text code} (select-keys req [:path :text])))
+        (testing "then makes it, and runs the experiment in it, with limits and a timeout"
+          (let [r2 (run (:state r) (reply-to req :ok {:ns "bareedit.scratch.app.settings" :form "(ns bareedit.scratch.app.settings)"}))
+                evals (filter #(= :eval (:op %)) (keep #(when (= :send (first %)) (second %)) (:fx r2)))
+                run-req (last evals)]
+            (is (= "(ns bareedit.scratch.app.settings)" (:code (first evals))))
+            (is (= {:ns "bareedit.scratch.app.settings" :code "(merge-settings {:ruler 100} {})" :limits {:length 50 :level 6} :timeout 30000}
+                   (select-keys run-req [:ns :code :limits :timeout])))
+            (testing "and its result is an evaluation of the thread, sent with its next call"
+              (let [s3 (:state (run (:state r2) (reply-to run-req :ok {:out "" :err "" :value "{:ruler 100}"})))
+                    e (last (get-in s3 [:assistant :evaluations]))]
+                (is (= {:source :experiment :status :ok :value "{:ruler 100}"} (select-keys e [:source :status :value])))
+                (is (= :experiment-ran (:kind (last-note s3))))
+                (is (= "{:ruler 100}" (:value (first (get-in (request-of (run s3 [:assistant-send "So?"]) :assistant/call) [:parts :evaluations])))))
+                (testing "a failed setup of the scratch namespace offers nothing to send"
+                  (let [setup (first evals)
+                        s4 (:state (run (:state r2) (reply-to setup :error {:message "Could not locate app/settings"})))]
+                    (is (not= :offer-send (:kind (last-note s4))))))
+                (testing "exit removes the scratch namespace from the REPL"
+                  (is (some #(= "(remove-ns 'bareedit.scratch.app.settings)" (:code %))
+                            (keep #(when (= :send (first %)) (second %)) (:fx (run s3 [:command {:id :exit-coding}]))))))))))))))
 

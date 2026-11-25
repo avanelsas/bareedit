@@ -61,6 +61,9 @@
   - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
     file `:path`, of the file, or of the changes since the last commit, in `:changes` files
   - `:no-code-changes`, a review of changes asked for when nothing changed
+  - `:experiment-defines`, an experiment refused below the Code `:level` because it defines
+    `:name`, `:running-experiment` and `:experiment-ran`, with the suggestion `:id` and how it
+    ended, its `:status`
   - `:offer-send`, after an evaluation failed, `:nothing-to-send`, and `:sent-result`,
     with the `:form`, `:status`, `:value`, `:err` and `:message` that were sent
   - `:lenses`, the lenses listed, with what the `:lens` asks
@@ -108,6 +111,10 @@
     :lenses        "The lenses a review can look through:"
     :no-code-changes "Nothing changed since the last commit, so there is nothing to review."
     :offer-send    "Evaluation failed. Type send to share it with the assistant."
+    :experiment-defines (str "An experiment was refused: it defines " (:name note) ", which waits for Code.")
+    :running-experiment (str "Running #" (:id note) " in a scratch namespace.")
+    :experiment-ran (str "#" (:id note) (if (= :ok (:status note)) " ran. " " ended with an error. ")
+                         "Its result goes with your next message.")
     :nothing-to-send "There is no evaluation to send yet. Evaluate a form first."
     :sent-result   (str "Sent to the assistant: " (:form note) " → "
                         (if (= :error (:status note))
@@ -162,5 +169,6 @@
   (case kind
     (:error :closed :not-connected)                       :error
     (:problem :not-answered :unplaced :skipped :no-file
-     :not-reading :never-send :renamed-away)              :problem
+     :not-reading :never-send :renamed-away
+     :experiment-defines)                                 :problem
     :info))

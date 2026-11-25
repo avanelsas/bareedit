@@ -1,5 +1,6 @@
 ;; The shape of each reply, as JSON schema written in EDN.
-;; :ref/edit, :ref/point and :ref/code-edit stand for the shapes of the same name below. :ref/headings
+;; :ref/edit, :ref/point, :ref/code-edit and :ref/experiment stand for the shapes of the same
+;; name below. :ref/headings
 ;; stands for the section headings of the template of the call's kind of document, and
 ;; :ref/checks for its readiness checks. :ref/whys stands for the names of the entries of
 ;; the lens of a review of code.
@@ -29,9 +30,14 @@
           :required ["points" "checks"]
           :properties {:points {:type "array" :items :ref/point}
                        :checks {:type "array" :items :ref/check}}}
+ :experiment   {:type "object" :additionalProperties false
+                :required ["code" "why"]
+                :properties {:code {:type "string"}
+                             :why  {:type "string"}}}
  :coding-reply {:type "object" :additionalProperties false
-                :required ["text"]
-                :properties {:text {:type "string"}}}
+                :required ["text" "experiment"]
+                :properties {:text       {:type "string"}
+                             :experiment {:anyOf [:ref/experiment {:type "null"}]}}}
  :code-edit    {:type "object" :additionalProperties false
                 :required ["op" "find" "text"]
                 :properties {:op   {:type "string" :enum ["add" "replace" "delete"]}
@@ -59,7 +65,7 @@
  :coding-code-reply {:type "object" :additionalProperties false
                      :required ["text" "suggestion"]
                      :properties {:text       {:type "string"}
-                                  :suggestion {:anyOf [:ref/code-edit {:type "null"}]}}}
+                                  :suggestion {:anyOf [:ref/code-edit :ref/experiment {:type "null"}]}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

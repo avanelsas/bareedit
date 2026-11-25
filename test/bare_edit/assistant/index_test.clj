@@ -118,3 +118,11 @@
     (is (str/includes? (:callers (fill [:source :callers])) "src/app/files.cljc lines 5-8"))
     (is (not (contains? (fill [:source :signatures]) :callers)))))
 
+(deftest the-scratch-namespace-of-a-file
+  (let [{:keys [ns form]} (index/scratch-ns (index/reading "src/app/files.cljc" files-src))]
+    (is (= "bareedit.scratch.app.files" ns))
+    (testing "it refers the file's public vars, and repeats its aliases and refers"
+      (is (= (str "(ns bareedit.scratch.app.files (:require [app.files :refer [host save!]] "
+                  "[app.paths :as paths] [clojure.string :as str] [app.paths :refer [join]]))")
+             form)))))
+

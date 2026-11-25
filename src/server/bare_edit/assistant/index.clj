@@ -89,8 +89,9 @@
 
 (defn reading
   "The reading of the source `text` of the file `path`, as a value.
-  It is `{:path :ns :defs :uses}`: the namespace, what it defines, and the vars of other
-  namespaces it uses, each `{:ns :name :form}`, where `:form` is the `[from to]` lines of
+  It is `{:path :ns :aliases :refers :defs :uses}`: the namespace, its required aliases
+  and referred names, each a map of names to namespaces, what it defines, and the vars of
+  other namespaces it uses, each `{:ns :name :form}`, where `:form` is the `[from to]` lines of
   the top-level form it is in. A file that cannot be read has `:problem` with the
   reader's message, and no defs."
   [path text]
@@ -99,9 +100,11 @@
           ns-form (first (filter #(and (seq? %) (= 'ns (first %))) forms))
           ns-name (some-> ns-form second)
           req (if ns-form (requires ns-form) {:aliases {} :refers {}})]
-      {:path path
-       :ns   (some-> ns-name str)
-       :defs (vec (keep definition forms))
+      {:path    path
+       :ns      (some-> ns-name str)
+       :aliases (into {} (map (fn [[k v]] [(str k) (str v)])) (:aliases req))
+       :refers  (into {} (map (fn [[k v]] [(str k) (str v)])) (:refers req))
+       :defs    (vec (keep definition forms))
        :uses (vec (distinct
                    (for [form forms
                          :when (not= form ns-form)
@@ -192,6 +195,26 @@
                                                  (drop (dec a))
                                                  (take (inc (- b a)))))))
                       (when (pos? more) [(str "And " more " more.")])))))
+
+(defn scratch-ns
+  "The scratch namespace an experiment about the file read as `file` runs in, as `{:ns :form}`.
+  Its name is the file's namespace under `bareedit.scratch`. Its `ns` form, as text,
+  refers the file's public vars by name, since ClojureScript has no `:refer :all`, and
+  repeats the file's own aliases and refers, so a form reads as it would in the file. An
+  experiment run there cannot change the file's own namespace."
+  [file]
+  (let [ns (:ns file)
+        scratch (str "bareedit.scratch." ns)
+        publics (sort (keep #(when-not (:private %) (symbol (:name %))) (:defs file)))
+        by-target (group-by val (:refers file))]
+    {:ns   scratch
+     :form (pr-str (list 'ns (symbol scratch)
+                         (apply list :require
+                                (concat [[(symbol ns) :refer (vec publics)]]
+                                        (for [[alias target] (sort (:aliases file))]
+                                          [(symbol target) :as (symbol alias)])
+                                        (for [[target refers] (sort by-target)]
+                                          [(symbol target) :refer (vec (sort (map (comp symbol key) refers)))])))))}))
 
 (defn signatures-text
   "The signatures `sigs`, see [[signatures]], as text for a prompt.
