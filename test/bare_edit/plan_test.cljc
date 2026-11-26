@@ -41,3 +41,29 @@
       (is (= (plan/step-text plan/example-step) (:text (first (plan/steps md)))))))
   (testing "the template names the statuses the reader knows"
     (is (str/includes? (:holds (second documents/plan-template)) (plan/statuses-text)))))
+
+(deftest a-step-changes-status
+  (let [step (plan/step-numbered a-plan 2)]
+    (is (= "Make cards" (:name step)))
+    (is (nil? (plan/step-numbered a-plan 3)))
+    (testing "the edit finds the step's first line and changes only its status"
+      (is (= {:find "- **2. Make cards** (doing)" :text "- **2. Make cards** (done)"}
+             (plan/status-edit step :done))))))
+
+(deftest an-answer-read-against-the-plan
+  (testing "the current step is proposed done, and the next step is named from the plan"
+    (let [{:keys [propose facts]} (plan/answer a-plan {:done {:step 2} :next {:step 4 :why "Left."}})]
+      (is (= 2 (:number propose)))
+      (is (= {:next {:number 4 :name "Review the cards" :why "Left."}} facts))))
+  (testing "only the current step can be proposed done"
+    (is (= {:propose nil :facts {:not-current 4 :next {:number 4 :name "Review the cards" :why "."}}}
+           (plan/answer a-plan {:done {:step 4} :next {:step 4 :why "."}}))))
+  (testing "a step done already, or one the plan does not have, is not proposed"
+    (is (= {:propose nil :facts {:done-already 1 :left [2 4]}}
+           (plan/answer a-plan {:done {:step 1} :next nil})))
+    (is (= {:not-in-plan [9 7] :left [2 4]}
+           (:facts (plan/answer a-plan {:done {:step 9} :next {:step 7}})))))
+  (testing "every step done is read from the plan, not taken from the model"
+    (is (= {:all-done? true}
+           (:facts (plan/answer (str/replace a-plan "(open)" "(done)") {:done {:step 2} :next nil}))))
+    (is (= {:left [2 4]} (:facts (plan/answer a-plan {:done nil :next nil}))))))

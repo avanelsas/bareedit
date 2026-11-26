@@ -128,3 +128,17 @@
                   "[app.paths :as paths] [clojure.string :as str] [app.paths :refer [join]]))")
              form)))))
 
+(deftest the-outline-of-a-project
+  (let [project [(index/reading "src/app/a.clj"
+                                "(ns app.a)\n(defn f\n  \"Does f.\n  More about f.\"\n  [x] x)\n(defn- hidden [] 1)\n(def limit 3)\n")
+                 (index/reading "test/app/a_test.clj"
+                                "(ns app.a-test (:require [clojure.test :refer [deftest is]]))\n(deftest f-works (is true))\n")
+                 (index/reading "src/app/empty.clj" "(ns app.empty)\n")]
+        o (index/outline project)]
+    (testing "each namespace with its public vars, the first line of their docstrings, and its tests"
+      (is (= [{:ns "app.a" :defs [{:name "f" :arglists ["[x]"] :doc "Does f."} {:name "limit"}] :tests []}
+              {:ns "app.a-test" :defs [] :tests ["f-works"]}]
+             o)))
+    (testing "as text"
+      (is (= "app.a\n  f [x]: Does f.\n  limit\n\napp.a-test\n  tests: f-works" (index/outline-text o))))))
+

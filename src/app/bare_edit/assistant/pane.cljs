@@ -191,6 +191,7 @@
                     (str n (if (= 1 n) " point" " points"))]
       :exit-check ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
       :skeleton   [(str "SKELETON · from " (str/join ", " files)) (str n (if (= 1 n) " section" " sections"))]
+      :what-next  ["WHAT NEXT" (if (zero? n) "no step to mark done" "a step to mark done")]
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
 

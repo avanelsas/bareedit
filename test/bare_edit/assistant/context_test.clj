@@ -79,3 +79,13 @@
     (testing "a call whose recipe does not name it does not get it"
       (is (not (contains? (fill {} [:source]) :plan-step))))))
 
+(deftest what-next-gets-the-plan-the-acceptance-and-the-outline
+  (let [root (project {"src/a.clj" "(ns a)\n(defn f [x] x)\n"
+                       "docs/plan.md" "# Plan\n\n## Steps\n"
+                       "docs/spec.md" "# Spec\n\n## Acceptance\n\n- f returns x.\n\n## Open questions\n"})
+        parts (context/fill {:read {:files []}} :coding (context/reader root {}) never
+                            {:paths ["src/a.clj"] :cache (index/new-cache)} [:plan :acceptance :outline])]
+    (is (= {:path "docs/plan.md" :text "# Plan\n\n## Steps\n"} (:plan parts)))
+    (is (= {:path "docs/spec.md" :text "- f returns x."} (:acceptance parts)))
+    (is (= "a\n  f [x]" (:outline parts)))))
+

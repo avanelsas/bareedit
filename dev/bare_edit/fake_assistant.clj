@@ -139,6 +139,12 @@
                            :path "src/app/settings.clj" :find "(filter d/known? (keys user))"}]
                  :text "One point about the changes."}))
 
+(def coding-what-next
+  "The reply to every What next: step 1 is done, and step 2 comes next."
+  (reply-stream {:done {:step 1 :reason "Acceptance 1 is covered by find-marks and its test find-marks-test."}
+                 :next {:step 2 :why "Cards are made from the marks, so they come next."}
+                 :text "Step 1 looks done."}))
+
 (def plan-talk
   "The talk replies to a plan, in turn: one that adds to Goal, then one about the first step."
   [(reply-stream {:move "restate"
@@ -179,7 +185,8 @@
                  :skeleton spec-skeleton}
    :plan        {:talk plan-talk :review plan-review :exit-check plan-exit-check
                  :skeleton plan-skeleton}
-   :coding      {:talk coding-talk :review coding-review :review-changes coding-review-changes}})
+   :coding      {:talk coding-talk :review coding-review :review-changes coding-review-changes
+                 :what-next coding-what-next}})
 
 (defn- call-of
   "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.

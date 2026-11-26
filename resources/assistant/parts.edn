@@ -16,7 +16,10 @@
  :diff         "<diff since the last review>\n{diff}\n</diff>"
  :deps         "{deps}"
  :spec         "<spec path=\"{path}\">\n{text}\n</spec>"
- :plan-step    "<current step of the plan path=\"{path}\">\n{text}\n</current-step>"
+ :plan-step    "<current-step-of-the-plan path=\"{path}\">\n{text}\n</current-step-of-the-plan>"
+ :plan         "<plan path=\"{path}\">\n{text}\n</plan>"
+ :acceptance   "<acceptance-of-the-spec path=\"{path}\">\n{text}\n</acceptance-of-the-spec>"
+ :outline      "<outline-of-the-project>\n{outline}\n</outline-of-the-project>"
  :signatures   "<signatures of what the source uses from the project>\n{signatures}\n</signatures>"
  :source       "<source path=\"{path}\">\n{text}\n</source>"
  :focus        "<asked-about path=\"{path}\" lines=\"{lines}\" name=\"{name}\">\n{text}\n</asked-about>"
@@ -26,4 +29,5 @@
  :evaluation   "<evaluation repl=\"{repl}\" path=\"{path}\" status=\"{status}\"{older}>\n{form}\nvalue: {value}\nout: {out}\nerr: {err}\nmessage: {message}\n</evaluation>"
  :review-ask   "Review the asked-about code."
  :commit-diff  "<diff since the last commit>\n{commit-diff}\n</diff>"
- :review-changes-ask "Review the changes since the last commit."}
+ :review-changes-ask "Review the changes since the last commit."
+ :what-next-ask "What should I implement next?"}

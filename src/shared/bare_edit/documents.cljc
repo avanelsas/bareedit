@@ -51,6 +51,11 @@
     :holds   "Questions the developer still has to answer."
     :asks    []}])
 
+(def acceptance-heading
+  "The heading of the spec's section that says how to check the work is done.
+  What next sends this section, so its name is here once, and [[spec-template]] uses it."
+  "Acceptance")
+
 (def spec-template
   "The sections of a spec, in order.
   Each is `{:heading :holds :asks}`, as in [[exploration-template]]. The questions carry
@@ -84,7 +89,7 @@
    {:heading "Decisions"
     :holds   "Each choice, its reason, and the options rejected."
     :asks    ["What was chosen, and why not the alternatives?"]}
-   {:heading "Acceptance"
+   {:heading acceptance-heading
     :holds   "What \"done\" means, as statements that can be checked."
     :asks    ["How would you check that each part works?"]}
    {:heading "Open questions"
@@ -118,7 +123,7 @@
   [{:heading "Goal"
     :holds   "What the plan delivers, in a sentence or two, from the spec's Purpose."
     :asks    ["What does done look like for the whole plan?"]}
-   {:heading "Steps"
+   {:heading plan/steps-heading
     :holds   (str "The steps in order, each a list item: its number and name in bold, its status in brackets, "
                   (plan/statuses-text) ", then on lines under it what it delivers, the Acceptance "
                   "statements it covers, how to check it is done, and its unknowns.")

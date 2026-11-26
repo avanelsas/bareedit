@@ -66,6 +66,19 @@
                      :required ["text" "suggestion"]
                      :properties {:text       {:type "string"}
                                   :suggestion {:anyOf [:ref/code-edit :ref/experiment {:type "null"}]}}}
+ :what-next {:type "object" :additionalProperties false
+             :required ["done" "next" "text"]
+             :properties {:done {:anyOf [{:type "object" :additionalProperties false
+                                          :required ["step" "reason"]
+                                          :properties {:step   {:type "integer"}
+                                                       :reason {:type "string"}}}
+                                         {:type "null"}]}
+                          :next {:anyOf [{:type "object" :additionalProperties false
+                                          :required ["step" "why"]
+                                          :properties {:step {:type "integer"}
+                                                       :why  {:type "string"}}}
+                                         {:type "null"}]}
+                          :text {:type "string"}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

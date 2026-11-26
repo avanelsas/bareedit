@@ -3,7 +3,8 @@
   One rule holds for every file: a file open in a buffer is sent as the buffer, which the
   browser sends with the call, and any other as it is on disk. So a call is one snapshot,
   and a file with unsaved edits goes as it shows in the editor."
-  (:require [bare-edit.assistant.index :as index]
+  (:require [bare-edit.assistant.anchors :as anchors]
+            [bare-edit.assistant.index :as index]
             [bare-edit.assistant.privacy :as privacy]
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
@@ -38,9 +39,8 @@
   the assistant `assistant` that exist, and `:spec`, the spec at its default path, or
   `nil`.
 
-  Three parts come from the project, two of them from its code, `project`,
-  `{:paths :cache}`, the project's paths and the server's cache of readings, see
-  [[bare-edit.assistant.index]]:
+  Some parts come from the project, `project`, `{:paths :cache}`, the project's paths and
+  the server's cache of readings, see [[bare-edit.assistant.index]]:
 
   - `:signatures`, the definitions that the forms on the `:lines` of the `:focus`,
     `[from to]`, use from the other files, as text, or `nil`. When the focus holds no code,
@@ -49,6 +49,11 @@
     most [[caller-limit]], as text, or `nil`.
   - `:plan-step`, the current step of the plan at its default path, `{:path :text}`, or
     `nil` without a plan or a step being worked on, see [[bare-edit.plan/current-step]].
+  - `:plan`, the whole plan, `{:path :text}`, or `nil`.
+  - `:acceptance`, the Acceptance section of the spec, `{:path :text}`, or `nil` without
+    a spec or the section.
+  - `:outline`, each namespace of the project with its public vars and its tests, as text,
+    or `nil`, see [[bare-edit.assistant.index/outline]].
 
   The spec and the plan are read only when the assistant's `:documents` name them, see
   [[bare-edit.assistants/document-paths]].
@@ -81,6 +86,18 @@
       (assoc :plan-step (when-let [path (:plan document-paths)]
                           (when-let [step (some-> (found path) :text plan/current-step)]
                             {:path path :text (:text step)})))
+
+      (want? :plan)
+      (assoc :plan (some-> (:plan document-paths) found))
+
+      (want? :acceptance)
+      (assoc :acceptance (when-let [{:keys [path] spec :text} (some-> (:spec document-paths) found)]
+                           (when-let [[from to] (anchors/section-range spec documents/acceptance-heading)]
+                             {:path path :text (str/trim (subs spec from to))})))
+
+      (want? :outline)
+      (assoc :outline (let [o (index/outline @project-readings)]
+                        (when (seq o) (index/outline-text o))))
 
       (and text (want? :signatures))
       (assoc :signatures (let [sigs (index/signatures (cond-> @file code? (index/used-in lines))

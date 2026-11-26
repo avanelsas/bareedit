@@ -6,6 +6,7 @@
   (:require [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
+            [bare-edit.plan :as plan]
             [bare-edit.words :as words]
             [clojure.string :as str]))
 
@@ -57,6 +58,12 @@
   - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
     file `:path`, of the file, or of the changes since the last commit, in `:changes` files
   - `:no-code-changes`, a review of changes asked for when nothing changed
+  - `:no-plan`, What next asked for with no plan at `:path`, and `:spec?`, whether there is
+    a spec to start one from, `:no-steps`, a plan at `:path` with no step that can be read,
+    `:checking-plan`, What next sent about the plan at `:path`, and `:what-next`, its
+    answer: the model's `:text`, and what the plan makes of the rest, see
+    [[bare-edit.plan/answer]]: the `:next` step, `:all-done?`, the steps `:left`, and
+    what was not proposed, `:not-in-plan`, `:done-already` and `:not-current`
   - `:experiment-defines`, an experiment refused below the Code `:level` because it defines
     `:name`, `:running-experiment` and `:experiment-ran`, with the suggestion `:id` and how it
     ended, its `:status`
@@ -90,7 +97,7 @@
   [{:keys [kind ids path paths message section find reason document level pattern from to] :as note}]
   (case kind
     :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."
-    :coding-opening "Ask how to write something, or run Review this. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
+    :coding-opening "Ask how to write something, or run Review this or What next. The selection, or else the form at the cursor, is what you ask about. Type more or less to change how specific the answers are."
     :new-thread    (let [about (threads/about-text note)]
                      (str "New question" (when about (str " about " about)) ", at Direction."))
     :level         (let [{:keys [title allows]} (threads/level-info level)]
@@ -107,6 +114,29 @@
                           (lenses/names-text l) "."))
     :lenses        "The lenses a review can look through:"
     :no-code-changes "Nothing changed since the last commit, so there is nothing to review."
+    :no-plan       (if (:spec? note)
+                     (str "There is no plan at " path ". Run Start plan assistant on the spec to make one.")
+                     (str "There is no plan at " path ". Write a spec first, with Start spec assistant."))
+    :no-steps      (str path " has no step What next can read. A step is a list item such as "
+                        (plan/step-text (assoc plan/example-step :lines [])) ".")
+    :checking-plan (str "Checking " path " against the code.")
+    :what-next     (let [{:keys [number why] step-name :name} (:next note)
+                         {:keys [not-in-plan done-already not-current left]} note]
+                     (str/join " " (remove str/blank?
+                                           [(str/trim (str (:text note)))
+                                            (when done-already
+                                              (str "Step " done-already " is marked done already."))
+                                            (when not-current
+                                              (str "Step " not-current " is not the current step, so it is not marked done."))
+                                            (when (seq not-in-plan)
+                                              (str "The plan has no step " (words/series not-in-plan "or") "."))
+                                            (cond
+                                              (:next note)      (str "Next: step " number ", " step-name ". " why)
+                                              (:all-done? note) "Every step of the plan is done."
+                                              (seq left)        (str (if (= 1 (count left)) "Step " "Steps ")
+                                                                     (words/series left "and")
+                                                                     (if (= 1 (count left)) " is" " are")
+                                                                     " not done yet."))])))
     :offer-send    "Evaluation failed. Type send to share it with the assistant."
     :experiment-defines (str "An experiment was refused: it defines " (:name note) ", which waits for Code.")
     :running-experiment (str "Running #" (:id note) " in a scratch namespace.")

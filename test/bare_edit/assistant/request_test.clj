@@ -221,3 +221,19 @@
       (is (= (documents/checks :plan)
              (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
 
+(deftest a-what-next-call
+  (let [{:keys [body]} (request/build :coding :what-next
+                                      {:deps [] :acceptance nil :outline "a\n  f [x]" :plan {:path "docs/plan.md" :text "# Plan"}
+                                       :plan-step {:path "docs/plan.md" :text "- **1. A** (doing)"}
+                                       :files []}
+                                      p/default-assistant data)
+        schema (get-in body [:output_config :format :schema])]
+    (testing "it asks what to implement next, with the plan and the outline"
+      (is (str/starts-with? (get-in body [:system 0 :text]) "You help a developer who writes the code decide what to implement next."))
+      (is (str/includes? (str (:messages body)) "<plan path=\\\"docs/plan.md\\\">"))
+      (is (str/includes? (str (:messages body)) "What should I implement next?")))
+    (testing "the editor names the current step, so the model judges only that one"
+      (is (str/includes? (str (:messages body)) "<current-step-of-the-plan path=\\\"docs/plan.md\\\">")))
+    (testing "the reply names a done step and the next one by number, or null"
+      (is (= ["done" "next" "text"] (:required schema))))))
+

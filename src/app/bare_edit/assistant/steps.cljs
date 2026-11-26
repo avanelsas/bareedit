@@ -34,6 +34,7 @@
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.model :as model]
+            [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
@@ -576,16 +577,27 @@
     (steps/toast r :info why)
     (to-pane (f r))))
 
-(defn- with-document-session
-  "Returns the result `r` after `f`, as [[with-session]] does, in a document assistant only.
-  In another assistant a toast says where the command labelled `label` works."
-  [{s :state :as r} label f]
-  (if (and (:assistant s) (nil? (assistants/document (get-in s [:assistant :kind]))))
-    (steps/toast r :info (assistants/document-only-text label))
+(def ^:private document-assistants
+  "Where the commands of a document work: an assistant bound to a document.
+  `:fits?` tells it by its kind, and `:where` says so of a command's label, see
+  [[with-session-in]]."
+  {:fits? (comp some? assistants/document) :where assistants/document-only-text})
+
+(def ^:private coding-assistants
+  "Where the commands about code work: an assistant whose questions are about code."
+  {:fits? assistants/levels? :where #(str % " works in the coding assistant.")})
+
+(defn- with-session-in
+  "Returns the result `r` after `f`, as [[with-session]] does, in the assistants `in` only.
+  `in` is `{:fits? :where}`, such as [[coding-assistants]]. In another assistant a toast
+  says where the command labelled `label` works."
+  [{s :state :as r} {:keys [fits? where]} label f]
+  (if (and (:assistant s) (not (fits? (get-in s [:assistant :kind]))))
+    (steps/toast r :info (where label))
     (with-session r f)))
 
 (defmethod steps/run-command :suggest-next-step [r command]
-  (with-document-session r (:label command) #(say % next-step-words)))
+  (with-session-in r document-assistants (:label command) #(say % next-step-words)))
 
 (defn- review
   "Returns the result `r` with a review of the document sent, of `scope`, `:changes` or `:whole`.
@@ -608,16 +620,51 @@
                       {:scope (name scope) :read {:files files} :document document :diff changes})
                     {:scope scope})))))
 
-(defmethod steps/run-command :review-this [{s :state :as r} command]
-  (if (and (:assistant s) (not (assistants/levels? (get-in s [:assistant :kind]))))
-    (steps/toast r :info (str (:label command) " works in the coding assistant."))
-    (with-session r #(review-code % nil nil))))
+(defmethod steps/run-command :review-this [r command]
+  (with-session-in r coding-assistants (:label command) #(review-code % nil nil)))
+
+(defn- what-next
+  "Returns the result `r` asking the server for the plan and the spec, for What next.
+  Both are read at the default paths the open assistant names, see
+  [[bare-edit.assistants/document-paths]], and the request holds them, plan first. The
+  call is sent when they arrive, see the reply to `:assistant/what-next`, since the plan
+  decides whether there is anything to ask, and the editor places a done step in it."
+  [{s :state :as r}]
+  (if-let [[kind values] (cannot-call s)]
+    (note r kind values)
+    (let [{:keys [plan spec]} (assistants/document-paths (get-in s [:assistant :kind]) documents/kinds)]
+      (steps/send r :read {:paths [plan spec] :known {}} {:reply-as :assistant/what-next}))))
+
+(defmethod steps/run-command :what-next [r command]
+  (with-session-in r coding-assistants (:label command) what-next))
+
+(defmethod steps/on-reply :assistant/what-next [{s :state :as r} req {:keys [status files message]}]
+  ;; the paths as the request asked for them, so the reply is read against its own question
+  (let [[plan spec] (:paths req)
+        ;; the plan and the spec as the developer sees them: an open buffer over the disk
+        texts (merge (into {} (for [[path {:keys [text version]}] files
+                                    :when (not= :absent version)]
+                                [path text]))
+                     (open-buffers s [plan spec]))
+        plan-text (get texts plan)]
+    (cond
+      (nil? (:assistant s))           r
+      (not= :ok status)               (note r :problem {:message message})
+      (nil? plan-text)                (note r :no-plan {:path plan :spec? (contains? texts spec)})
+      (empty? (plan/steps plan-text)) (note r :no-steps {:path plan})
+      :else
+      (-> r
+          (steps/change update :assistant session/watching plan (session/state-of s plan))
+          (note :checking-plan {:path plan})
+          (call-model :what-next
+                      (fn [{:keys [files]}] {:read {:files files} :buffers texts})
+                      {:code {plan plan-text} :plan {:path plan :text plan-text}})))))
 
 (defmethod steps/run-command :review-changes [r command]
-  (with-document-session r (:label command) #(review % :changes)))
+  (with-session-in r document-assistants (:label command) #(review % :changes)))
 
 (defmethod steps/run-command :review-document [r command]
-  (with-document-session r (:label command) #(review % :whole)))
+  (with-session-in r document-assistants (:label command) #(review % :whole)))
 
 (defn- finish-exit
   "Returns the result `r` with the session closed, or with the exit question.
@@ -783,7 +830,11 @@
   "Returns the result `r` after the call `call` ended well with `value`, by its recipe.
   A talk reply becomes an assistant turn, with its suggestion. A review becomes a review,
   with its points as suggestions. The points of a skeleton become suggestions. The points
-  of an exit check become suggestions, and the exit goes on, unless it was stopped."
+  of an exit check become suggestions, and the exit goes on, unless it was stopped. What
+  next's answer is read against the plan the call sent, its `:plan`, see
+  [[bare-edit.plan/answer]]: a suggestion marks the current step done when the model says
+  so, made by the editor from the step, so it changes the status and nothing else, and a
+  note says what the plan makes of the rest."
   (fn [_r call _value _stopped?] (:recipe call)))
 
 (defmethod completed :talk [r call value _stopped?]
@@ -815,6 +866,16 @@
 
 (defmethod completed :review-changes [r call value _stopped?]
   (reviewed r call value))
+
+(defmethod completed :what-next [r call {:keys [done text] :as value} _stopped?]
+  (let [{:keys [path] plan-text :text} (:plan call)
+        {:keys [propose facts]} (plan/answer plan-text value)]
+    (-> r
+        (cond-> propose
+          (add-point call {:why   (str "Step " (:number propose) " done")
+                           :point (:reason done)
+                           :edit  (assoc (plan/status-edit propose :done) :op "replace" :path path)}))
+        (note :what-next (assoc facts :text text)))))
 
 (defmethod completed :skeleton [r call value _stopped?]
   (with-points r call value))

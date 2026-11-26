@@ -517,6 +517,7 @@
    (for [a (keys assistants/assistants)]
      {:id (keyword (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
    [{:id :review-this          :group :explore :label "Review this"}
+    {:id :what-next            :group :explore :label "What next"}
     {:id :suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :review-changes       :group :explore :label "Review changes"}
     {:id :review-document      :group :explore :label "Review whole document"}]
@@ -677,8 +678,10 @@
   definition, which opens the definition. A `:completions` reply answers the editor's
   request with the candidates, or with `nil` when it is not `:ok`. A `:config` reply
   stores the look and feel and the assistant's settings, and shows each problem as a warning toast. An `:interrupt` reply shows its message,
-  if any, as a toast. Any other reply that is not `:ok` shows its message as a toast."
-  (fn [_r req _reply] (:op req)))
+  if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
+  request that holds the browser's own key `:reply-as` is dispatched on it instead, so a
+  reply can go where the request was made for, such as a read for the assistant."
+  (fn [_r req _reply] (or (:reply-as req) (:op req))))
 
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))

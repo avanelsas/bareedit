@@ -499,3 +499,94 @@
       (is (= :unplaced (:status (talk/suggestion-status (:assistant s) (last (get-in s [:assistant :suggestions]))))))
       (is (= :not-at-code (:reason (last-note s)))))))
 
+
+(def ^:private a-plan
+  "A plan whose first step is being worked on."
+  "# Plan\n\n## Goal\n\n## Steps\n\n- **1. Merge settings** (doing)\n  Covers: Acceptance 1.\n\n- **2. Load settings** (open)\n\n## Risks\n")
+
+(defn- asked-what-next
+  "The result of What next from the state `s`, after the server read `files`, `{path text}`.
+  A path missing from `files` is absent on disk."
+  [s files]
+  (let [r (run s [:command {:id :what-next :label "What next"}])]
+    (run (:state r) (reply-to (request-of r :read) :ok
+                              {:files (into {} (for [path ["docs/plan.md" "docs/spec.md"]]
+                                                 [path (if-let [t (get files path)]
+                                                         {:text t :version "v1"}
+                                                         {:text "" :version :absent})]))}))))
+
+(defn- answered-what-next
+  "The state after What next from the state `s`, with the plan `plan-text`, answered with `value`."
+  [s plan-text value]
+  (let [r (asked-what-next s {"docs/plan.md" plan-text})]
+    (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
+                                      {:value value :message {:role "user" :content []} :content []
+                                       :usage {} :stop-reason "end_turn" :sent {}})))))
+
+(deftest what-next-needs-a-plan
+  (testing "without a plan nothing is sent, and the note points to a spec or a plan"
+    (let [r (asked-what-next (coding) {})]
+      (is (nil? (request-of r :assistant/call)))
+      (is (= {:kind :no-plan :path "docs/plan.md" :spec? false} (last-note (:state r)))))
+    (is (= {:kind :no-plan :path "docs/plan.md" :spec? true}
+           (last-note (:state (asked-what-next (coding) {"docs/spec.md" "# Spec\n"}))))))
+  (testing "a plan with no step written as a step says so"
+    (is (= {:kind :no-steps :path "docs/plan.md"}
+           (last-note (:state (asked-what-next (coding) {"docs/plan.md" "# Plan\n\n## Steps\n\n- do things\n"})))))))
+
+(deftest what-next-with-a-plan
+  (let [r (asked-what-next (coding) {"docs/plan.md" a-plan "docs/spec.md" "# Spec\n"})
+        req (request-of r :assistant/call)]
+    (testing "the plan and the spec go with the call, as they were read"
+      (is (= :what-next (:recipe req)))
+      (is (= a-plan (get-in req [:parts :buffers "docs/plan.md"])))
+      (is (= "# Spec\n" (get-in req [:parts :buffers "docs/spec.md"])))))
+  (let [s (answered-what-next (coding) a-plan
+                              {:done {:step 1 :reason "merge-settings and its test cover it."}
+                               :next {:step 2 :why "It is all that is left."}
+                               :text "Step 1 looks done."})
+        sugg (last (get-in s [:assistant :suggestions]))]
+    (testing "a done step is a suggestion in the plan that changes its status and nothing else"
+      (is (= {:file "docs/plan.md" :op :replace :find "- **1. Merge settings** (doing)"
+              :text "- **1. Merge settings** (done)" :why "Step 1 done"
+              :point "merge-settings and its test cover it."}
+             (select-keys sugg [:file :op :find :text :why :point])))
+      (is (= :pending (:status (talk/suggestion-status (:assistant s) sugg)))))
+    (testing "the note names the next step from the plan, and why now"
+      (is (= "Step 1 looks done. Next: step 2, Load settings. It is all that is left."
+             (notes/text (last-note s))))))
+  (testing "a step that is done already, or that the plan does not have, is not proposed, and the note says so"
+    (let [s (answered-what-next (coding) (str/replace a-plan "(doing)" "(done)")
+                                {:done {:step 1 :reason "."} :next {:step 2 :why "Left."} :text "Done."})]
+      (is (empty? (get-in s [:assistant :suggestions])))
+      (is (= "Done. Step 1 is marked done already. Next: step 2, Load settings. Left."
+             (notes/text (last-note s)))))
+    (let [s (answered-what-next (coding) a-plan {:done {:step 9 :reason "."} :next {:step 7 :why "."} :text "Hm."})]
+      (is (empty? (get-in s [:assistant :suggestions])))
+      (testing "and a next step the plan does not have is not named as if it were one"
+        (is (= "Hm. The plan has no step 9 or 7. Steps 1 and 2 are not done yet." (notes/text (last-note s))))))
+    (let [s (answered-what-next (coding) a-plan {:done {:step 2 :reason "."} :next {:step 2 :why "Left."} :text "Ok."})]
+      (testing "only the current step is proposed done"
+        (is (empty? (get-in s [:assistant :suggestions])))
+        (is (= "Ok. Step 2 is not the current step, so it is not marked done. Next: step 2, Load settings. Left."
+               (notes/text (last-note s)))))))
+  (testing "every step done is read from the plan, not taken from the model"
+    (is (= "All done. Steps 1 and 2 are not done yet."
+           (notes/text (last-note (answered-what-next (coding) a-plan {:done nil :next nil :text "All done."})))))
+    (let [s (answered-what-next (coding) (str/replace a-plan "(open)" "(done)")
+                                {:done {:step 1 :reason "."} :next nil :text "All done."})]
+      (is (= 1 (count (get-in s [:assistant :suggestions]))))
+      (is (= "All done. Every step of the plan is done." (notes/text (last-note s)))))))
+
+(deftest a-done-step-accepted
+  (let [opened (let [r (run (update (coding) :paths conj "docs/plan.md") [:open-file "docs/plan.md"])]
+                 (:state (run (:state r) (reply-to (request-of r :read) :ok {:files {"docs/plan.md" {:text a-plan :version "v1"}}}))))
+        answered (answered-what-next opened (str/replace a-plan "Covers" "Covers soon")
+                                     {:done {:step 1 :reason "Covered."} :next nil :text "Done."})
+        s (:state (run answered [:assistant-send "yes 1"]))
+        plan-id (first (for [[id b] (:buffers s) :when (= "docs/plan.md" (:path b))] id))]
+    (testing "an open tab of the plan is what the call sends, over the disk"
+      (is (= a-plan (get-in (last (get-in answered [:assistant :calls])) [:code "docs/plan.md"]))))
+    (testing "yes marks the step done in the plan"
+      (is (= {:kind :accepted :ids [1]} (last-note s)))
+      (is (str/includes? (editor/text (get-in s [:buffers plan-id :state])) "- **1. Merge settings** (done)")))))

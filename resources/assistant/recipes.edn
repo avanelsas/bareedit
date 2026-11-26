@@ -84,6 +84,11 @@
                             :prefix []
                             :parts  [:deps :spec :plan-step :signatures :callers :files :source :focus :review-ask]
                             :stream [{:key :points :send :items :event :assistant/point}]}
+               :what-next  {:prompt ["coding-what-next.txt"]
+                            :schema :what-next
+                            :prefix []
+                            :parts  [:deps :acceptance :outline :plan :plan-step :files :what-next-ask]
+                            :stream []}
                :talk       {:prompt ["coding-talk.txt"]
                             :schema :coding-reply
                             :schema-by {:part :level :schemas {"Code" :coding-code-reply}}

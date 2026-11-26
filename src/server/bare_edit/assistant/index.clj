@@ -26,8 +26,11 @@
    :readers (fn [_tag] identity)})
 
 (def ^:private def-forms
-  "The forms whose second element is the name of what they define."
-  '#{def defn defn- defmacro defmulti defonce defprotocol defrecord deftype definterface})
+  "The forms whose second element is the name of what they define.
+  A test, `deftest`, is one of them: it defines a var like any other, so the outline, the
+  scratch namespace, the var a form defines and its callers all see tests. A form is known
+  by its bare symbol only, so one written with an alias, such as `t/deftest`, is not."
+  '#{def defn defn- defmacro defmulti defonce defprotocol defrecord deftype definterface deftest})
 
 (defn clojure-file?
   "Whether the project path `path` is a Clojure or ClojureScript source file."
@@ -61,7 +64,8 @@
 
 (defn- definition
   "What the top-level form `form` defines, as `{:name :arglists :doc :private :line :lines}`.
-  `:lines` is the `[from to]` lines of the form. It is `nil` for a form that defines nothing."
+  `:lines` is the `[from to]` lines of the form. A test, a `deftest`, also has `:test`
+  `true`. It is `nil` for a form that defines nothing."
   [form]
   (when (and (seq? form) (def-forms (first form)) (symbol? (second form)))
     (let [[op nm & body] form
@@ -72,6 +76,7 @@
                :line     (:row (meta form))
                :lines    [(:row (meta form)) (:end-row (meta form))]}
         doc                              (assoc :doc doc)
+        (= 'deftest op)                  (assoc :test true)
         (#{'defn 'defn- 'defmacro} op)   (assoc :arglists (mapv str (arglists body)))))))
 
 (defn- used-vars
@@ -216,6 +221,11 @@
                                         (for [[target refers] (sort by-target)]
                                           [(symbol target) :refer (vec (sort (map (comp symbol key) refers)))])))))}))
 
+(defn- def-line
+  "The definition `d`, `{:name :arglists}`, as its name and arglists on one line, such as `f [x]`."
+  [{:keys [name arglists]}]
+  (str name (when (seq arglists) (str " " (str/join " " arglists)))))
+
 (defn signatures-text
   "The signatures `sigs`, see [[signatures]], as text for a prompt.
   Each definition is its qualified name and arglists on one line, and its docstring under
@@ -223,6 +233,35 @@
   [sigs]
   (str/join "\n\n"
             (for [{:keys [ns defs]} sigs
-                  {:keys [name arglists doc]} defs]
-              (str ns "/" name (when (seq arglists) (str " " (str/join " " arglists)))
+                  {:keys [doc] :as d} defs]
+              (str ns "/" (def-line d)
                    (when doc (str "\n  " (str/replace (str/trim doc) #"\n\s*" "\n  ")))))))
+
+(defn outline
+  "The outline of `project`, a list of readings, by namespace, in namespace order.
+  Each is `{:ns :defs :tests}`: its public definitions that are not tests, each
+  `{:name :arglists :doc}` with only the first line of the docstring, and the names of its
+  tests. A namespace with neither is left out. It says what the project has, and what is
+  tested, without the code."
+  [project]
+  (vec (for [r (sort-by :ns (filter :ns project))
+             :let [{tests true defs false} (group-by (comp boolean :test) (remove :private (:defs r)))]
+             :when (or (seq tests) (seq defs))]
+         {:ns    (:ns r)
+          :defs  (mapv #(cond-> (select-keys % [:name :arglists])
+                          (:doc %) (assoc :doc (first (str/split-lines (str/trim (:doc %))))))
+                       defs)
+          :tests (mapv :name tests)})))
+
+(defn outline-text
+  "The outline `outline`, see [[outline]], as text for a prompt.
+  Each namespace is a line, then each definition indented under it with its arglists and
+  the first line of its docstring, then its tests on one line."
+  [outline]
+  (str/join "\n\n"
+            (for [{:keys [ns defs tests]} outline]
+              (str/join "\n"
+                        (concat [ns]
+                                (for [{:keys [doc] :as d} defs]
+                                  (str "  " (def-line d) (when doc (str ": " doc))))
+                                (when (seq tests) [(str "  tests: " (str/join ", " tests))]))))))

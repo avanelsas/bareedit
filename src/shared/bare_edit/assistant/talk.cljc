@@ -126,7 +126,9 @@
    :skeleton   {:sends-talk? false :source :skeleton   :points? true
                 :waiting {:pane "Reading the files …"               :bar "reading"}}
    :review-changes {:sends-talk? false :source :review :points? true
-                    :waiting {:pane "Reviewing the changes …"       :bar "reviewing"}}})
+                    :waiting {:pane "Reviewing the changes …"       :bar "reviewing"}}
+   :what-next  {:sends-talk? false :source :what-next :points? true
+                :waiting {:pane "Checking the plan …"               :bar "checking"}}})
 
 (defn points?
   "Whether a call of the role `role` answers with points, see [[roles]]."
