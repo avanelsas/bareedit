@@ -443,9 +443,10 @@
 (def conn-states
   "What the status bar shows for each state of the connection: its words and its tone.
   The tone, `ok`, `busy`, `bad` or `idle`, is the class that colours the dot."
-  {:connecting {:words "connecting"   :tone "busy"}
-   :open       {:words "connected"    :tone "ok"}
-   :closed     {:words "disconnected" :tone "bad"}})
+  {:connecting   {:words "connecting"   :tone "busy"}
+   :open         {:words "connected"    :tone "ok"}
+   :reconnecting {:words "reconnecting" :tone "busy"}
+   :closed       {:words "disconnected" :tone "bad"}})
 
 (def repl-states
   "What the status bar shows for the last status heard from a REPL: its words and its tone.

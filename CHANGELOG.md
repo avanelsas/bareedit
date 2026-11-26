@@ -38,6 +38,12 @@ the command's options and the keys may still change.
 - **Select next occurrence** (`Mod-d`). Each press adds the next occurrence of the
   selection as another selection, so typing changes them all.
 
+### Fixed
+
+- **A lost connection is tried again.** After the computer sleeps, the page connects to
+  bareedit again by itself, and the status bar shows `reconnecting` meanwhile. Before, the
+  page stayed disconnected and bareedit stopped.
+
 ## [0.4.0] - 2026-11-23
 
 BareEdit goes to a definition with `F12`, links the places in errors to their files, and

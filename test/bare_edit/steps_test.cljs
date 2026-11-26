@@ -126,12 +126,39 @@
 
 (deftest disconnected
   (let [s (assoc-in connected [:pending 9] {:op :paths :id 9})
-        r (run s [:disconnected] [:command {:id :save}] [:focus])]
-    (is (= [:closed {}] [(get-in r [:state :conn]) (get-in r [:state :pending])]))
-    (testing "nothing is sent, and a request says so"
+        r (run s [:disconnected])]
+    (testing "a lost connection is tried again at once, and its requests are dropped"
+      (is (= [:reconnecting {}] [(get-in r [:state :conn]) (get-in r [:state :pending])]))
+      (is (= [[:reconnect 0]] (:fx r))))
+    (testing "while it tries, nothing is sent, and a request says to wait"
       (is (= [] (:fx (run (:state r) [:focus]))))
-      (is (= [[:toast :error "Not connected to bareedit. Restart it to keep editing."]]
-             (:fx (steps/send (steps/result (:state r)) :paths {})))))))
+      (is (= [[:toast :error "Reconnecting to bareedit. Try again in a moment."]]
+             (:fx (steps/send (steps/result (:state r)) :paths {})))))
+    (testing "each failed try waits for the next delay"
+      (is (= [[:reconnect 250]] (:fx (run (:state r) [:disconnected])))))
+    (testing "connected again, the page refreshes and says so"
+      (let [r2 (run (:state r) [:disconnected] [:connected])]
+        (is (= [:open 0] [(get-in r2 [:state :conn]) (get-in r2 [:state :reconnects])]))
+        (is (some #{[:toast :info "Reconnected to bareedit."]} (:fx r2)))))
+    (testing "after the last try the page gives up and says to restart"
+      (let [tries (count steps/reconnect-delays-ms)
+            r3 (apply run s (repeat (inc tries) [:disconnected]))]
+        (is (= [:closed 0] [(get-in r3 [:state :conn]) (get-in r3 [:state :reconnects])]))
+        (is (= [[:toast :error "Disconnected from bareedit. Restart it to keep editing."]] (:fx r3)))
+        (is (= [[:toast :error "Not connected to bareedit. Restart it to keep editing."]]
+               (:fx (steps/send (steps/result (:state r3)) :paths {}))))))))
+
+(deftest the-tries-outlast-the-servers-wait
+  (is (> (reduce + steps/reconnect-delays-ms) p/close-wait-ms)))
+
+(deftest a-tab-loading-when-the-connection-dropped
+  (let [r  (run connected [:open-file "src/a.clj"])
+        r2 (run (:state r) [:disconnected] [:connected])]
+    (testing "its read is lost, so connecting again reads it"
+      (is (some #(and (= :read (:op (second %))) (= ["src/a.clj"] (:paths (second %)))) (:fx r2)))))
+  (testing "a file with a read on its way is not read twice"
+    (let [r (run connected [:open-file "src/a.clj"])]
+      (is (not-any? #(= :read (:op (second %))) (:fx (run (:state r) [:focus])))))))
 
 (deftest reloading-keeps-cursor-and-history
   (let [s  (opened "(ns a)\n(def x 1)\n(def y 2)\n")

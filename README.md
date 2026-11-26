@@ -37,7 +37,7 @@ bareedit --build app     # when several shadow-cljs builds run
 bareedit --help          # the options, and --version for the version
 ```
 
-The editor opens in your browser and reaches only that folder. Closing the browser tab stops it a few seconds later. A reload keeps it running.
+The editor opens in your browser and reaches only that folder. Closing the browser tab stops it half a minute later. A reload keeps it running, and so does a page that reconnects after the computer slept.
 
 ## Keys
 

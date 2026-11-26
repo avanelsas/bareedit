@@ -17,6 +17,14 @@
     #"\.cljc?$"     :clj
     nil))
 
+(def close-wait-ms
+  "How long the server waits, after the last page closes, before it stops, in milliseconds.
+  A reload closes the page's connection and opens a new one, which comes within this time
+  and keeps the server running. So does a page that connects again after its connection
+  was lost, as when the computer sleeps. The page's tries to connect again last longer
+  than this, see [[bare-edit.steps/reconnect-delays-ms]], and both sides read it here."
+  30000)
+
 (def syntax-tokens
   "The names of BareDOM's syntax colour tokens, which colour code in the theme.
   The look and feel may override each, and the editor colours code with them. Token

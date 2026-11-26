@@ -12,6 +12,7 @@
   - `[:find-in-editor id query]` runs the find command `id` with `query` on the editor.
   - `[:reveal-hit]` scrolls the selected match of the project search into view.
   - `[:completed token candidates]` answers the editor's completion request `token`.
+  - `[:reconnect ms]` opens a new connection to the server after `ms` milliseconds.
 
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
@@ -34,7 +35,8 @@
   palette, `{:kind :query}` with `:kind` `:files` or `:commands`, or `nil`. `:results`
   holds the entries of the results column, newest first, see [[add-entry]].
   `:results-open?` says whether the column shows, and `:unfolded` holds the ids of the
-  entries shown in full. `:conn` is `:connecting`, `:open` or `:closed`. `:config` is the
+  entries shown in full. `:conn` is `:connecting`, `:open`, `:reconnecting` or `:closed`,
+  and `:reconnects` counts the tries since the connection was lost. `:config` is the
   user's look and feel, `{:preset :font-family :font-size}` from the server, or `nil` until
   it arrives, and `:project` the project folder's name, the same way. `:read-only?` says
   whether the server refuses every change to the project's files. `:repl` holds the
@@ -46,6 +48,7 @@
   arrive. `:privacy-noted?` says whether the
   pane has said what is sent to the model, which it does once per page."
   {:conn :connecting
+   :reconnects 0
    :config nil
    :project nil
    :read-only? false
@@ -81,15 +84,24 @@
   gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
   command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
   `[:reveal-hit]` scrolls the selected match of the project search into view.
-  `[:focus-assistant]` gives the assistant pane's input box the keyboard focus."
+  `[:focus-assistant]` gives the assistant pane's input box the keyboard focus.
+  `[:reconnect ms]` opens a new connection after `ms` milliseconds."
   #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
-    :focus-assistant})
+    :focus-assistant :reconnect})
 
 (def after-sync
   "The kinds of effect that run after the editor's view is synced with the state.
   Syncing to a new buffer gives the editor the focus, so an effect that puts the focus
   elsewhere must come after it."
   #{:focus-assistant})
+
+(def reconnect-delays-ms
+  "How long the page waits before each try to connect again, in milliseconds, in order.
+  A connection can close while the server still runs, as when the computer sleeps. The
+  server stops only when no page connects within its wait after the last one closed,
+  [[bare-edit.protocol/close-wait-ms]], so the tries together last longer than that wait.
+  After the last, the page gives up."
+  (vec (concat [0 250 500] (repeat (+ 10 (quot p/close-wait-ms 1000)) 1000))))
 
 ;; ── Results ─────────────────────────────────────────────────────────────────
 
@@ -129,7 +141,9 @@
   ([r op args] (send r op args nil))
   ([{s :state :as r} op args local]
    (if-not (connected? s)
-     (toast r :error "Not connected to bareedit. Restart it to keep editing.")
+     (toast r :error (if (= :reconnecting (:conn s))
+                       "Reconnecting to bareedit. Try again in a moment."
+                       "Not connected to bareedit. Restart it to keep editing."))
      (let [req (p/request op (next-request-id s) args)]
        (-> r
            (change #(-> %
@@ -395,15 +409,26 @@
       (seq files)    (send :read {:paths (vec files) :known (known-versions s files)})
       (seq settings) (send :read-settings {}))))
 
+(defn- being-read
+  "The paths of the state `s` that a read waiting for its reply asks for, as a set.
+  The settings file is `:settings`, read by a `:read-settings`."
+  [s]
+  (set (for [req (vals (:pending s))
+             path (case (:op req) :read (:paths req) :read-settings [:settings] nil)]
+         path)))
+
 (defn refresh
   "Returns the result `r` with requests for the path list and the open files from disk.
   Every open file is read in one request, so changes made outside the editor show. This
-  runs on connecting and when the window gets focus. Before the connection opens, there is
+  runs on connecting and when the window gets focus. A file with a read waiting for its
+  reply is left out. A file still loading is read too when its read was lost with the
+  connection, so the tab does not wait forever. Before the connection opens, there is
   nothing to refresh."
   [{s :state :as r}]
   (if-not (connected? s)
     r
-    (let [paths (->> (vals (:buffers s)) (remove :loading?) (map :path) distinct vec)]
+    (let [reading (being-read s)
+          paths (->> (vals (:buffers s)) (map :path) (remove reading) distinct vec)]
       (cond-> (send r :paths {})
         (seq paths) (read-paths paths)))))
 
@@ -875,8 +900,10 @@
 (defmulti step
   "Returns the result `r` after `event`, dispatched on the event's first element.
 
-  - `[:connected]` and `[:disconnected]` follow the WebSocket. A call to the model that
-    runs when the connection closes ends as failed.
+  - `[:connected]` and `[:disconnected]` follow the WebSocket. A lost connection is tried
+    again after each of [[reconnect-delays-ms]], and only after the last does the page say
+    to restart bareedit. A call to the model that runs when the connection closes ends as
+    failed.
   - `[:focus]` refreshes the path list and the open files.
   - `[:page-config config]` stores the look and feel the page was served with.
   - `[:message text]` handles a message from the server.
@@ -924,12 +951,26 @@
     the find bar's query on the active buffer, when the bar searches the file."
   (fn [_r event] (first event)))
 
+(defn- reconnect
+  "Returns the result `r` with the next try to connect again, or with the page given up.
+  The tries follow [[reconnect-delays-ms]]. After the last, the connection is `:closed`
+  and a toast says to restart bareedit."
+  [{s :state :as r}]
+  (if-let [ms (get reconnect-delays-ms (:reconnects s))]
+    (-> r
+        (change #(-> % (assoc :conn :reconnecting) (update :reconnects inc)))
+        (update :fx conj [:reconnect ms]))
+    (-> r
+        (change assoc :conn :closed :reconnects 0)
+        (toast :error "Disconnected from bareedit. Restart it to keep editing."))))
+
 (defmethod step :connected [{s :state :as r} _]
   ;; each is asked for until it arrives, so the look and feel's problems show once; the
   ;; page may carry the look already, but the assistant's settings come only with the reply
-  (cond-> (-> r (change assoc :conn :open) refresh)
+  (cond-> (-> r (change assoc :conn :open :reconnects 0) refresh)
     (or (nil? (:config s)) (nil? (:assistant-settings s))) (send :config {})
-    (nil? (:project s)) (send :project {})))
+    (nil? (:project s))          (send :project {})
+    (= :reconnecting (:conn s))  (toast :info "Reconnected to bareedit.")))
 
 (defmethod step :disconnected [{s :state :as r} _]
   (-> r
@@ -939,13 +980,13 @@
       ;; no reply comes any more, so no entry may stay running
       (change (fn [s] (-> s
                           ;; nothing is known about the REPLs until the next evaluation
-                          (assoc :conn :closed :pending {} :repl {})
+                          (assoc :pending {} :repl {})
                           (session/ended-running "Disconnected before the reply came.")
                           (update :results (fn [rs] (mapv #(cond-> % (= :running (:status %))
                                                              (assoc :status :unavailable
                                                                     :message "Disconnected before the reply came."))
                                                           rs))))))
-      (toast :error "Disconnected from bareedit. Restart it to keep editing.")))
+      (reconnect)))
 
 (defmethod step :page-config [r [_ config]]
   (change r assoc :config config))
