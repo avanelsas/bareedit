@@ -67,3 +67,8 @@
     (is (= {:all-done? true}
            (:facts (plan/answer (str/replace a-plan "(open)" "(done)") {:done {:step 2} :next nil}))))
     (is (= {:left [2 4]} (:facts (plan/answer a-plan {:done nil :next nil}))))))
+
+#?(:clj
+   (deftest the-usage-shows-the-step-the-reader-reads
+     (testing "the example step in docs/usage.md is the one the prompts show"
+       (is (str/includes? (slurp "docs/usage.md") (plan/step-text plan/example-step))))))
