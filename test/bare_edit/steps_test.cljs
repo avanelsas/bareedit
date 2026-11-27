@@ -40,15 +40,15 @@
   (let [r (run (assoc steps/initial-state :buffers {1 {:id 1 :path "src/a.clj" :disk-text ""}})
                [:connected])]
     (is (= [[:send {:op :paths :id 1}] [:send {:op :read :id 2 :paths ["src/a.clj"] :known {}}]
-            [:send {:op :config :id 3}] [:send {:op :project :id 4}]]
+            [:send {:op :check-settings :id 3}] [:send {:op :config :id 4}] [:send {:op :project :id 5}]]
            (:fx r)))
-    (is (= #{1 2 3 4} (set (keys (get-in r [:state :pending])))))))
+    (is (= #{1 2 3 4 5} (set (keys (get-in r [:state :pending])))))))
 
 (deftest the-look-and-feel
   (let [r (run steps/initial-state [:connected])
         s (:state r)]
     (testing "it is asked for on connecting, until it arrives"
-      (is (some #{[:send {:op :config :id 2}]} (:fx r))))
+      (is (some #{[:send {:op :config :id 3}]} (:fx r))))
     (let [r2 (run s (reply-to (update r :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
                               :ok {:config {:preset "ocean" :font-size 14} :assistant {:model "m"}
                                    :problems ["one" "two"]}))]
@@ -189,7 +189,8 @@
 (defn- read-reply
   "The `:message` event answering the last read `r` sent, with `text` at version `version`."
   [r text version]
-  (reply-to r :ok {:files {"src/a.clj" {:text text :version version}}}))
+  (let [[_ req] (last (filter (fn [[kind req]] (and (= :send kind) (= :read (:op req)))) (:fx r)))]
+    [:message (p/encode (p/reply (:id req) :ok {:files {"src/a.clj" {:text text :version version}}}))]))
 
 (deftest questions
   (let [s (assoc (typed (opened "(ns a)") "(ns a) mine") :pending {})
@@ -297,7 +298,7 @@
   (let [s (:state (run (typed (opened "(ns a)") "(ns a) mine") [:command (command :file-palette)]))]
     (testing "a file changed on disk while the palette is open closes the palette"
       (let [r (run s [:focus])
-            r (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:text "(ns a) disk" :version "v2"}}}))]
+            r (run (:state r) (read-reply r "(ns a) disk" "v2"))]
         (is (= :disk-change (:kind (first (get-in r [:state :questions])))))
         (is (nil? (get-in r [:state :palette])))))
     (testing "a pick while a question is open does nothing"
@@ -540,7 +541,7 @@
         (is (= "A file with that path exists." (steps/question-problem s2 (first (:questions s2)))))))
     (let [r (renaming s "src/util/c.clj")]
       (testing "a saved file is renamed on disk, with the version it was loaded at"
-        (is (= [:send {:op :rename :id 5 :from "src/a.clj" :to "src/util/c.clj" :version "v1"}]
+        (is (= [:send {:op :rename :id 6 :from "src/a.clj" :to "src/util/c.clj" :version "v1"}]
                (first (:fx r)))))
       (testing "once renamed, its tab holds the new path and keeps its unsaved text"
         (let [r2 (run (:state r) (reply-to r :ok {:version "v1"}))]
@@ -638,18 +639,29 @@
     (testing "saving sends the text with the version it was read with"
       (is (= [{:op :save-settings :text "{}" :version "v0"}]
              (sent (run (:state r) [:command {:id :save}])))))
-    (testing "a saved file asks for the look again, and not for the path list"
+    (testing "a saved file asks for nothing more, since the server tells every page about new settings"
       (let [saving (run (:state r) [:command {:id :save}])
             saved  (run (:state saving) (reply-to saving :ok {:version "v1"}))]
         (is (= "v1" (get-in saved [:state :buffers 1 :disk-version])))
-        (is (= [{:op :config}] (sent saved)))))
-    (testing "the focus reads it again with the path list"
-      (is (= [{:op :paths} {:op :read-settings}] (sent (run (:state r) [:focus])))))
+        (is (= [] (sent saved)))))
+    (testing "the focus reads it again with the path list, and asks the server to check it"
+      (is (= [{:op :paths} {:op :read-settings} {:op :check-settings}] (sent (run (:state r) [:focus])))))
     (testing "rename and evaluation refuse it with a toast"
       (doseq [id [:rename-file :eval-form :eval-top-form :eval-file :show-docs]]
         (let [done (run (:state r) [:command {:id id}])]
           (is (= [] (sent done)) id)
           (is (= :toast (ffirst (:fx done))) id))))))
+
+(deftest settings-that-changed
+  (let [s (:state (run steps/initial-state [:connected]))
+        r (run s [:message (p/encode (p/event :settings {:config {:preset "ocean"} :assistant {:model "m"}
+                                                         :problems ["one"]}))])]
+    (testing "they are stored, and each problem is a warning toast"
+      (is (= {:preset "ocean"} (get-in r [:state :config])))
+      (is (= {:model "m"} (get-in r [:state :assistant-settings])))
+      (is (= 1 (count (filter #(= :toast (first %)) (:fx r))))))
+    (testing "the path list is asked for again, since the skipped folders may have changed"
+      (is (= [{:op :paths}] (sent r))))))
 
 (deftest a-refresh-sends-the-versions-it-holds
   (let [s (opened "(ns a)")

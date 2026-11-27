@@ -85,6 +85,12 @@
   The fonts are then the preset's own."
   {:preset "default"})
 
+(def default-files
+  "The settings of the file list when the settings file names none.
+  `:skip` names the folders the user skips, in addition to
+  [[bare-edit.skip/always-skipped]]."
+  {:skip []})
+
 (def default-assistant
   "The assistant's settings when the settings file names none.
   `:key-env` names the environment variable that holds the API key, never the key.
@@ -116,6 +122,7 @@
    :completions {:request {:prefix :string :ns :ns}                      :reply #{:candidates}}
    :lookup      {:request {:path :string :sym :string :ns :ns}           :reply #{:info}}
    :config      {:request {}                                             :reply #{:config :assistant :problems}}
+   :check-settings {:request {}                                          :reply #{}}
    :read-settings {:request {}                                           :reply #{:text :version}}
    :save-settings {:request {:text :string :version :version}            :reply #{:version}}
    :project     {:request {}                                             :reply #{:name}
@@ -133,8 +140,9 @@
   The events of the assistant each hold the `:call` they belong to, the id of
   its `:assistant/call` request: `:assistant/move` with `:move`, `:assistant/text` with the
   next piece of `:text`, `:assistant/suggestion-follows`, `:assistant/suggestion` with
-  `:suggestion`, and `:assistant/point` with `:point`."
-  #{:out :assistant/move :assistant/text :assistant/suggestion-follows
+  `:suggestion`, and `:assistant/point` with `:point`. `:settings` tells every open page
+  that the settings changed, and carries them as a `:config` reply does."
+  #{:out :settings :assistant/move :assistant/text :assistant/suggestion-follows
     :assistant/suggestion :assistant/point})
 
 ;; ── Building messages ───────────────────────────────────────────────────────

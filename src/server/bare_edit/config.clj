@@ -3,10 +3,12 @@
   The file is `~/.config/bareedit/config.edn`, one per user, for every project. It holds a
   `:theme` map with a `:preset`, and optionally a `:ui-font-size`, a `:ruler`, a
   `:font-family`, a `:font-size` and the `:syntax` colours for light and dark mode. It may
-  hold an `:assistant` map, the settings of the assistant. A missing file or
+  hold a `:files` map, the settings of the file list, and an `:assistant` map, the settings
+  of the assistant. A missing file or
   key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
   (:require [bare-edit.protocol :as p]
+            [bare-edit.skip :as skip]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -49,9 +51,11 @@
 (def rules
   "What the file may hold, as nested rules keyed like the file.
   A rule with `:keys` is a map whose keys have rules of their own. Any other rule is a value,
-  with the test `:valid?` it must pass and `:must`, what it must be. A font list and a
-  colour must not hold `;`, `{` or `}`, since they go into a CSS declaration. `:syntax`
-  overrides the theme's syntax colours, for `:light` and `:dark` mode apart."
+  with the test `:valid?` it must pass and `:must`, what it must be. A value rule may also
+  hold `:each`, a rule for each item of the value, so a wrong item is left out and named in
+  a problem while the others are kept. A font list and a colour must not hold `;`, `{` or
+  `}`, since they go into a CSS declaration. `:syntax` overrides the theme's syntax
+  colours, for `:light` and `:dark` mode apart."
   {:theme {:keys {:preset      {:valid? presets
                                 :must   (str "one of " (str/join ", " (map pr-str (sort presets))))}
                   :ui-font-size (let [{:keys [min max]} p/ui-font-sizes]
@@ -66,6 +70,10 @@
                                 :must   "a number of pixels, such as 14"}
                   :syntax      {:keys {:light mode-colours
                                        :dark  mode-colours}}}}
+   :files {:keys {:skip {:valid? vector?
+                         :must   "a vector of folders, such as [\"out\" \"./resources/public/js\"]"
+                         :each   {:valid? #(some? (skip/rule %))
+                                  :must   "a folder in the project, such as \"out\" or \"./resources/public/js\""}}}}
    :assistant {:keys {:model      {:valid? #(and (string? %) (not (str/blank? %)))
                                    :must   "a model name, such as \"claude-opus-5-5\""}
                       :key-env    {:valid? #(and (string? %) (re-matches #"[A-Za-z_][A-Za-z0-9_]*" %))
@@ -94,7 +102,7 @@
 (defn- check-map
   "The check of the map `m` at `path` in the file against `rules`, the rules of its keys.
   Returns `{:value value :problems problems}`: `value` holds what passed, and each other
-  key or value is a problem, named by its `:path` in the file."
+  key, value or item is a problem, named by its `:path` in the file."
   [rules m path]
   (reduce (fn [acc [k v]]
             (let [p    (conj path k)
@@ -109,6 +117,13 @@
                     (-> acc (assoc-in [:value k] (:value sub)) (update :problems into (:problems sub))))
                   (update acc :problems conj {:problem :invalid :path p :value v :must "a map"}))
 
+                (and (:each rule) ((:valid? rule) v))
+                (let [{:keys [valid? must]} (:each rule)]
+                  (-> acc
+                      (assoc-in [:value k] (filterv valid? v))
+                      (update :problems into (for [item v :when (not (valid? item))]
+                                               {:problem :invalid :path p :value item :must must}))))
+
                 ((:valid? rule) v)
                 (assoc-in acc [:value k] v)
 
@@ -120,13 +135,15 @@
 (defn- defaults
   "The default settings, with `problems`."
   [problems]
-  {:config p/default-config :assistant p/default-assistant :problems problems})
+  {:config p/default-config :files p/default-files :assistant p/default-assistant :problems problems})
 
 (defn check
   "The settings in `text`, the file's text, or `nil` when there is no file.
-  Returns `{:config config :assistant assistant :problems problems}`. `config` is the
-  `:theme` the file gives, checked against [[rules]], over the `:preset` of
-  [[bare-edit.protocol/default-config]]. `assistant` is the `:assistant` map the file
+  Returns `{:config config :files files :assistant assistant :problems problems}`. `config`
+  is the `:theme` the file gives, checked against [[rules]], over the `:preset` of
+  [[bare-edit.protocol/default-config]]. `files` is the `:files` map the file gives,
+  checked, over [[bare-edit.protocol/default-files]], so its `:skip` holds only the
+  folders the file names. `assistant` is the `:assistant` map the file
   gives, checked, over [[bare-edit.protocol/default-assistant]]. Prices for a model are
   added to the default ones.
   `problems` is a vector of maps, one for each thing that was ignored, named by
@@ -143,6 +160,7 @@
       :else                 (let [{:keys [value problems]} (check-map rules data [])
                                   assistant (:assistant value)]
                               {:config    (merge p/default-config (:theme value))
+                               :files     (merge p/default-files (:files value))
                                :assistant (-> (merge p/default-assistant (dissoc assistant :prices))
                                               (update :prices merge (:prices assistant)))
                                :problems  problems}))))

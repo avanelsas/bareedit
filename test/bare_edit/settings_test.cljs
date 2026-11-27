@@ -1,6 +1,7 @@
 (ns bare-edit.settings-test
   "Tests the text of a new settings file against BareDOM's own preset values."
   (:require [bare-edit.protocol :as p]
+            [bare-edit.skip :as skip]
             [bare-edit.settings :as settings]
             [cljs.reader :as reader]
             [clojure.string :as str]
@@ -22,6 +23,11 @@
         (is (= 16 (:font-size theme)))))
     (testing "with the comment marks taken off, it holds the assistant's default settings"
       (is (= p/default-assistant (:assistant (reader/read-string (uncommented text))))))
+    (testing "with the comment marks taken off, it skips no folder beyond those skipped always"
+      (is (= p/default-files (:files (reader/read-string (uncommented text))))))
+    (testing "it names the folders skipped always"
+      (doseq [f skip/always-skipped]
+        (is (str/includes? text (pr-str f)) f)))
     (testing "it names every preset"
       (doseq [nm ["aurora" "default" "forest" "mono-ai" "neo-brutalist" "ocean" "sunset" "warm-mineral"]]
         (is (str/includes? text (pr-str nm)) nm)))))

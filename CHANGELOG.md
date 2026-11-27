@@ -44,6 +44,18 @@ and connects again after a lost connection.
 - **Select next occurrence** (`Mod-d`). Each press adds the next occurrence of the
   selection as another selection, so typing changes them all.
 
+### Changed
+
+- **The file tree shows every file,** hidden files and those git ignores included, such as a
+  blog's drafts. Only the folders that tools generate are left out: `.git`, `node_modules`,
+  `target`, `.cpcache`, `.shadow-cljs`, `.clj-kondo/.cache`, `.lsp/.cache` and
+  `.calva/output-window`, wherever they are in the project. Name more under `:files :skip`
+  in the settings file. A folder named there matches at any depth, or only at the root when
+  it starts with `./`. Find and the assistants see the same files.
+- **Settings edited in another editor apply when the window gets focus,** in every open
+  editor window, without reloading the page. A save from Open settings also reaches every
+  window.
+
 ### Fixed
 
 - **A lost connection is tried again.** After the computer sleeps, the page connects to

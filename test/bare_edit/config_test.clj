@@ -106,3 +106,21 @@
     (is (= [[:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
             [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
            (map (juxt :problem :path) problems)))))
+
+(deftest skipped-folders
+  (testing "with nothing set, the file skips no folder"
+    (doseq [text [nil "" "{}" "{:theme"]]
+      (is (= p/default-files (:files (config/check text))))))
+  (testing "the folders the file names are kept as it names them"
+    (let [{:keys [files problems]} (config/check "{:files {:skip [\"out\" \"./resources/public/js\"]}}")]
+      (is (= [] problems))
+      (is (= ["out" "./resources/public/js"] (:skip files)))))
+  (testing "a wrong folder is left out and named, and the others are kept"
+    (let [{:keys [files problems]} (config/check "{:files {:skip [\"out\" \"/etc\" \"./js\"]}}")]
+      (is (= ["out" "./js"] (:skip files)))
+      (is (= ["Ignored :files :skip \"/etc\" in config.edn: it must be a folder in the project, such as \"out\" or \"./resources/public/js\"."]
+             (map config/problem-text problems)))))
+  (testing "a folder outside the project, one that names no folder or a value that is no vector is a problem"
+    (are [v] (= [[:invalid [:files :skip]]]
+                (map (juxt :problem :path) (:problems (config/check (str "{:files {:skip " v "}}")))))
+      "[\"/etc\"]" "[\"../other\"]" "[\"a/../../b\"]" "[\" \"]" "[\"./\"]" "\"out\"" "[:out]")))

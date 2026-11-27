@@ -68,7 +68,7 @@ The find bar opens at the bottom of the editor, so it never covers the text. Sel
 
 ## Files
 
-- **The tree** lists the project's files. In a git repository, git decides which. Otherwise the editor skips `.git`, `node_modules`, `target`, `.cpcache` and `.shadow-cljs`. A folder that cannot be read is left out, and a warning names it.
+- **The tree** lists every file of the project, hidden files and those git ignores included, except in the folders that tools generate, such as `.git`, `node_modules` and `target`. Name more such folders under `:files :skip` in [Settings](#settings). A folder that cannot be read is left out, and a warning names it.
 - **New file** asks for a path, and the file is written at the first save. **Rename file** (`F2`) moves the open file.
 - **Changes on disk.** When the window gets focus, open files are checked. A file changed elsewhere reloads, or the editor asks whether to keep your changes or take the disk's.
 
@@ -198,12 +198,13 @@ Only at Code does an answer hold an edit to your file.
 
 ## Settings
 
-Run **Open settings** from the command palette. It opens the settings file, `~/.config/bareedit/config.edn`, one for every project, with every setting and its default value as a comment. Saving applies it at once.
+Run **Open settings** from the command palette. It opens the settings file, `~/.config/bareedit/config.edn`, one for every project, with every setting and its default value as a comment. Saving applies it at once, in every open editor window.
 
 - **`:preset`** is the colour theme: `default`, `ocean`, `forest`, `sunset`, `neo-brutalist`, `aurora`, `mono-ai` or `warm-mineral`. Each has light and dark colours, and the system setting picks between them.
 - **`:ui-font-size`** scales the whole interface, keeping each part's size relative to the others. Without it, the browser's default is used, normally 16.
 - **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
+- **`:files`** holds `:skip`, the folders whose files the file list, Find and the assistants leave out, such as `["out" "resources/public/js"]`. A name or path matches wherever it is in the project, at whole folders, so `"resources/public/js"` also skips `app/resources/public/js`. One that starts with `./` matches only at the root, so `"./out"` is only the `out` at the top. A `/` at the end changes nothing. They are added to the folders skipped always, which hold what tools generate: `.git`, `node_modules`, `target`, `.cpcache`, `.shadow-cljs`, `.clj-kondo/.cache`, `.lsp/.cache` and `.calva/output-window`, wherever they are, so a subproject's caches are skipped too. Every other file is shown, hidden files and those git ignores too.
 - **`:assistant`** holds the settings of every assistant: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl`, the `:never-send` file patterns and the `:prices` per model for the cost line. Each is shown in the file with its default.
 - **`:syntax`** overrides the colours `:comment`, `:keyword`, `:string`, `:constant`, `:function`, `:type` and `:tag`, each a CSS colour, under `:light` and `:dark` apart.
-- A wrong value or an unknown key is ignored, and a warning says so. After editing the file in another editor, reload the page (`Mod-r`).
+- A wrong value, an unknown key or a wrong folder under `:skip` is ignored, and a warning says so. The rest of the file still applies. After editing the file in another editor, switch back to the editor window: the file is checked when the window gets focus.
