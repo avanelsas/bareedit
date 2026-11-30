@@ -22,6 +22,8 @@
         (is (= 16 (:font-size theme)))))
     (testing "with the comment marks taken off, it holds the assistant's default settings"
       (is (= p/default-assistant (:assistant (reader/read-string (uncommented text))))))
+    (testing "with the comment marks taken off, it shows no folder git ignores"
+      (is (= p/default-files (:files (reader/read-string (uncommented text))))))
     (testing "it names every preset"
       (doseq [nm ["aurora" "default" "forest" "mono-ai" "neo-brutalist" "ocean" "sunset" "warm-mineral"]]
         (is (str/includes? text (pr-str nm)) nm)))))

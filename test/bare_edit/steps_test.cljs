@@ -47,7 +47,7 @@
 (deftest the-look-and-feel
   (let [r (run steps/initial-state [:connected])
         s (:state r)]
-    (testing "it is asked for on connecting, until it arrives"
+    (testing "it is asked for on connecting"
       (is (some #{[:send {:op :config :id 2}]} (:fx r))))
     (let [r2 (run s (reply-to (update r :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
                               :ok {:config {:preset "ocean" :font-size 14} :assistant {:model "m"}
@@ -55,9 +55,16 @@
       (testing "the reply is stored, and each problem is a warning toast"
         (is (= {:preset "ocean" :font-size 14} (get-in r2 [:state :config])))
         (is (= [[:toast :warning "one"] [:toast :warning "two"]] (:fx r2))))
-      (testing "connecting again does not ask again"
-        (let [r3 (run (:state r2) [:disconnected] [:connected])]
-          (is (not-any? #(= :config (:op (second %))) (:fx r3)))))
+      (testing "the focus asks again, and the same problems do not show again"
+        (let [r3 (run (:state r2) [:focus])
+              again (fn [problems]
+                      (:fx (run (:state r3) (reply-to (update r3 :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
+                                                      :ok {:config {:preset "ocean"} :assistant {:model "m"}
+                                                           :problems problems}))))]
+          (is (some #(= :config (:op (second %))) (:fx r3)))
+          (is (= [] (again ["one" "two"])))
+          (testing "changed problems show"
+            (is (= [[:toast :warning "three"]] (again ["three"]))))))
       (testing "the assistant's settings are stored with it"
         (is (= {:model "m"} (get-in r2 [:state :assistant-settings])))))
     (testing "a page that carries the look still asks, for the assistant's settings"
@@ -189,7 +196,8 @@
 (defn- read-reply
   "The `:message` event answering the last read `r` sent, with `text` at version `version`."
   [r text version]
-  (reply-to r :ok {:files {"src/a.clj" {:text text :version version}}}))
+  (let [[_ req] (last (filter (fn [[kind req]] (and (= :send kind) (= :read (:op req)))) (:fx r)))]
+    [:message (p/encode (p/reply (:id req) :ok {:files {"src/a.clj" {:text text :version version}}}))]))
 
 (deftest questions
   (let [s (assoc (typed (opened "(ns a)") "(ns a) mine") :pending {})
@@ -297,7 +305,7 @@
   (let [s (:state (run (typed (opened "(ns a)") "(ns a) mine") [:command (command :file-palette)]))]
     (testing "a file changed on disk while the palette is open closes the palette"
       (let [r (run s [:focus])
-            r (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:text "(ns a) disk" :version "v2"}}}))]
+            r (run (:state r) (read-reply r "(ns a) disk" "v2"))]
         (is (= :disk-change (:kind (first (get-in r [:state :questions])))))
         (is (nil? (get-in r [:state :palette])))))
     (testing "a pick while a question is open does nothing"
@@ -638,13 +646,13 @@
     (testing "saving sends the text with the version it was read with"
       (is (= [{:op :save-settings :text "{}" :version "v0"}]
              (sent (run (:state r) [:command {:id :save}])))))
-    (testing "a saved file asks for the look again, and not for the path list"
+    (testing "a saved file asks for the settings again, and for the path list, since the folders shown may have changed"
       (let [saving (run (:state r) [:command {:id :save}])
             saved  (run (:state saving) (reply-to saving :ok {:version "v1"}))]
         (is (= "v1" (get-in saved [:state :buffers 1 :disk-version])))
-        (is (= [{:op :config}] (sent saved)))))
-    (testing "the focus reads it again with the path list"
-      (is (= [{:op :paths} {:op :read-settings}] (sent (run (:state r) [:focus])))))
+        (is (= [{:op :config} {:op :paths}] (sent saved)))))
+    (testing "the focus reads it again with the path list, and asks for the settings"
+      (is (= [{:op :paths} {:op :read-settings} {:op :config}] (sent (run (:state r) [:focus])))))
     (testing "rename and evaluation refuse it with a toast"
       (doseq [id [:rename-file :eval-form :eval-top-form :eval-file :show-docs]]
         (let [done (run (:state r) [:command {:id id}])]

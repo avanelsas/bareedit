@@ -3,6 +3,7 @@
   A file's version is the SHA-256 of its bytes, or `:absent` when it does not exist. A save
   states the version it expects, so it never overwrites a change made outside the editor."
   (:require [bare-edit.paths :as paths]
+            [bare-edit.folders :as folders]
             [babashka.fs :as fs]
             [babashka.process :as process]
             [clojure.string :as str])
@@ -25,22 +26,6 @@
 
 ;; ── The path list ──────────────────────────────────────────────────────────
 
-(def skipped
-  "The folders the walk skips outside a git repository, since they hold generated files."
-  #{".git" "node_modules" "target" ".cpcache" ".shadow-cljs"})
-
-(defn- git-paths
-  "The paths git knows in the repository at `root`, or `nil` when `root` is not in one.
-  These are the tracked files plus the untracked files that are not ignored, so the
-  project's own `.gitignore` decides what is left out. The `-z` flag keeps paths with
-  special characters intact. A merge conflict can list a path twice. Throws when the `git`
-  program cannot be run."
-  [root]
-  (let [{:keys [exit out]} (process/shell {:dir (str root) :out :string :err :string :continue true}
-                                          "git" "ls-files" "-z" "-co" "--exclude-standard")]
-    (when (zero? exit)
-      (remove str/blank? (str/split out #"\u0000")))))
-
 (defn- git
   "Runs git with `args` in the repository at `root`, and returns `{:exit :out}`."
   [root & args]
@@ -55,10 +40,10 @@
   "What changed in the project at `root` since its last commit, as git sees it.
   Returns `{:paths :diff :texts}`: the paths of the changed and the new files, in order,
   the diff of the changed ones since the last commit, with a line for each new one, and
-  the text of each that is still on disk, by path. A path for which `skip?` is true is left
-  out of all three, such as a file that is never sent. Returns `{:unavailable why}` when
-  `root` is in no git repository, or the repository has no commit yet."
-  [root skip?]
+  the text of each that is still on disk, by path. A path for which `never-send?` is true
+  is left out of all three. Returns `{:unavailable why}` when `root` is in no git
+  repository, or the repository has no commit yet."
+  [root never-send?]
   (cond
     (not (zero? (:exit (git root "rev-parse" "--is-inside-work-tree"))))
     {:unavailable "This project is not a git repository, so it has no changes to review."}
@@ -67,8 +52,8 @@
     {:unavailable "This repository has no commit yet, so there is nothing to compare with."}
 
     :else
-    (let [changed (remove skip? (zero-split (:out (git root "diff" "HEAD" "--name-only" "-z"))))
-          added (remove skip? (zero-split (:out (git root "ls-files" "--others" "--exclude-standard" "-z"))))
+    (let [changed (remove never-send? (zero-split (:out (git root "diff" "HEAD" "--name-only" "-z"))))
+          added (remove never-send? (zero-split (:out (git root "ls-files" "--others" "--exclude-standard" "-z"))))
           diff (if (seq changed) (:out (apply git root "diff" "HEAD" "--" changed)) "")
           paths (vec (distinct (concat changed added)))]
       {:paths paths
@@ -85,33 +70,58 @@
        (catch java.io.IOException _ nil)))
 
 (defn- walked
-  "Every regular file under the folder `root`, and every folder the walk could not list.
-  Returns `{:paths :unreadable}`, both project-relative, with `\".\"` for `root` itself. The
-  walk does not descend into the [[skipped]] folders or follow symlinked folders. A folder
-  it cannot list is left out, and the rest of the walk goes on."
-  [root]
+  "Every regular file under the folder `dir`, and every folder the walk could not list.
+  `dir` is project-relative, `\".\"` for the project at `root` itself. Returns
+  `{:paths :unreadable}`, both project-relative. The walk does not descend into the folders
+  of [[folders/skipped]], or follow symlinked folders. A folder it cannot list is left out,
+  and the rest of the walk goes on."
+  [root dir]
   (let [root (fs/canonicalize root)
         rel  (fn [p] (let [r (paths/relative root p)] (if (= "" r) "." r)))]
     (letfn [(walk [found dir]
               (if-let [listed (entries dir)]
                 (reduce (fn [found p]
                           (cond (fs/directory? p {:nofollow-links true})
-                                (cond-> found (not (skipped (str (fs/file-name p)))) (walk p))
+                                (cond-> found (not (folders/matches? folders/skipped (rel p))) (walk p))
                                 (fs/regular-file? p) (update found :paths conj (rel p))
                                 :else                found))
                         found listed)
                 (update found :unreadable conj (rel dir))))]
-      (walk {:paths [] :unreadable []} root))))
+      (walk {:paths [] :unreadable []} (fs/path root dir)))))
+
+(defn- git-paths
+  "The paths git knows in the repository at `root`, or `nil` when `root` is not in one.
+  These are the tracked files plus the untracked files that are not ignored, so the
+  project's own `.gitignore` decides what is left out. The `-z` flag keeps paths with
+  special characters intact. A merge conflict can list a path twice. Throws when the `git`
+  program cannot be run."
+  [root]
+  (let [{:keys [exit out]} (git root "ls-files" "-z" "-co" "--exclude-standard")]
+    (when (zero? exit)
+      (zero-split out))))
+
+(defn- ignored-folders
+  "The folders git ignores in the repository at `root`, project-relative.
+  Git names each ignored folder once, at the top, and not the folders inside it."
+  [root]
+  (->> (zero-split (:out (git root "ls-files" "-z" "-o" "-i" "--exclude-standard" "--directory")))
+       (filter #(str/ends-with? % "/"))
+       (mapv #(subs % 0 (dec (count %))))))
 
 (defn listing
   "The files of the project at `root`, and the folders that could not be read.
   Returns `{:paths :unreadable}`, each a sorted vector of project-relative paths. In a git
-  repository, git lists the files and `:unreadable` is empty; otherwise the folder is
-  walked."
-  [root]
-  (let [{:keys [paths unreadable]} (if-let [listed (git-paths root)]
-                                     {:paths listed :unreadable []}
-                                     (walked root))]
+  repository, git lists the files, see [[git-paths]], and the folders it ignores that the
+  rules `shown` name are walked too, see [[ignored-folders]] and [[folders/matches?]].
+  Otherwise the folder is walked. Every walk is [[walked]]."
+  [root shown]
+  (let [{:keys [paths unreadable]}
+        (if-let [known (git-paths root)]
+          (let [walks (when (seq shown)
+                        (map #(walked root %) (filter #(folders/matches? shown %) (ignored-folders root))))]
+            {:paths      (into known (mapcat :paths) walks)
+             :unreadable (into [] (mapcat :unreadable) walks)})
+          (walked root "."))]
     {:paths      (->> paths
                       ;; drops tracked files deleted on disk, and symlinks that lead outside the project
                       (filter #(some-> (paths/resolve-in root %) fs/regular-file?))
@@ -128,12 +138,13 @@
 
 (defn texts
   "The text of each file of the project at `root` that a search reads, as `[path text]` pairs.
-  The files are those of [[listing]], in its order of paths. A file larger than
-  [[max-search-bytes]] is left out, and so is a binary file, one that holds a zero byte.
+  The files are those of [[listing]] with `shown`, in its order of paths. A file larger
+  than [[max-search-bytes]] is left out, and so is a binary file, one that holds a zero
+  byte.
   The pairs are read lazily, a chunk at a time, so a search that stops early reads few
   files past the last it needs."
-  [root]
-  (for [rel (:paths (listing root))
+  [root shown]
+  (for [rel (:paths (listing root shown))
         :let [file (paths/resolve-in root rel)]
         :when (and file (<= (fs/size file) max-search-bytes))
         :let [^bytes bs (fs/read-all-bytes file)]

@@ -85,6 +85,12 @@
   The fonts are then the preset's own."
   {:preset "default"})
 
+(def default-files
+  "The settings of the file list when the settings file names none.
+  `:show` names the folders git ignores whose files are listed anyway, as entries of
+  [[bare-edit.folders/rule]]."
+  {:show []})
+
 (def default-assistant
   "The assistant's settings when the settings file names none.
   `:key-env` names the environment variable that holds the API key, never the key.

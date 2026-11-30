@@ -106,3 +106,21 @@
     (is (= [[:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
             [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
            (map (juxt :problem :path) problems)))))
+
+(deftest shown-folders
+  (testing "with nothing set, the file shows no ignored folder"
+    (doseq [text [nil "" "{}" "{:theme"]]
+      (is (= p/default-files (:files (config/check text))))))
+  (testing "the folders the file names are kept as it names them"
+    (let [{:keys [files problems]} (config/check "{:files {:show [\"drafts\" \"./notes\"]}}")]
+      (is (= [] problems))
+      (is (= ["drafts" "./notes"] (:show files)))))
+  (testing "a wrong folder is left out and named, and the others are kept"
+    (let [{:keys [files problems]} (config/check "{:files {:show [\"drafts\" \"/etc\" \"./notes\"]}}")]
+      (is (= ["drafts" "./notes"] (:show files)))
+      (is (= ["Ignored :files :show \"/etc\" in config.edn: it must be a folder in the project, such as \"drafts\" or \"./notes\"."]
+             (map config/problem-text problems)))))
+  (testing "a folder outside the project, one that names no folder or a value that is no vector is a problem"
+    (are [v] (= [[:invalid [:files :show]]]
+                (map (juxt :problem :path) (:problems (config/check (str "{:files {:show " v "}}")))))
+      "[\"/etc\"]" "[\"../other\"]" "[\"a/../../b\"]" "[\" \"]" "[\"./\"]" "\"out\"" "[:out]")))

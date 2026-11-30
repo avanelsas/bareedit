@@ -45,7 +45,8 @@
   [[find-defaults]], or `nil`. `:assistant` is the open exploration session, see
   [[bare-edit.assistant.session]], or `nil`, `:assistant-pane` how its pane shows, and
   `:assistant-settings` the assistant's settings from the server, or `nil` until they
-  arrive. `:privacy-noted?` says whether the
+  arrive. `:settings-problems` holds the sentences the settings file's problems last gave,
+  so each shows once. `:privacy-noted?` says whether the
   pane has said what is sent to the model, which it does once per page."
   {:conn :connecting
    :reconnects 0
@@ -71,6 +72,7 @@
    :assistant nil
    :assistant-pane nil
    :assistant-settings nil
+   :settings-problems []
    :privacy-noted? false})
 
 (def effect-kinds
@@ -418,9 +420,10 @@
          path)))
 
 (defn refresh
-  "Returns the result `r` with requests for the path list and the open files from disk.
-  Every open file is read in one request, so changes made outside the editor show. This
-  runs on connecting and when the window gets focus. A file with a read waiting for its
+  "Returns the result `r` with requests for the path list, the open files and the settings.
+  Every open file is read in one request, so changes made outside the editor show, and the
+  settings are asked for, so a settings file edited elsewhere applies. This runs on
+  connecting and when the window gets focus. A file with a read waiting for its
   reply is left out. A file still loading is read too when its read was lost with the
   connection, so the tab does not wait forever. Before the connection opens, there is
   nothing to refresh."
@@ -429,8 +432,9 @@
     r
     (let [reading (being-read s)
           paths (->> (vals (:buffers s)) (map :path) (remove reading) distinct vec)]
-      (cond-> (send r :paths {})
-        (seq paths) (read-paths paths)))))
+      (-> (send r :paths {})
+          (cond-> (seq paths) (read-paths paths))
+          (send :config {})))))
 
 (defn save-buffer
   "Returns the result `r` with a save of the buffer `id` to send.
@@ -711,9 +715,12 @@
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))
 
-(defmethod on-reply :config [r _req {:keys [status config assistant problems message]}]
+(defmethod on-reply :config [{s :state :as r} _req {:keys [status config assistant problems message]}]
+  ;; the settings are asked for on every refresh, so their problems show only when they change
   (if (= :ok status)
-    (reduce #(toast %1 :warning %2) (change r assoc :config config :assistant-settings assistant) problems)
+    (reduce #(toast %1 :warning %2)
+            (change r assoc :config config :assistant-settings assistant :settings-problems problems)
+            (when (not= problems (:settings-problems s)) problems))
     (toast r :error message)))
 
 (defmethod on-reply :project [r _req {:keys [status name read-only]}]
@@ -871,9 +878,9 @@
 (defmethod on-reply :save [r req reply] (saved r req reply))
 
 (defmethod on-reply :save-settings [r req {:keys [status] :as reply}]
-  ;; a saved settings file changes the look at once
+  ;; a saved settings file changes the look and the folders shown at once
   (cond-> (saved r req reply)
-    (= :ok status) (send :config {})))
+    (= :ok status) (-> (send :config {}) (send :paths {}))))
 
 (defmethod on-reply :search [{s :state :as r} _req {:keys [id status matches more message]}]
   ;; only the reply to the newest search counts, see refresh-project
@@ -965,10 +972,8 @@
         (toast :error "Disconnected from bareedit. Restart it to keep editing."))))
 
 (defmethod step :connected [{s :state :as r} _]
-  ;; each is asked for until it arrives, so the look and feel's problems show once; the
-  ;; page may carry the look already, but the assistant's settings come only with the reply
+  ;; the refresh asks for the settings, and the project's name is asked for until it arrives
   (cond-> (-> r (change assoc :conn :open :reconnects 0) refresh)
-    (or (nil? (:config s)) (nil? (:assistant-settings s))) (send :config {})
     (nil? (:project s))          (send :project {})
     (= :reconnecting (:conn s))  (toast :info "Reconnected to bareedit.")))
 

@@ -66,6 +66,14 @@
     (concat (block light-open (:light syntax) "}")
             (block dark-open (:dark syntax) "}}"))))
 
+(defn- show-lines
+  "The lines of the settings file that explain the folders git ignores to show, as comments."
+  []
+  [" ;; In a git repository, the file list leaves out what .gitignore ignores. Name an"
+   " ;; ignored folder under :show to list its files anyway, such as \"drafts\", which"
+   " ;; matches wherever it is, or \"./drafts\", which matches only at the root."
+   (str " ;; :files {:show " (pr-str (:show p/default-files)) "}")])
+
 (def ^:private assistant-keys
   "The settings of the assistant, in the order the settings file shows them."
   [:model :key-env :effort :talk-limit :cache-ttl :never-send :prices])
@@ -92,7 +100,8 @@
   "The text of a new settings file for the preset named `preset`.
   Without `preset`, it is BareDOM's default preset. Only `:preset` is set. Every other
   setting is a comment with the preset's value, since a set colour or font stays when the
-  preset changes. The assistant's settings follow, as comments with their defaults."
+  preset changes. The settings of the file list and of the assistant follow, as comments
+  with their defaults."
   ([] (default-text theme/default-preset))
   ([preset]
    (let [{:keys [font-family font-size syntax]} (preset-values preset)]
@@ -126,6 +135,8 @@
        (map #(str "  ;; " %) (colour-lines syntax))
        ["  }"
         ""]
+       (show-lines)
+       [""]
        (assistant-lines)
        ["}"
         ""])))))

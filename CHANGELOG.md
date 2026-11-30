@@ -7,6 +7,19 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Folders git ignores can be shown.** Name them under `:files :show` in the settings file,
+  such as `"drafts"`, and the file tree, Find and the assistants list their files. A folder
+  named there matches at any depth, or only at the root when it starts with `./`. Outside a
+  git repository, the tree now also skips `.clj-kondo/.cache`, `.lsp/.cache` and
+  `.calva/output-window`.
+
+### Changed
+
+- **Settings edited in another editor apply when the window gets focus,** without reloading
+  the page.
+
 ## [0.5.0] - 2026-11-30
 
 BareEdit gains four assistants that work with Claude, to explore an idea, write its spec, plan

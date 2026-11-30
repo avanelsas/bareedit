@@ -11,6 +11,7 @@
             [bare-edit.assistants :as assistants]
             [bare-edit.config :as config]
             [bare-edit.files :as files]
+            [bare-edit.folders :as folders]
             [bare-edit.nrepl :as nrepl]
             [bare-edit.paths :as paths]
             [bare-edit.protocol :as p]
@@ -26,8 +27,10 @@
 
 (defmulti handle
   "The reply to `req`, a well-formed request, dispatched on its `:op`.
-  `ctx` holds the canonical project `:root` and the startup options, with the look and
-  feel file at `:config-file`. An operation without a method is answered `:unavailable`."
+  `ctx` holds the canonical project `:root` and the startup options, with the settings file
+  at `:config-file`. Each request reads that file anew, see [[settings-now]], so it applies the
+  settings as they are when it runs. An operation without a method is answered
+  `:unavailable`."
   (fn [_ctx req] (:op req)))
 
 (defmethod handle :default [_ctx {:keys [id op]}]
@@ -45,8 +48,14 @@
   (let [k ((or (:getenv ctx) #(System/getenv %)) (:key-env settings))]
     (when-not (str/blank? k) k)))
 
-(defmethod handle :config [{:keys [config-file] :as ctx} {:keys [id]}]
-  (let [{:keys [config assistant problems]} (config/check (config/read-file config-file))]
+(defn- settings-now
+  "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now.
+  See [[config/check]]."
+  [{:keys [config-file]}]
+  (config/check (config/read-file config-file)))
+
+(defmethod handle :config [ctx {:keys [id]}]
+  (let [{:keys [config assistant problems]} (settings-now ctx)]
     (p/reply id :ok {:config    config
                      :assistant (assoc assistant :has-key (some? (api-key ctx assistant)))
                      :problems  (mapv config/problem-text problems)})))
@@ -83,8 +92,14 @@
 (defmethod handle :project [{:keys [root]} {:keys [id]}]
   (p/reply id :ok {:name (str (fs/file-name root))}))
 
-(defmethod handle :paths [{:keys [root]} {:keys [id]}]
-  (p/reply id :ok (select-keys (files/listing root) [:paths :unreadable])))
+(defn- shown
+  "The rules of the folders git ignores that the checked settings `checked` show.
+  They are named under `:files :show`, see [[folders/rule]]."
+  [checked]
+  (folders/rules (:show (:files checked))))
+
+(defmethod handle :paths [{:keys [root] :as ctx} {:keys [id]}]
+  (p/reply id :ok (select-keys (files/listing root (shown (settings-now ctx))) [:paths :unreadable])))
 
 (defmethod handle :read [{:keys [root]} {:keys [id known] rels :paths}]
   (if-let [bad (outside root rels)]
@@ -101,15 +116,15 @@
         (p/failure id :conflict (str path " changed on disk since it was loaded."
                                      (when (= :absent conflict) " It no longer exists.")))))))
 
-(defmethod handle :git/changes [{:keys [root config-file]} {:keys [id]}]
-  (let [never-send (:never-send (:assistant (config/check (config/read-file config-file))))
+(defmethod handle :git/changes [{:keys [root] :as ctx} {:keys [id]}]
+  (let [never-send (:never-send (:assistant (settings-now ctx)))
         {:keys [unavailable] :as found} (files/changes root #(privacy/never-send never-send %))]
     (if unavailable
       (p/failure id :unavailable unavailable)
       (p/reply id :ok found))))
 
-(defmethod handle :search [{:keys [root]} {:keys [id query]}]
-  (let [{:keys [problem] :as answer} (search/search query (files/texts root))]
+(defmethod handle :search [{:keys [root] :as ctx} {:keys [id query]}]
+  (let [{:keys [problem] :as answer} (search/search query (files/texts root (shown (settings-now ctx))))]
     (if problem
       (p/failure id :error problem)
       (p/reply id :ok answer))))
@@ -212,8 +227,9 @@
                                 (swap! assistant-calls dissoc k)
                                 (reply! (call-reply id built r)))}))))
 
-(defmethod handle :assistant/call [{:keys [root config-file assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
-  (let [settings (:assistant (config/check (config/read-file config-file)))
+(defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
+  (let [checked (settings-now ctx)
+        settings (:assistant checked)
         key (api-key ctx settings)
         data @assistant-data
         never-send (:never-send settings)
@@ -227,7 +243,7 @@
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
       (let [read-text (context/reader root (:buffers parts))
-            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root)))
+            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root (shown checked))))
                      :cache index-cache}
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project

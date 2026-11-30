@@ -4,6 +4,7 @@
             [bare-edit.search :as search]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
+            [babashka.process :as process]
             [babashka.http-client :as http]
             [babashka.http-client.websocket :as ws]
             [clojure.string :as str]
@@ -133,6 +134,24 @@
     (testing "a save from an older version is refused"
       (is (= :conflict (:status (ask :save-settings {:text "{:theme {}}" :version :absent}))))
       (is (= "{}" (slurp file))))))
+
+(deftest the-file-list-follows-the-settings-file
+  (let [root (fs/create-temp-dir)
+        file (str (fs/path (fs/create-temp-dir) "config.edn"))
+        ask  (fn [op args] (server/handle {:root (str root) :config-file file} (p/request op 1 args)))
+        paths #(:paths (ask :paths {}))]
+    (fs/create-dirs (fs/path root "drafts"))
+    (spit (str (fs/path root "drafts" "post.md")) "")
+    (spit (str (fs/path root ".gitignore")) "drafts/\n")
+    (process/shell {:dir (str root) :out :string :err :string} "git" "init" "-q")
+    (is (= [".gitignore"] (paths)))
+    (testing "a folder the file shows is listed by the next request, with no save in the editor"
+      (spit file "{:files {:show [\"drafts\"]}}")
+      (is (= [".gitignore" "drafts/post.md"] (paths))))
+    (testing "a save in the editor applies to the next request too"
+      (let [{:keys [version]} (ask :read-settings {})]
+        (is (= :ok (:status (ask :save-settings {:text "{}" :version version}))))
+        (is (= [".gitignore"] (paths)))))))
 
 (deftest pages-are-counted
   (let [after (fn [& events] (reduce server/pages-after {:open #{} :closes 0} events))]
