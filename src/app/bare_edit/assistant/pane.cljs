@@ -7,6 +7,7 @@
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
@@ -38,10 +39,11 @@
   - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
     that arrives now, from the call's scratch, where `:follows?` says a suggestion is
     on its way
-  - `{:row :points :call :recipe :scope :files :since :ids :checks :running? :stopped?}`,
+  - `{:row :points :call :recipe :scope :files :since :ids :checks :principles :running? :stopped?}`,
     a call that answers with points, with the ids of its points so far. `:checks` is the
     readiness of a review of the whole document, every check of the kind, see
-    [[bare-edit.documents/readiness]]. `:since` is the id of the review a review of the
+    [[bare-edit.documents/readiness]], and `:principles` how it stands against every
+    design principle, see [[bare-edit.assistant.principles/scorecard]]. `:since` is the id of the review a review of the
     changes follows, and `:latest?` says it is the one `yes all` answers. A call that failed shows only its note.
   - `{:row :note :note}`, a note of the editor
   - `{:row :cut}`, the line above which turns are no longer sent
@@ -70,15 +72,16 @@
               (for [call (:calls a)
                     :when (talk/points? (:recipe call))
                     :let [reply (talk/reply-of a (:id call))
-                          review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
+                          review (first (filter #(= (:id call) (:call %)) (:reviews a)))
+                          whole (when (not= :changes (:scope call)) review)]
                     :when (not (:error reply))]
                 {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
                  :scope (:scope call) :files (:files call) :lens (:lens call) :about (let [so (:scope-of call)]
                                              (if (:changes so) "changes since the last commit" (threads/about-text so)))
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
-                 :checks (when (and review (not= :changes (:scope call)))
-                           (documents/readiness (assistants/document (:kind a)) (:checks review)))
+                 :checks (when whole (documents/readiness (assistants/document (:kind a)) (:checks whole)))
+                 :principles (when whole (principles/scorecard (:principles whole)))
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
@@ -136,7 +139,8 @@
 
 (defn suggestion-view
   "The line of the suggestion `s` in the session `a`, with the whole change under it.
-  It names the section the change is in, or in code the file.
+  It names the section the change is in, or in code the file, and the design principle it
+  serves when it names one.
   An add shows its new text, a replace the old text struck through and then the new text,
   and a delete the old text struck through. Long text is folded unless `unfolded?`. A
   click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
@@ -150,6 +154,7 @@
       [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
        (str "#" id)]
       [:span (str (op-words op) " " (or section file))]
+      (when-let [p (:principle s)] [:span {:class "principle"} p])
       [:span {:class "fill"}]
       [:span {:class "answer"} (cond
                                  (and (= :point op) (= :pending status)) "(advice or no)"
@@ -196,31 +201,47 @@
        (str n (if (= 1 n) " point" " points"))])))
 
 (defn verdict-text
-  "The verdict over the readiness `checks`, each `{:check :holds}`, as a sentence.
-  It is computed from the checks, so it cannot disagree with them."
-  [checks]
-  (let [open (count (remove :holds checks))]
-    (if (zero? open)
-      "Done: every check holds."
-      (str "Not done yet: " open (if (= 1 open) " check is" " checks are") " open."))))
+  "The verdict over the readiness `checks` and the [[principles/scorecard]] `scores`, as a sentence.
+  A check that does not hold and a principle with a concern are open. A principle bent
+  on purpose, with its reason in the document, is the developer's decision and is not.
+  The verdict is computed from them, so it cannot disagree with them."
+  [checks scores]
+  (let [checks-open (count (remove :holds checks))
+        principles-open (count (filter principles/open? scores))
+        counted (fn [n one many] (when (pos? n) (str n " " (if (= 1 n) one many))))
+        open (remove nil? [(counted checks-open "check" "checks")
+                           (counted principles-open "principle" "principles")])]
+    (if (empty? open)
+      "Done: every check holds, and every principle holds or is bent on purpose."
+      (str "Not done yet: " (str/join " and " open) (if (= 1 (+ checks-open principles-open)) " is" " are") " open."))))
+
+(def ^:private state-marks
+  "The mark of each state of a principle in a scorecard."
+  {:holds "✓ " :bent "◇ " :concern "○ "})
 
 (defn- readiness-view
-  "The readiness `checks` of a review of the whole document: each with ✓ or ○, then the verdict."
-  [checks]
+  "The readiness of a review of the whole document, then its verdict.
+  It shows the `checks`, each with ✓ or ○, and the `scores` of the principles, each with
+  ✓, ◇ when bent on purpose, or ○, followed by its note."
+  [checks scores]
   [:div {:class "readiness"}
    [:div {:class "move"} "READY?"]
    (for [{:keys [check holds]} checks]
      [:div {:class "text"} (str (if holds "✓ " "○ ") check)])
-   [:div {:class "verdict"} (verdict-text checks)]])
+   (when (seq scores)
+     [:div {:class "move scorecard"} "PRINCIPLES"])
+   (for [{:keys [principle state note]} scores]
+     [:div {:class "text"} (str (state-marks state) principle (when (seq note) (str ": " note)))])
+   [:div {:class "verdict"} (verdict-text checks scores)]])
 
 (defn points-view
   "The view of the points row `r` of the session `a`: a review or an exit check, all at once.
   A header names it and counts its points. Each point shows its label, its sentence and
   its suggestion line. When it is the latest such row and has ended with points still
   pending, a footer names the answers. A review of the whole document ends with its
-  readiness checks and their verdict, see [[readiness-view]]. The suggestions use the
+  readiness checks, its principles and their verdict, see [[readiness-view]]. The suggestions use the
   pane's `unfolded` ids, and their controls call `dispatch`."
-  [a unfolded dispatch {:keys [ids checks running? stopped? latest?] :as r}]
+  [a unfolded dispatch {:keys [ids checks principles running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
@@ -236,7 +257,7 @@
        running? (waiting-view (:recipe r))
        stopped? [:div {:class "muted"} "(stopped)"])
      (when (seq checks)
-       (readiness-view checks))
+       (readiness-view checks principles))
      (when (and latest? (not running?) (seq pending))
        [:div {:class "points-foot"}
         (if (:lens r)

@@ -6,7 +6,8 @@ One JSON object in the given schema.
 - No two points with overlapping `find` text.
 - Firm tone: name the weak point plainly. No praise.
 - For scope "whole": `checks` has one item for each of the readiness checks above, in their order, with `check` the check's words exactly as listed and `holds` true when it holds. Give no verdict of your own.
-- For scope "changes": start from the diff, read the whole document, and do not raise what the diff did not touch. `checks` is empty.
+- For scope "whole": `principles` has one item for each design principle, in their order, with `principle` its name exactly as listed. `state` is `holds` when the document follows it, `bent` when it does not and the document's Decisions give the reason, and `concern` when it does not and no reason is given. `note` is one short sentence: the reason from Decisions for `bent`, what does not follow the principle for `concern`, and empty for `holds`.
+- For scope "changes": start from the diff, read the whole document, and do not raise what the diff did not touch. `checks` and `principles` are empty.
 
 # Edits
 

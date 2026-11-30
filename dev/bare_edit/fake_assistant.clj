@@ -8,6 +8,7 @@
   and an optional folder, the project. Without one, it makes a temporary project with a
   note in it."
   (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.request :as request]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
@@ -53,11 +54,21 @@
    (reply-stream {:move "challenge"
                   :text "\"My Markdown notes\" is wide. Is it all of them, or **only the parts you mark**?"
                   :suggestion {:section "The idea as first stated" :op "replace"
-                               :find "my Markdown notes" :text "the parts of my notes I mark"}})
+                               :find "my Markdown notes" :text "the parts of my notes I mark"
+                               :principle "Simplicity"}})
    (reply-stream {:move "reflect"
                   :text "The words \"a tool that\" add nothing to the idea. Shall I drop them?"
                   :suggestion {:section "The idea as first stated" :op "delete"
-                               :find "a tool that " :text ""}})])
+                               :find "a tool that " :text "" :principle nil}})])
+
+(def ^:private scores
+  "How every review of a whole document scores the principles.
+  One is a concern, one is bent on purpose, and the rest hold."
+  (for [n (principles/names)]
+    (case n
+      "Values not places" {:principle n :state "concern" :note "The cards are kept and changed in place."}
+      "Epochal time"      {:principle n :state "bent" :note "Decisions: one reader, so no versions."}
+      {:principle n :state "holds" :note ""})))
 
 (def exploration-review
   "The reply to every review of an exploration, with the readiness checks of the whole document.
@@ -65,11 +76,12 @@
   (reply-stream {:points [{:why "Simplicity" :point "The assumption the idea rests on is not written down."
                            :edit {:section "Assumptions" :op "add" :find ""
                                   :text "- I would mark the parts worth learning while I write."}}
-                          {:why "Complecting" :point "Two assumptions are braided in one."
+                          {:why "Decomplecting" :point "Two assumptions are braided in one."
                            :edit {:section "Assumptions" :op "add" :find ""
                                   :text "- Marking is cheap, and cards from marks are good."}}]
                  :checks [{:check "The problem statement is stable" :holds false}
-                          {:check "Each assumption is defended or dropped" :holds true}]}))
+                          {:check "Each assumption is defended or dropped" :holds true}]
+                 :principles scores}))
 
 (def exploration-exit-check
   "The reply to every exit check of an exploration: one thing from the chat it lacks."
@@ -83,19 +95,21 @@
   [(reply-stream {:move "restate"
                   :text "So the spec is for a tool that turns the parts of your notes you mark into cards."
                   :suggestion {:section "Purpose" :op "add" :find ""
-                               :text "Turn the parts of my Markdown notes that I mark into flashcards."}})
+                               :text "Turn the parts of my Markdown notes that I mark into flashcards."
+                               :principle nil}})
    (reply-stream {:move "ask"
                   :text "Before the behaviour: what does one marked part look like, as an EDN value?"
                   :suggestion nil})])
 
 (def spec-review
   "The reply to every review of a spec, with a point and its readiness checks."
-  (reply-stream {:points [{:why "Information first" :point "The behaviour is described before any data."
+  (reply-stream {:points [{:why "Data over functions over macros" :point "The behaviour is described before any data."
                            :edit {:section "Open questions" :op "add" :find ""
                                   :text "- What are three example values of a marked part?"}}]
                  :checks [{:check "No section is still empty" :holds false}
                           {:check "Data has example values for the core data" :holds false}
-                          {:check "Each Decision has its reason and the options rejected" :holds true}]}))
+                          {:check "Each Decision has its reason and the options rejected" :holds true}]
+                 :principles scores}))
 
 (def spec-exit-check
   "The reply to every exit check of a spec: one thing from the chat it lacks."
@@ -123,7 +137,8 @@
                   :experiment {:code "(merge-settings {:ruler 100 :colour :red})"
                                :why "Shows whether an unknown key is kept or dropped."}})
    (reply-stream {:text "Merge nested maps one level down, so a user's partial map keeps the other defaults."
-                  :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}})])
+                  :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"
+                               :principle "Data over functions over macros"}})])
 
 (def coding-review
   "The reply to every review of code: two points about merge-settings, with no edits."
@@ -150,7 +165,8 @@
   [(reply-stream {:move "restate"
                   :text "So the plan delivers flashcards from the parts of your notes you mark."
                   :suggestion {:section "Goal" :op "add" :find ""
-                               :text "Flashcards from the marked parts of my Markdown notes, reviewed in the editor."}})
+                               :text "Flashcards from the marked parts of my Markdown notes, reviewed in the editor."
+                               :principle nil}})
    (reply-stream {:move "ask"
                   :text "What is the riskiest part: finding the marks, or turning them into cards?"
                   :suggestion nil})])
@@ -171,7 +187,8 @@
                            :edit {:section "Open questions" :op "add" :find ""
                                   :text "- How do I check that step 1 is done?"}}]
                  :checks [{:check "The first step is the riskiest or least known, or a walking skeleton" :holds true}
-                          {:check "Each step says how to check it is done" :holds false}]}))
+                          {:check "Each step says how to check it is done" :holds false}]
+                 :principles scores}))
 
 (def plan-exit-check
   "The reply to every exit check of a plan: nothing the chat found is missing."

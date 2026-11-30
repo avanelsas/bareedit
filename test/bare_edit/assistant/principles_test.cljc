@@ -40,3 +40,14 @@
   (testing "its prompt lists only the practices, since every prompt opens with the principles"
     (is (= "- Idioms" (first (str/split (lenses/asks-text (lenses/lens :principles)) #":"))))
     (is (not-any? #(str/includes? (lenses/asks-text (lenses/lens :principles)) (str "- " % ":")) (principles/names)))))
+
+(deftest the-scorecard-of-a-review
+  (let [card (principles/scorecard [{:principle "Simplicity" :state "holds" :note ""}
+                                    {:principle "Epochal time" :state "bent" :note "One reader."}])]
+    (testing "every principle, in order, with its state as a keyword"
+      (is (= (principles/names) (map :principle card)))
+      (is (= {:principle "Epochal time" :state :bent :note "One reader."} (nth card 5))))
+    (testing "a principle the model left out is a concern, so the verdict cannot skip it"
+      (is (= :concern (:state (second card))))
+      (is (= 5 (count (filter principles/open? card)))))))
+

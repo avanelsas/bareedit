@@ -57,7 +57,8 @@
   review of code, each when the call has one. Every reference is filled in:
   `:ref/headings` becomes the section headings of the kind's template, `:ref/checks` its
   readiness checks, `:ref/labels` the names a point of a review at the stage may give, see
-  [[bare-edit.assistant.principles/labels]], `:ref/whys` the names of the entries of the
+  [[bare-edit.assistant.principles/labels]], `:ref/principles` the names of the design
+  principles, see [[bare-edit.assistant.principles/names]], `:ref/whys` the names of the entries of the
   lens, see [[bare-edit.assistant.lenses/names]], and any other `:ref/name` the schema of
   that name."
   [schemas schema-name {:keys [kind stage lens] :as call}]
@@ -66,6 +67,7 @@
                     (= x :ref/headings) (documents/headings kind)
                     (= x :ref/checks) (documents/checks kind)
                     (= x :ref/labels) (principles/labels stage)
+                    (= x :ref/principles) (principles/names)
                     (= x :ref/whys) (lenses/names lens)
                     (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) call)
                     :else x))

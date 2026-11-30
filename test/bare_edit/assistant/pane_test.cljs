@@ -50,7 +50,7 @@
 
 (def ^:private suggestion
   "A suggestion that adds the idea to its section, as the model writes it."
-  {:section "The idea as first stated" :op "add" :find "" :text "\"Cards.\""})
+  {:section "The idea as first stated" :op "add" :find "" :text "\"Cards.\"" :principle "Simplicity"})
 
 (defn- streaming
   "The result of sending `text` from the state `s`, with a move and some text arrived."
@@ -296,7 +296,10 @@
                    (concat events
                            (when end?
                              [(message (p/reply (:id req) :ok {:value {:points points :checks [{:check (first (documents/checks :exploration)) :holds false}
-                                                                                                {:check (second (documents/checks :exploration)) :holds true}]}
+                                                                                                {:check (second (documents/checks :exploration)) :holds true}]
+                                                                       :principles [{:principle "Simplicity" :state "holds" :note ""}
+                                                                                    {:principle "Values not places" :state "concern" :note "Cards are updated in place."}
+                                                                                    {:principle "Epochal time" :state "bent" :note "Decisions: one reader only."}]}
                                                                 :message {} :content [] :usage {:input 1000 :output 200}
                                                                 :stop-reason "end_turn" :sent {}}))]))))))
 
@@ -313,20 +316,32 @@
       (testing "once it has ended, every point shows its label, its sentence and its suggestion"
         (is (str/includes? (text block) "2 points"))
         (is (= ["SIMPLICITY" "DECOMPLECTING" "READY?"] (map text (with-class block :div "move"))))
+        (is (= ["PRINCIPLES"] (map text (with-class block :div "move scorecard"))))
         (is (= 2 (count (with-class block :div "suggestion pending")))))
       (testing "the footer names the answers, and the readiness checks end it, with their verdict"
         (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))
         (let [[a b c d] (documents/checks :exploration)]
           (testing "every check of the kind shows, and one the model left out is open"
             (is (= [(str "○ " a) (str "✓ " b) (str "○ " c) (str "○ " d)]
-                   (map text (with-class (with-class block :div "readiness") :div "text"))))))
-        (is (= "Not done yet: 3 checks are open." (text (with-class block :div "verdict"))))))))
+                   (take 4 (map text (with-class (with-class block :div "readiness") :div "text"))))))
+          (testing "then every principle, in order: a bent one with its reason, and one left out is a concern"
+            (is (= ["✓ Simplicity" "○ Decomplecting" "○ Values not places: Cards are updated in place."
+                    "○ Composition over inheritance" "○ Transparency" "◇ Epochal time: Decisions: one reader only."
+                    "○ Data over functions over macros"]
+                   (drop 4 (map text (with-class (with-class block :div "readiness") :div "text")))))))
+        (is (= "Not done yet: 3 checks and 5 principles are open." (text (with-class block :div "verdict"))))))))
 
 (deftest the-verdict
-  (are [checks words] (= words (pane/verdict-text checks))
-    [{:check "a" :holds true} {:check "b" :holds true}]   "Done: every check holds."
-    [{:check "a" :holds false} {:check "b" :holds true}]  "Not done yet: 1 check is open."
-    [{:check "a" :holds false} {:check "b" :holds false}] "Not done yet: 2 checks are open."))
+  (are [checks scores words] (= words (pane/verdict-text checks scores))
+    [{:check "a" :holds true}]  [{:state :holds} {:state :bent}]       "Done: every check holds, and every principle holds or is bent on purpose."
+    [{:check "a" :holds false}] [{:state :holds}]                      "Not done yet: 1 check is open."
+    [{:check "a" :holds false} {:check "b" :holds false}] []           "Not done yet: 2 checks are open."
+    [{:check "a" :holds true}]  [{:state :concern}]                    "Not done yet: 1 principle is open."
+    [{:check "a" :holds false}] [{:state :concern} {:state :concern}]  "Not done yet: 1 check and 2 principles are open."))
+
+(deftest a-suggestion-names-its-principle
+  (let [block (with-class (page/page (replied started) (fn [_])) :div "suggestion-head")]
+    (is (= ["Simplicity"] (map text (mapcat #(with-class % :span "principle") block))))))
 
 (deftest a-review-of-the-changes-names-the-one-before
   (let [s (reviewed (replied started) [] true)

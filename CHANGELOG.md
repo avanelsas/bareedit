@@ -14,6 +14,11 @@ the command's options and the keys may still change.
   Epochal time, and Data over functions over macros, with what to watch for at that stage.
   A point of a review names one of them or a practice of the stage, with the same names in
   every assistant.
+- **Suggestions name their principle, and reviews score the principles.** A suggestion in
+  the chat shows the principle it serves. Review whole document ends with each principle:
+  it holds, it is a concern, or it is bent on purpose, with the reason from the document's
+  Decisions. A concern keeps the document from done, and a principle bent on purpose does
+  not.
 - **Keys for three commands:** Show docs (`Mod-i`), Evaluate file (`Mod-Alt-Enter`) and
   Toggle results column (`Alt-r`).
 - **Folders git ignores can be shown.** Name them under `:files :show` in the settings file,

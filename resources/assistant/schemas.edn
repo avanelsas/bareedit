@@ -4,7 +4,9 @@
 ;; stands for the section headings of the template of the call's kind of document, and
 ;; :ref/checks for its readiness checks. :ref/labels stands for the names a point of a
 ;; review of that kind may give: the design principles and the kind's practices. :ref/whys
-;; stands for the names of the entries of the lens of a review of code.
+;; stands for the names of the entries of the lens of a review of code. :ref/principles
+;; stands for the names of the design principles. :talk-edit repeats the fields of :edit and
+;; adds :principle, since JSON schema cannot extend an object that allows no other fields.
 {:edit   {:type "object" :additionalProperties false
           :required ["section" "op" "find" "text"]
           :properties {:section {:type "string" :enum :ref/headings}
@@ -21,21 +23,35 @@
                 :properties {:why   {:type "string" :enum :ref/labels}
                              :point {:type "string"}
                              :edit  :ref/edit}}
+ :principle-or-none {:anyOf [{:type "string" :enum :ref/principles} {:type "null"}]}
+ :talk-edit {:type "object" :additionalProperties false
+             :required ["section" "op" "find" "text" "principle"]
+             :properties {:section   {:type "string" :enum :ref/headings}
+                          :op        {:type "string" :enum ["add" "replace" "delete"]}
+                          :find      {:type "string"}
+                          :text      {:type "string"}
+                          :principle :ref/principle-or-none}}
+ :principle-state {:type "object" :additionalProperties false
+                   :required ["principle" "state" "note"]
+                   :properties {:principle {:type "string" :enum :ref/principles}
+                                :state     {:type "string" :enum ["holds" "bent" "concern"]}
+                                :note      {:type "string"}}}
  :reply  {:type "object" :additionalProperties false
           :required ["move" "text" "suggestion"]
           :properties {:move       {:type "string"
                                     :enum ["restate" "ask" "widen" "challenge" "unknown"
                                            "tension" "park" "reflect" "next-step"]}
                        :text       {:type "string"}
-                       :suggestion {:anyOf [:ref/edit {:type "null"}]}}}
+                       :suggestion {:anyOf [:ref/talk-edit {:type "null"}]}}}
  :check  {:type "object" :additionalProperties false
           :required ["check" "holds"]
           :properties {:check {:type "string" :enum :ref/checks}
                        :holds {:type "boolean"}}}
  :review {:type "object" :additionalProperties false
-          :required ["points" "checks"]
-          :properties {:points {:type "array" :items :ref/review-point}
-                       :checks {:type "array" :items :ref/check}}}
+          :required ["points" "checks" "principles"]
+          :properties {:points     {:type "array" :items :ref/review-point}
+                       :checks     {:type "array" :items :ref/check}
+                       :principles {:type "array" :items :ref/principle-state}}}
  :experiment   {:type "object" :additionalProperties false
                 :required ["code" "why"]
                 :properties {:code {:type "string"}
@@ -45,10 +61,11 @@
                 :properties {:text       {:type "string"}
                              :experiment {:anyOf [:ref/experiment {:type "null"}]}}}
  :code-edit    {:type "object" :additionalProperties false
-                :required ["op" "find" "text"]
-                :properties {:op   {:type "string" :enum ["add" "replace" "delete"]}
-                             :find {:type "string"}
-                             :text {:type "string"}}}
+                :required ["op" "find" "text" "principle"]
+                :properties {:op        {:type "string" :enum ["add" "replace" "delete"]}
+                             :find      {:type "string"}
+                             :text      {:type "string"}
+                             :principle :ref/principle-or-none}}
  :code-point   {:type "object" :additionalProperties false
                 :required ["why" "point" "find"]
                 :properties {:why   {:type "string" :enum :ref/whys}

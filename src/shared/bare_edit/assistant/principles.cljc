@@ -140,3 +140,24 @@
   They are the principles, then the stage's practices."
   [stage]
   (into (names) (map :name) (get practices stage)))
+
+(defn scorecard
+  "How a document stands against every principle, from the model's `answers`.
+  It is every principle, in order, as `{:principle :state :note}`. `:state` is `:holds`,
+  `:bent` when the document does not follow it and its Decisions give the reason, or
+  `:concern` when it does not and no reason is given. `answers` are the
+  `{:principle :state :note}` a review returned, the state a string. A principle the model
+  left out is a concern, so the verdict cannot skip it."
+  [answers]
+  (let [by-name (into {} (map (juxt :principle identity)) answers)]
+    (mapv (fn [n]
+            (if-let [{:keys [state note]} (by-name n)]
+              {:principle n :state (keyword state) :note (str note)}
+              {:principle n :state :concern :note ""}))
+          (names))))
+
+(defn open?
+  "Whether the item `item` of a [[scorecard]] keeps a document from done: a concern."
+  [item]
+  (= :concern (:state item)))
+
