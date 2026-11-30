@@ -328,12 +328,6 @@
 
 ;; ── Pages ───────────────────────────────────────────────────────────────────
 
-(def close-wait-ms
-  "How long the server waits, after the last page closes, before it stops.
-  A reload closes the page's connection and opens a new one, which comes within this time
-  and keeps the server running."
-  5000)
-
 (defn pages-after
   "The `pages` value after the event `[kind ch]`, where `kind` is `:open` or `:close`.
   `ch` is the page's channel. `pages` is `{:open :closes}`: the set of open channels, and
@@ -395,7 +389,8 @@
   "Starts the server for the project at `:root` in `opts`, on `127.0.0.1` and a free port.
   `:build` in `opts` is the shadow-cljs build named with `--build`, if any, and
   `:config-file` the look and feel file, [[config/default-file]] unless given, and
-  `:close-wait-ms` the wait after the last page closes, [[close-wait-ms]] unless given.
+  `:close-wait-ms` the wait after the last page closes, [[bare-edit.protocol/close-wait-ms]]
+  unless given.
   Returns the context: `opts` with the canonical `:root`, and `:port`, `:token`, `:repl`,
   the client for the project's nREPLs, `:assistant-data`, the data requests to the model
   are built from, `:url`, and `:stop`, a function that stops the server and closes the
@@ -415,7 +410,7 @@
         client (nrepl/client root (:build opts))]
     (deliver ctx (assoc opts :root root :port port :token token :repl client
                             :config-file (or (:config-file opts) config/default-file)
-                            :close-wait-ms (or (:close-wait-ms opts) close-wait-ms)
+                            :close-wait-ms (or (:close-wait-ms opts) p/close-wait-ms)
                             :pages (atom {:open #{} :closes 0})
                             :assistant-calls (atom {})
                             :assistant-data (delay (request/load-data))

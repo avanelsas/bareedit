@@ -43,6 +43,11 @@
   send-text
   (atom nil))
 
+(defonce ^{:doc "The `connect` that [[start!]] was given, or `nil` before it runs.
+  A try to connect again calls it once more, see the `:reconnect` effect."}
+  connector
+  (atom nil))
+
 (defonce ^{:doc "The editor's completion requests that wait for their answer.
   `:waiting` maps a token to the `resolve` function of the request's Promise, and `:last`
   is the last token given out. Functions stay here, out of the state."}
@@ -59,6 +64,12 @@
 (defmethod run-effect! :send [[_ req]]
   (when-let [send @send-text]
     (send (p/encode req))))
+
+(declare dispatch!)
+
+(defmethod run-effect! :reconnect [[_ ms]]
+  (when-let [connect @connector]
+    (js/setTimeout #(reset! send-text (connect dispatch!)) ms)))
 
 (defmethod run-effect! :focus-editor [_]
   (some-> ^js (:view @editor-view) .focus))
@@ -105,7 +116,6 @@
   (when-let [^js t (js/document.getElementById "toaster")]
     (.toast t #js {:type (name type) :message message :timeoutMs 6000})))
 
-(declare dispatch!)
 
 (defn- complete!
   "Asks for the completions of `prefix` and returns a Promise of the candidates or `nil`.
@@ -259,7 +269,8 @@
   "Starts the app and connects it with `connect`.
   `connect` takes [[dispatch!]] and returns a function that sends a request, as EDN text.
   It passes `[:connected]`, `[:disconnected]` and each incoming
-  `[:message text]` to the function it was given. The app takes the look and feel from the
+  `[:message text]` to the function it was given, and runs again for each new try to
+  connect, see [[connector]]. The app takes the look and feel from the
   page, so the first render already shows it, see [[page-config]]. It registers the
   components, renders the page, mounts the editor and renders again on every state change.
   It listens for keys, for window focus, and for leaving the page, which warns while a
@@ -281,6 +292,7 @@
                      (fn [^js e] (when (some steps/unsaved? (vals (:buffers @state)))
                                    (.preventDefault e)
                                    (set! (.-returnValue e) ""))))
+  (reset! connector connect)
   (reset! send-text (connect dispatch!)))
 
 (defn init
