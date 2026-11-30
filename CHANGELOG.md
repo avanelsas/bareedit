@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+BareEdit gains four assistants that work with Claude, to explore an idea, write its spec, plan
+the steps and write the code. It also saves and loads a file, selects the next occurrence,
+and connects again after a lost connection.
+
 ### Added
 
 - **Exploration assistant.** Explore an idea for a new project with Claude, in a pane under
@@ -122,7 +128,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.5.0
 [0.4.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.4.0
 [0.3.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.3.0
 [0.2.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.2.0
