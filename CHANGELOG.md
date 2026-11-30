@@ -7,6 +7,13 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+Every assistant now measures the work against the design principles of Clojure: they open every
+call, label every suggestion and review point, and are scored when a document is reviewed whole.
+BareEdit also shows folders git ignores when the settings name them, applies settings edited
+elsewhere on focus, and gains keys for Show docs, Evaluate file and Toggle results column.
+
 ### Added
 
 - **The design principles of Clojure come first in every assistant.** Each call starts with
@@ -156,7 +163,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.0
 [0.5.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.5.0
 [0.4.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.4.0
 [0.3.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.3.0
