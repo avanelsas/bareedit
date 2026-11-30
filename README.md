@@ -18,6 +18,7 @@ A small, local, browser-based editor for Clojure and ClojureScript, with a file 
 
 - [Babashka](https://babashka.org), [bbin](https://github.com/babashka/bbin) and Java. Babashka uses Java to fetch the editor from Clojars the first time it runs.
 - To evaluate code: an nREPL in your project for Clojure, or shadow-cljs for ClojureScript.
+- For the assistants: an Anthropic API key.
 
 ## Install
 
@@ -61,6 +62,21 @@ npx shadow-cljs watch app
 ```
 
 Code is evaluated in its file's namespace. When that namespace is not loaded yet, run **Evaluate file** from the palette first. More on evaluation, completion and ClojureScript is in [docs/usage.md](docs/usage.md).
+
+## Assistants
+
+Four assistants help you go from an idea to working code, in a pane under the editor where you chat with Claude:
+
+- **Exploration** explores an idea for a new project, in `docs/exploration.md`.
+- **Spec** writes the spec, in `docs/spec.md`, and can start from the exploration.
+- **Plan** turns the spec into the steps to build it, in `docs/plan.md`.
+- **Coding** answers questions about your code, reviews it, and says what to do next in the plan.
+
+Start and end each one from the command palette. A change Claude proposes shows in the file as a suggestion, and nothing is written until you type `yes`.
+
+The assistants use your own Anthropic API key. Set it in `ANTHROPIC_API_KEY` in the shell you start `bareedit` from. The key is never written to a file or sent to the browser. The pane shows what each session costs.
+
+How to use them, what you can type and what is sent are in [docs/usage.md](docs/usage.md#the-assistants).
 
 ## Settings
 
