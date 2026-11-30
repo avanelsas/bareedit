@@ -272,6 +272,22 @@
    (for [{:keys [name asks]} (:asks (lenses/lens k))]
      [:div {:class "ask"} [:span {:class "ask-name"} name] [:span {:class "ask-text"} (str " " asks ".")]])])
 
+(defn- principles-view
+  "The design principles as they read at the stage `stage`, then the practices of that stage.
+  Each principle shows its name, what it means, and the sign to watch for at that stage,
+  from the same data the prompts open with, see [[bare-edit.assistant.principles/block]].
+  The practices are those of [[bare-edit.assistant.lenses/practices]]."
+  [stage]
+  (let [practices (lenses/practices stage)]
+    [:div {:class "asks"}
+     (for [{:keys [name means signs]} principles/principles]
+       [:div {:class "ask"}
+        [:span {:class "ask-name"} name]
+        [:span {:class "ask-text"} (str " " means "."
+                                        (when-let [sign (get signs stage)] (str " Watch for " sign ".")))]])
+     (when (seq practices)
+       [:div {:class "muted"} (str "Practices: " (str/join ", " practices) ".")])]))
+
 (defn- lenses-view
   "The lenses, each with what is typed to review through it, then what the lens `k` asks."
   [k]
@@ -313,7 +329,9 @@
                    [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:asks (:t n)]]))}
                     (if open? "Show less" "Show what each asks")]]))
               (when (= :lenses (:kind n))
-                (lenses-view (:lens n)))])
+                (lenses-view (:lens n)))
+              (when (= :principles (:kind n))
+                (principles-view (:stage n)))])
     :points (points-view a unfolded dispatch r)
     :cut   [:div {:class "cut"} "Turns above this line are no longer sent to the LLM."]))
 

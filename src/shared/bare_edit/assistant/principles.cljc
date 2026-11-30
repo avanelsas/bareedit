@@ -85,7 +85,7 @@
                  {:name "Unknowns" :sign "an unknown that belongs to no step and is not in Risks"}
                  {:name "Order" :sign "an order with no reason in Decisions, or a step that depends on a later one"}]})
 
-(def ^:private stage-words
+(def stage-words
   "How a sentence names each stage, as in \"In a spec, watch for\"."
   {:exploration "an exploration" :spec "a spec" :plan "a plan" :coding "code"})
 

@@ -115,6 +115,7 @@ Four assistants help you go from an idea to working code, each in a pane under t
 | `pending` | lists the suggestions still open | every assistant |
 | `read path`, `forget path`, `files` | lets Claude read a file of the project too, stops it, lists them | every assistant |
 | `request` | shows the last request exactly as it was sent | every assistant |
+| `principles` | lists the design principles, with what to watch for at this stage, and its practices. **Show the design principles** in the palette does the same | every assistant |
 | `discard` | right after the question at exit: rejects what is open and exits | every assistant |
 | `more`, `less` | a more specific or a more general answer, see [Levels](#writing-code-with-the-assistant) | coding |
 | `new` | starts a new thread | coding |

@@ -4,6 +4,7 @@
   it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
   by [[text]], so the facts keep their meaning and the wording can change without them."
   (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
             [bare-edit.plan :as plan]
@@ -70,6 +71,7 @@
   - `:offer-send`, after an evaluation failed, `:nothing-to-send`, and `:sent-result`,
     with the `:form`, `:status`, `:value`, `:err` and `:message` that were sent
   - `:lenses`, the lenses listed, with what the `:lens` asks
+  - `:principles`, the design principles listed, as they read at the `:stage`
   - `:continuing`, with the `:path` of the document a session continues
   - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
     with the kind of the new `:document`
@@ -113,6 +115,8 @@
                           " against " (:against l) ": "
                           (lenses/names-text l) "."))
     :lenses        "The lenses a review can look through:"
+    :principles    (str "The design principles of Clojure, and what to watch for in "
+                        (get principles/stage-words (:stage note)) ":")
     :no-code-changes "Nothing changed since the last commit, so there is nothing to review."
     :no-plan       (if (:spec? note)
                      (str "There is no plan at " path ". Run Start plan assistant on the spec to make one.")

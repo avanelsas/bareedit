@@ -1111,6 +1111,7 @@
                    (review-code r (:scope meaning) (:lens meaning))))
       :advice  (advice r (:id meaning))
       :send    (send-result r)
+      :principles (note r :principles {:stage (assistants/stage (:kind a))})
       :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]
                  (note r :lenses {:lens (:lens l)})
                  (note r :unknown-lens {:word (:lens meaning) :words (vec (lenses/words))}))
@@ -1134,6 +1135,12 @@
                      (add :reads {:op :forget :path path})
                      (note :forgets {:path path}))
                  (note r :not-reading {:path path})))))
+
+(defmethod steps/run-command :show-principles [{s :state :as r} _]
+  ;; a note of the editor, with no call, so it needs an open session but may come while a reply runs
+  (if (:assistant s)
+    (to-pane (control r {:control :principles}))
+    (steps/toast r :info (assistants/nothing-open-text))))
 
 ;; ── Typed lines and stop ───────────────────────────────────────────────
 
