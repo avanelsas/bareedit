@@ -109,11 +109,12 @@
   "The words before the section's name, or the file's, in a suggestion line, by operation."
   {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Run, about"})
 
-(def ^:private warning-words
+(def warning-words
   "How an experiment's warning reads, by its keyword.
   See [[bare-edit.assistant.steps/warnings]]."
-  {:bang "call a function with side effects (!)" :write "write a file" :shell "run a program"
-   :delete "delete something" :def "define something"})
+  {:bang "call a function with side effects (!)" :write "write a file" :read "read a file"
+   :network "reach the network" :env "read the environment" :shell "run a program"
+   :eval "evaluate code it builds" :delete "delete something" :def "define something"})
 
 (def ^:private status-words
   "What a suggestion line shows on its right for each status other than pending."
@@ -142,7 +143,8 @@
   It names the section the change is in, or in code the file, and the design principle it
   serves when it names one.
   An add shows its new text, a replace the old text struck through and then the new text,
-  and a delete the old text struck through. Long text is folded unless `unfolded?`. A
+  and a delete the old text struck through. An experiment waiting for its answer shows its
+  warnings, and says that its result goes to the model. Long text is folded unless `unfolded?`. A
   click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
   `[:assistant-unfold id]`."
   [a {:keys [id op section file find text] :as s} unfolded? dispatch]
@@ -168,6 +170,8 @@
      (when (#{:add :replace :run} op) new)
      (when (and (= :run op) (seq (:warnings s)))
        [:div {:class "warnings"} (str "It may " (str/join ", " (map warning-words (:warnings s))) ".")])
+     (when (and (= :run op) (= :pending status))
+       [:div {:class "muted"} "Its result goes to the model with your next message."])
      (when (or old-cut? new-cut? unfolded?)
        [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
         (if unfolded? "Show less" "Show all")])]))

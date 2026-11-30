@@ -102,7 +102,9 @@
    :effort     "high"
    :talk-limit 100000
    :cache-ttl  "1h"
-   :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*"]
+   :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*"
+                "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore"
+                ".netrc" ".npmrc" ".pgpass" "*.kdbx"]
    :prices     {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
                                    :cache-write 5.00 :cache-write-1h 8.00}}})
 

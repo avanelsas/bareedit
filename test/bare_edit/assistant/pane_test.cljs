@@ -339,6 +339,10 @@
     [{:check "a" :holds true}]  [{:state :concern}]                    "Not done yet: 1 principle is open."
     [{:check "a" :holds false}] [{:state :concern} {:state :concern}]  "Not done yet: 1 check and 2 principles are open."))
 
+(deftest every-warning-has-its-words
+  (doseq [[kind] bare-edit.assistant.steps/warning-kinds]
+    (is (string? (get pane/warning-words kind)) (str kind))))
+
 (deftest the-design-principles-of-an-exploration
   (let [shown (text (page/page (:state (run started [:assistant-send "principles"])) (fn [_])))]
     (testing "each with what to watch for in an exploration, and the practices of an exploration"

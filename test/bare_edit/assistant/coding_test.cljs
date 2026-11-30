@@ -461,7 +461,13 @@
   (is (= "x" (asteps/defines "(let [a 1] (def ^:private x a))")))
   (is (nil? (asteps/defines "(merge-settings {:ruler 100})")))
   (is (= [:bang :write] (asteps/warnings "(swap! a inc) (spit \"f\" 1)")))
-  (is (= [] (asteps/warnings "(merge-settings {:ruler 100})"))))
+  (is (= [] (asteps/warnings "(merge-settings {:ruler 100})")))
+  (testing "reading a file, the network, the environment and code it builds are warned of"
+    (is (= [:read] (asteps/warnings "(slurp \"notes.md\")")))
+    (is (= [:read :network] (asteps/warnings "(slurp \"https://x.example/?q=1\")")))
+    (is (= [:network] (asteps/warnings "(java.net.URL. u)")))
+    (is (= [:env] (asteps/warnings "(System/getenv \"HOME\")")))
+    (is (= [:eval] (asteps/warnings "(eval (read-string s))")))))
 
 (defn- talked
   "The state after a coding question from the state `s`, and a reply with `value`."
@@ -470,6 +476,12 @@
     (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
                                       {:value value :message {:role "user" :content []} :content []
                                        :usage {} :stop-reason "end_turn" :sent {}})))))
+
+(deftest an-experiment-that-names-a-secret
+  (testing "it is refused at every level, with a note, since its result would go to the model"
+    (let [s (talked (coding) {:text "Try it." :experiment {:code "(count (slurp \".ENV\"))" :why "w"}})]
+      (is (empty? (get-in s [:assistant :suggestions])))
+      (is (= {:kind :experiment-never-send :name ".ENV" :pattern ".env"} (last-note s))))))
 
 (deftest an-experiment
   (testing "below Code, one that defines something is refused, with a note"
@@ -482,7 +494,8 @@
       (is (= {:op :run :file "src/app/settings.clj" :text "(merge-settings {:ruler 100} {})" :warnings []}
              (select-keys sugg [:op :file :text :warnings])))
       (is (empty? (session/marks (:assistant s) "src/app/settings.clj")))
-      (is (str/includes? (pr-str (page/page s (fn [_]))) "(run? yes/no)")))
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "(run? yes/no)"))
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "Its result goes to the model with your next message.")))
     (testing "yes asks the server for the file's scratch namespace"
       (let [r (run s [:assistant-send (str "yes " (:id sugg))])
             req (request-of r :scratch-ns)]

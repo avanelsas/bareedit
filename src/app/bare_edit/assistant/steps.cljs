@@ -750,29 +750,50 @@
   (some (fn [[_ head nm]] (when (defining head) nm))
         (re-seq #"\(\s*(def[A-Za-z-]*)\s+(?:\^\S+\s+)*([^\s()\[\]{}]+)" (str code))))
 
+(def warning-kinds
+  "The kinds of warning an experiment can get, each `[kind pattern]`, in order.
+  `:bang` names a function with `!`, `:write` writes a file, `:read` reads one, `:network`
+  reaches the network, `:env` reads the environment, `:shell` runs a program, `:eval`
+  evaluates code it builds, which can hide anything else, `:delete` deletes, and `:def`
+  defines something."
+  [[:bang    #"[\w-]+!"]
+   [:write   #"\b(spit|io/copy|make-parents)\b"]
+   [:read    #"\b(slurp|io/reader|io/input-stream|line-seq|file-seq|read-all-bytes|read-all-lines)\b"]
+   [:network #"(\bjava\.net\b|\bURL\b|\bURI\b|\bSocket\b|HttpClient|\bhttp-?client\b|https?://)"]
+   [:env     #"\b(System/getenv|System/getProperty|getenv)\b"]
+   [:shell   #"\b(sh|shell|process)\b"]
+   [:eval    #"\b(eval|read-string|load-string|load-file|resolve|requiring-resolve|Class/forName)\b"]
+   [:delete  #"\bdelete"]
+   [:def     #"\(\s*def"]])
+
 (defn warnings
-  "What the code `code` may do besides answer, as a reading of its text, a list of keywords.
-  `:bang` names a function with `!`, `:write` writes a file, `:shell` runs a program,
-  `:delete` deletes, and `:def` defines something. They are warnings, not a guarantee."
+  "What the code `code` may do besides answer, as a reading of its text, a list of kinds.
+  The kinds are those of [[warning-kinds]] whose pattern the code holds. They are
+  warnings, not a guarantee."
   [code]
   (let [c (str code)]
-    (vec (keep (fn [[k re]] (when (re-find re c) k))
-               [[:bang   #"[\w-]+!"]
-                [:write  #"\b(spit|io/copy|make-parents)\b"]
-                [:shell  #"\b(sh|shell|process)\b"]
-                [:delete #"\bdelete"]
-                [:def    #"\(\s*def"]]))))
+    (vec (keep (fn [[k re]] (when (re-find re c) k)) warning-kinds))))
 
 (defn- add-experiment
   "Returns the result `r` with `value`, an experiment the call `call` proposes, as a suggestion.
   `value` is `{:code :why}`. It runs in the REPL of its file, as every evaluation does. It is a suggestion whose operation is `:run`, about the
   file the call's question was about, with the code as its `:text` and its [[warnings]].
   Below the Code level it may not define anything: one that does is refused, and a note
-  names what it defines."
+  names what it defines. At every level, one that names a file that is never sent is
+  refused, see [[bare-edit.assistant.privacy/named-in]], since its result would carry the
+  file to the model."
   [{s :state :as r} call {:keys [code why]}]
-  (let [defined (defines code)]
-    (if (and defined (not= :code (:level call)))
+  (let [defined (defines code)
+        [secret pattern] (privacy/named-in code (get-in s [:assistant-settings :never-send]
+                                                        (:never-send p/default-assistant)))]
+    (cond
+      secret
+      (note r :experiment-never-send {:name secret :pattern pattern})
+
+      (and defined (not= :code (:level call)))
       (note r :experiment-defines {:name defined :level (:level call)})
+
+      :else
       (add r :suggestions {:id (inc (count (get-in s [:assistant :suggestions])))
                            :call (:id call) :source :move :op :run
                            :file (:scope-path call) :text (str code) :why why

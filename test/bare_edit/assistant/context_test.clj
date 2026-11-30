@@ -62,7 +62,12 @@
     (testing "a file that matches a pattern is refused, with the pattern"
       (is (= [".env" ".env"] (context/refused root {:read {:files [".env"]}} never))))
     (testing "a path outside the project is refused"
-      (is (= ["../x.clj" :outside] (context/refused root {:read {:source "../x.clj"}} never))))))
+      (is (= ["../x.clj" :outside] (context/refused root {:read {:source "../x.clj"}} never))))
+    (testing "a name in other letters is refused, since the file system may find the same file"
+      (is (= [".ENV" ".env"] (context/refused root {:read {:files [".ENV"]}} never))))
+    (testing "a symlink with another name is refused by the file it leads to"
+      (fs/create-sym-link (fs/path root "config.txt") (fs/path root ".env"))
+      (is (= ["config.txt" ".env"] (context/refused root {:read {:files ["config.txt"]}} never))))))
 
 (deftest a-coding-call-gets-the-step-being-worked-on
   (let [plan-text (str "# Plan\n\n## Goal\n\n## Steps\n\n- **1. Find the marks** (done)\n\n"

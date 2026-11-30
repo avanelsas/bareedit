@@ -10,6 +10,7 @@
             [bare-edit.documents :as documents]
             [bare-edit.paths :as paths]
             [bare-edit.plan :as plan]
+            [babashka.fs :as fs]
             [clojure.string :as str]))
 
 (def unreadable
@@ -59,7 +60,9 @@
   [[bare-edit.assistants/document-paths]].
 
   A file that matches one of the `never-send` patterns is left out of `:deps`, `:spec`
-  and what the project's code gives. `:read` and `:buffers` are dropped, since their files
+  and what the project's code gives. These are checked by their path, since the editor
+  chooses them. The paths a call names, which the developer chooses, are checked by the
+  file they lead to as well, see [[refused]]. `:read` and `:buffers` are dropped, since their files
   are now in the parts."
   [parts assistant read-text never-send project wanted]
   (let [{:keys [source files]} (:read parts)
@@ -112,11 +115,15 @@
 (defn refused
   "The first of the paths a call asks for in `parts` that it may not send, as `[path why]`.
   It is `nil` when there is none. A path is refused when it is outside the project at
-  `root`, or matches one of the `never-send` patterns, which `why` then names."
+  `root`, or when the path or the file it resolves to matches one of the `never-send`
+  patterns, which `why` then names. The file it resolves to counts too, so a symlink with
+  another name does not carry a file that is never sent."
   [root parts never-send]
   (first (for [rel (cons (get-in parts [:read :source]) (get-in parts [:read :files]))
                :when rel
-               :let [why (cond (nil? (paths/resolve-in root rel)) :outside
-                               :else (privacy/never-send never-send rel))]
+               :let [file (paths/resolve-in root rel)
+                     why (cond (nil? file) :outside
+                               :else (or (privacy/never-send never-send rel)
+                                         (privacy/never-send never-send (str (fs/file-name file)))))]
                :when why]
            [rel why])))
