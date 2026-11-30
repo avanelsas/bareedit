@@ -1,4 +1,4 @@
-: recorded from the API, with its readiness rewritten as checks when the review schema changed, and each why relabelled with a principle or practice when the labels became fixed
+: recorded from the API, with its readiness rewritten as checks when the review schema changed, and each why relabelled with a principle or practice when the labels became fixed, and its principles added when the review began to score them
 event: message_start
 data: {"type":"message_start","message":{"model":"claude-opus-5-5","id":"msg_011ChMeUg4wZLn8DnatbSLB6","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":179,"cache_creation_input_tokens":1910,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":1910,"ephemeral_1h_input_tokens":0},"output_tokens":2,"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}     }
 
@@ -21,1234 +21,1234 @@ event: content_block_start
 data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}           }
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"points\":["}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"points\":[{"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"why\":\"Pro"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"why\":\"Probl"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"blem before"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"em before so"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" solution\","}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lution\",\"poi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"point\":\"Fl"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nt\":\"Flashca"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ashcards ar"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rds are the "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e the solut"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"solution, no"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion, not th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t the proble"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e problem. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"m. The under"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"The underly"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lying proble"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing problem"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"m might be f"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" might be f"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"orgetting wh"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"orgetting w"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"at you wrote"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hat you wro"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", never revi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te, never r"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"siting notes"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"evisiting n"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", or somethi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"otes, or so"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ng else. Unt"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"mething els"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"il that is n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e. Until th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"amed, every "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"at is named"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"alternative "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", every alt"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"will be a fl"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ernative wi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ashcard tool"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ll be a fla"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\",\"edit\":{\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"shcard tool"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"section\":\"Op"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\",\"edit\":{"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en questions"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"section\":\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"op\":\"add\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Open questi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"find\":\"\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ons\",\"op\":\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"text\":\"- Wha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"add\",\"find\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t is the pro"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"\",\"text\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"blem stated "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"- What is "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"without flas"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the problem"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hcards? Is i"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" stated wit"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t forgetting"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hout flashc"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" what I wrot"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards? Is it"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e down, neve"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" forgetting"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"r revisiting"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" what I wro"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" notes, or s"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te down, ne"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"omething els"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ver revisit"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e? Is spaced"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing notes, "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" recall even"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"or somethin"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the right g"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g else? Is "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oal for thes"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"spaced reca"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e notes?\"}},"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ll even the"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"why\":\"Vagu"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" right goal"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e words\",\"po"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" for these "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"int\":\"\\\"Toda"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"notes?\"}},{"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y the notes "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"why\":\"Vagu"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"stay unrevie"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e words\",\"p"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"wed as cards"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oint\":\"\\\"To"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\\\" says only"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"day the not"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" that the to"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es stay unr"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ol does not "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"eviewed as "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"exist. It na"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cards\\\" say"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"mes no cost."}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s only that"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Say what is"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the tool d"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" actually lo"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oes not exi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"st today, an"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"st. It name"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d whether yo"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s no cost. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"u have notic"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Say what is"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed it happen"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" actually l"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing.\",\"edit\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ost today, "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":{\"section\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"and whether"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"The problem"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" you have n"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"op\":\"repl"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oticed it h"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ace\",\"find\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"appening.\","}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"Today the n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"edit\":{\"se"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"otes stay un"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ction\":\"The"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"reviewed as "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" problem\",\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cards.\",\"tex"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"op\":\"replac"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t\":\"Today th"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e\",\"find\":\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e notes stay"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Today the n"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" unreviewed "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"otes stay u"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"as cards. (O"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nreviewed a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"pen: this de"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s cards.\",\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"scribes the "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"text\":\"Toda"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"missing solu"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y the notes"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion, not th"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" stay unrev"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e cost. What"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"iewed as ca"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" concretely "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rds. (Open:"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"goes wrong t"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" this descr"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oday, and wh"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ibes the mi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en did you l"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ssing solut"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ast notice i"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion, not th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t?)\"}},{\"why"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e cost. Wha"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"Missing p"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t concretel"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ieces\",\"poin"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y goes wron"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t\":\"The sect"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g today, an"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion is empty"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d when did "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". It is not "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"you last no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"clear whethe"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tice it?)\"}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"r this is on"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"},{\"why\":\"M"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ly you, whic"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"issing piec"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"h notes are "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es\",\"point\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"involved (al"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"The secti"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"l of them, o"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"on is empty"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"r study note"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". It is not"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s only), how"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" clear whet"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" often recal"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"her this is"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"l fails, or "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" only you, "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"why this mat"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"which notes"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ters now.\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" are involv"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"edit\":{\"sect"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed (all of "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion\":\"Who ha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"them, or st"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s it, and wh"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"udy notes o"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en\",\"op\":\"ad"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nly), how o"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d\",\"find\":\"\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ften recall"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"text\":\"- O"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" fails, or "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"pen: who has"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"why this ma"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" this beside"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tters now.\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s me? Which "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"edit\":{\"s"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"notes are in"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ection\":\"Wh"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"volved (all "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o has it, a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"of them, or "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nd when\",\"o"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"only some ki"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"p\":\"add\",\"f"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nds)? How of"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ind\":\"\",\"te"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ten does not"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"xt\":\"- Open"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" recalling t"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":": who has t"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hem actually"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"his besides"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" hurt, and i"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" me? Which "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n what situa"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"notes are i"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion? Why no"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nvolved (al"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"w?\"}},{\"why\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"l of them, "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"Hammock\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"or only som"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"point\":\"The "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e kinds)? H"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"idea assumes"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ow often do"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" three thing"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es not reca"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s. Cards wou"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lling them "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ld be review"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"actually hu"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed if they e"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rt, and in "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"xisted. The "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"what situat"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"effort of ma"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion? Why no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"king them is"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"w?\"}},{\"why"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the real ba"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"Hammock\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rrier. The n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"point\":\"T"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"otes contain"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"he idea ass"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" material th"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"umes three "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"at can be cu"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"things. Car"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t into quest"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ds would be"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ion/answer p"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" reviewed i"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"airs. None o"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"f they exis"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"f these has "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ted. The ef"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"been checked"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"fort of mak"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\",\"edit\":{\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing them is"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"section\":\"As"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the real b"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"sumptions\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"arrier. The"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"op\":\"add\",\"f"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" notes cont"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ind\":\"\",\"tex"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ain materia"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t\":\"- If the"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"l that can "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" cards exist"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"be cut into"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed, I would "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" question/a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"review them "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nswer pairs"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"regularly. ("}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". None of t"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"open)\\n- The"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hese has be"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" effort of w"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en checked."}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"riting cards"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"edit\":{\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is what sto"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"section\":\"A"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ps me, not d"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ssumptions\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oubt about t"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"op\":\"add\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"heir value. "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"find\":\"\","}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"(open)\\n- My"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"text\":\"- I"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Markdown no"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"f the cards"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tes contain "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" existed, I"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"material tha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" would revi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t splits mec"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ew them reg"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hanically in"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ularly. (op"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to question/"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en)\\n- The "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"answer pairs"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"effort of w"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", rather tha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"riting card"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n prose that"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s is what s"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" needs rewri"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tops me, no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ting. (open)"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t doubt abo"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"}},{\"why\":\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ut their va"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Missing piec"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lue. (open)"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es\",\"point\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\\n- My Mark"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"There are n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"down notes "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o alternativ"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"contain mat"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es at all. T"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"erial that "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ools already"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"splits mech"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" exist that "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"anically in"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"turn Markdow"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to question"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n into cards"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"/answer pai"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" from inline"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rs, rather "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" markers, su"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"than prose "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ch as Obsidi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"that needs "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"an spaced-re"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rewriting. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"petition plu"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"(open)\"}},{"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"gins and Mar"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"why\":\"Miss"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"kdown-to-Ank"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing pieces\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"i importers."}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",\"point\":\"T"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" A hand-writ"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"here are no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ten \\\"Q :: A"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" alternativ"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\\\" conventio"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es at all. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n may be the"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Tools alrea"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" smallest ve"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"dy exist th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rsion.\",\"edi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"at turn Mar"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t\":{\"section"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"kdown into "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"Alternati"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cards from "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ves\",\"op\":\"a"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"inline mark"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"dd\",\"find\":\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ers, such a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"text\":\"- "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s Obsidian "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Do nothing: "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"spaced-repe"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"gives: no ne"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tition plug"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"w tool to bu"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ins and Mar"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ild or maint"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"kdown-to-An"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ain. Gives u"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ki importer"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"p: (to fill "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s. A hand-w"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"in, once the"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ritten \\\"Q "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" problem nam"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":: A\\\" conv"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es a real co"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ention may "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"st).\\n- Use "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"be the smal"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"an existing "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lest versio"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Markdown-to-"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n.\",\"edit\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cards tool ("}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"section\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e.g. a space"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"Alternativ"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d-repetition"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es\",\"op\":\"a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" plugin for "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"dd\",\"find\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"a note app, "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"\",\"text\":\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"or a Markdow"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"- Do nothin"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n-to-Anki im"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g: gives: n"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"porter). Giv"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o new tool "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es: (to fill"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to build or"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" in). Gives "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" maintain. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"up: (to fill"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Gives up: ("}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" in).\\n- Sma"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to fill in,"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"llest versio"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" once the p"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n: mark card"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"roblem name"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" lines inlin"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s a real co"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e with a con"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"st).\\n- Use"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"vention (e.g"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" an existin"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". \\\"question"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g Markdown-"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" :: answer\\\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to-cards to"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":") and import"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ol (e.g. a "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" them into a"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"spaced-repe"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n existing r"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tition plug"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"eview app. G"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"in for a no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ives: (to fi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te app, or "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ll in). Give"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"a Markdown-"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s up: (to fi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to-Anki imp"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ll in).\"}},{"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"orter). Giv"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"why\":\"Data "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es: (to fil"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"over functio"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"l in). Give"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ns over macr"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s up: (to f"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"os\",\"point\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ill in).\\n-"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"It is not c"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Smallest v"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lear whether"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ersion: mar"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" a card is d"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"k card line"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"erived from "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s inline wi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the note and"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"th a conven"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" regenerated"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion (e.g. "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" on every ch"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\\\"question "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ange, or a f"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":: answer\\\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"act of its o"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":") and impor"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"wn with a re"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t them into"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"view history"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" an existin"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". Notes get "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g review ap"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"edited, so t"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"p. Gives: ("}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"his decides "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"to fill in)"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"whether edit"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":". Gives up:"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing a note w"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" (to fill i"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ipes the rev"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n).\"}},{\"wh"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"iew history "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y\":\"Data ov"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"or leaves st"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"er function"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ale cards.\","}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s over macr"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"edit\":{\"sec"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"os\",\"point\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion\":\"Unkno"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"It is not"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"wns\",\"op\":\"a"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" clear whet"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"dd\",\"find\":\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"her a card "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"text\":\"- "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"is derived "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"What exactly"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"from the no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is a card m"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te and rege"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ade from (wh"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nerated on "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ich part of "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"every chang"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"a note), and"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e, or a fac"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is it deriv"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t of its ow"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed from the "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n with a re"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"note or a se"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"view histor"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"parate fact "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y. Notes ge"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"with its own"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t edited, s"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" review hist"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o this deci"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ory? When a "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"des whether"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"note is edit"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" editing a "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ed, what hap"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"note wipes "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"pens to its "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the review "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cards and th"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"history or "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"eir history?"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"leaves stal"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Cheapest wa"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e cards.\",\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y to resolve"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"edit\":{\"sec"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":": take five "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion\":\"Unkn"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"real notes, "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"owns\",\"op\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"write the ca"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"add\",\"find"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rds by hand,"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"\",\"text\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" then edit o"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"- What ex"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ne note and "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"actly is a "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"see what sho"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"card made f"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"uld happen.\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rom (which "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"}},{\"why\":\"S"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"part of a n"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"implicity\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ote), and i"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"point\":\"Maki"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s it derive"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ng cards by "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d from the "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hand is the "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"note or a s"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"effort you w"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"eparate fac"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ant to avoid"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t with its "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", but writin"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"own review "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"g a card is "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"history? Wh"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"also where u"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"en a note i"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nderstanding"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s edited, w"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" happens and"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hat happens"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" where bad c"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" to its car"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards get fil"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ds and thei"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tered out. C"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"r history? "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards made au"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Cheapest wa"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tomatically "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y to resolv"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"from notes m"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e: take fiv"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ay be easy t"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e real note"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o get and po"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s, write th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"or to review"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e cards by "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\",\"edit\":{\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hand, then "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"section\":\"Te"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"edit one no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nsions\",\"op\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te and see "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"add\",\"find"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"what should"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"\",\"text\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" happen.\"}}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"- Low effor"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":",{\"why\":\"Si"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"t to make ca"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"mplicity\",\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rds vs. card"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"point\":\"Mak"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" quality: au"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ing cards b"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tomatic gene"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y hand is t"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ration remov"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"he effort y"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"es the writi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ou want to "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ng step, and"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"avoid, but "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the writing"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"writing a c"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" step is als"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ard is also"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o where ques"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" where unde"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tions get sh"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rstanding h"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"arpened and "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"appens and "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"useless card"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"where bad c"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s are droppe"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards get fi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d.\"}}],\"chec"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ltered out."}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ks\":[{\"check"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Cards made"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"The probl"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" automatica"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"em statement"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lly from no"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" is stable\","}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tes may be "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"holds\":fals"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"easy to get"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e},{\"check\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" and poor t"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"Each assump"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"o review.\","}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"tion is defe"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"edit\":{\"se"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nded or drop"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ction\":\"Ten"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ped\",\"holds\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"sions\",\"op\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":false},{\"ch"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"add\",\"fin"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"eck\":\"Each u"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d\":\"\",\"text"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nknown is re"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"- Low ef"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"solved or ac"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"fort to mak"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"cepted as a "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e cards vs."}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"risk\",\"holds"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" card quali"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":false},{\"c"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ty: automat"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"heck\":\"The a"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ic generati"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lternatives "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"on removes "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"include \\\"do"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the writing"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" nothing\\\" a"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" step, and "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nd the devel"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"the writing"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oper can say"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" step is al"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" why not\",\"h"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"so where qu"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"olds\":false}"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"estions get"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"],\"principle"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" sharpened "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s\":[{\"princi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"and useless"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ple\":\"Simpli"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" cards are "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"city\",\"state"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"dropped.\"}}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"holds\",\"n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"],\"checks\":"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ote\":\"\"},{\"p"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"[{\"check\":\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rinciple\":\"D"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"The problem"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ecomplecting"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" statement "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"state\":\"h"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"is stable\","}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"olds\",\"note\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"holds\":fal"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"\"},{\"princ"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"se},{\"check"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"iple\":\"Value"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"Each ass"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s not places"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"umption is "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"state\":\"c"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"defended or"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oncern\",\"not"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" dropped\",\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e\":\"Cards ar"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"holds\":fals"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e kept in a "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e},{\"check\""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"database and"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":":\"Each unkn"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" updated whe"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"own is reso"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"n a note cha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lved or acc"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nges.\"},{\"pr"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"epted as a "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"inciple\":\"Co"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"risk\",\"hold"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"mposition ov"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s\":false},{"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"er inheritan"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"check\":\"Th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ce\",\"state\":"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e alternati"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"holds\",\"not"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ves include"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e\":\"\"},{\"pri"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" \\\"do nothi"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nciple\":\"Tra"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ng\\\" and th"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nsparency\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e developer"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"state\":\"hold"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" can say wh"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s\",\"note\":\"\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"y not\",\"hol"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"},{\"principl"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ds\":false}]"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"e\":\"Epochal "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"}"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"time\",\"state"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"holds\",\"n"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ote\":\"\"},{\"p"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"rinciple\":\"D"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ata over fun"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ctions over "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"macros\",\"sta"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"te\":\"bent\",\""}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"note\":\"Decis"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ions: an LLM"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":", not a fixe"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"d format, si"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nce notes ha"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ve no struct"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ure.\"}]}"}}
 
 event: content_block_delta
 data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":""}}

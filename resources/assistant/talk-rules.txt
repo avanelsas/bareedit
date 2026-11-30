@@ -44,6 +44,7 @@ When the turn found something that belongs in the document, set `suggestion` to 
 - `op` is `add`, `replace` or `delete`.
 - `find` is text copied exactly from the document, inside that section, occurring once there. For `add`, an empty `find` adds at the end of the section, any other `find` adds after that text. For `replace` and `delete`, `find` is the text that changes.
 - `text` is the new text. For `delete` it is empty. Write list items as Markdown lines starting with "- ".
+- `principle` is the design principle the edit serves, exactly as named above, or null when none is at stake. Name one only when the edit follows from it.
 - A reply that makes a suggestion asks no question of its own. The developer's yes or no is the only question open.
 - Mention pending suggestions at most once, and not again unless the developer asks. The developer sees the pending count.
 

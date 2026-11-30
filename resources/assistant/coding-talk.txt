@@ -33,3 +33,4 @@ At the Code level only, the schema has a `suggestion`: one edit to the asked-abo
 - `op` is `replace`, `delete` or `add`.
 - `find` is code copied exactly from the asked-about code, occurring once in it. For `replace` and `delete` it is the code that changes. For `add` it is the code the new code follows, or empty to add a new form after the asked-about one.
 - `text` is the new code, indented as the code around it. For `delete` it is empty.
+- `principle` is the design principle the edit serves, exactly as named above, or null when none is at stake. Name one only when the edit follows from it.

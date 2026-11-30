@@ -82,7 +82,7 @@
       (is (= [message] (:messages body))))
     (is (= ["Review scope: changes" "<document>\n# E\n\n</document>" "<diff since the last review>\n+ x\n</diff>"]
            (map :text (:content message))))
-    (is (= #{:points :checks} (set (keys (get-in body [:output_config :format :schema :properties])))))))
+    (is (= #{:points :checks :principles} (set (keys (get-in body [:output_config :format :schema :properties])))))))
 
 (deftest exit-check
   (let [{:keys [body message]} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
@@ -171,7 +171,7 @@
       (let [schema (get-in (request/build :coding :talk (assoc parts :level "Code") p/default-assistant data)
                            [:body :output_config :format :schema])]
         (is (= ["text" "suggestion"] (:required schema)))
-        (is (= ["op" "find" "text"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
+        (is (= ["op" "find" "text" "principle"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
     (testing "the message holds the dependencies, the file, the form asked about and the level"
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))
@@ -274,3 +274,22 @@
       (testing (str kind ": the prompt lists the stage's practices, with no marker left")
         (is (str/includes? system (principles/practices-text kind)))
         (is (not (str/includes? system "{{")))))))
+
+(deftest results-name-the-principles
+  (testing "a talk suggestion names one principle, or none"
+    (let [{:keys [body]} (request/build :spec :talk (assoc talk-parts :document "# Spec\n") p/default-assistant data)]
+      (is (= [{:type "string" :enum (principles/names)} {:type "null"}]
+             (get-in body [:output_config :format :schema :properties :suggestion :anyOf 0 :properties :principle :anyOf])))))
+  (testing "so does an edit to code"
+    (let [{:keys [body]} (request/build :coding :talk {:result nil :deps [] :spec nil :plan-step nil :signatures nil :files []
+                                                       :source {:path "a.clj" :text "(ns a)"} :evaluations [] :focus nil
+                                                       :level "Code" :text "Fix it." :talk []}
+                                        p/default-assistant data)]
+      (is (= (principles/names)
+             (get-in body [:output_config :format :schema :properties :suggestion :anyOf 0 :properties :principle :anyOf 0 :enum])))))
+  (testing "a review scores the document against each principle, in three states"
+    (let [{:keys [body]} (request/build :plan :review {:scope "whole" :files [] :document "# Plan\n" :diff nil} p/default-assistant data)
+          item (get-in body [:output_config :format :schema :properties :principles :items])]
+      (is (= (principles/names) (get-in item [:properties :principle :enum])))
+      (is (= ["holds" "bent" "concern"] (get-in item [:properties :state :enum]))))))
+

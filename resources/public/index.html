@@ -114,7 +114,7 @@
   .said, .reply .text, .note { white-space: pre-wrap; word-break: break-word; }
   .prompt, .muted, .note, .follows { color: var(--x-color-text-muted); }
   .note.error { color: var(--x-color-danger); }
-  .move { font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; color: var(--x-color-primary); }
+  .move, .suggestion-head .principle { font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; color: var(--x-color-primary); }
   .reply .cursor { color: var(--x-color-primary); }
   .point .text { margin-top: 0.125rem; }
   .follows { font-style: italic; margin-top: 0.25rem; }
@@ -123,6 +123,7 @@
   .suggestion-head .id { color: var(--x-color-primary); cursor: pointer; }
   .suggestion-head .id:hover { text-decoration: underline; }
   .suggestion-head .fill { flex: 1; }
+  .suggestion-head .principle { text-transform: uppercase; align-self: center; }
   .suggestion-head .answer { color: var(--x-color-text-muted); }
   .suggestion .old, .suggestion .new, .suggestion .fold { margin-left: 4ch; white-space: pre-wrap; word-break: break-word; }
   .suggestion .old { text-decoration: line-through; color: var(--x-color-text-muted); }
@@ -137,6 +138,7 @@
   .points-foot, .readiness { margin-top: 0.75rem; }
   .points-foot { color: var(--x-color-text-muted); }
   .readiness .text { white-space: pre-wrap; }
+  .readiness .scorecard { margin-top: 0.5rem; }
   .readiness .verdict { margin-top: 0.25rem; color: var(--x-color-text-muted); }
   .asks { margin: 0.25rem 0 0.25rem 1rem; }
   .asks .ask { white-space: pre-wrap; }

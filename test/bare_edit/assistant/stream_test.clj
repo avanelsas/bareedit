@@ -1,8 +1,10 @@
 (ns bare-edit.assistant.stream-test
   "Tests reading the model's streamed reply, on streams recorded from the real API.
   The review's stream was recorded too, with its readiness rewritten as checks when the
-  review schema changed, and each point's `why` relabelled when the labels became fixed.
-  Its first line, an SSE comment, says so."
+  review schema changed, each point's `why` relabelled when the labels became fixed, and
+  its principles added when the review began to score them. The talk's suggestion was
+  given a principle when suggestions began to name one. The first line of each, an SSE
+  comment, says so."
   (:require [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [cheshire.core :as json]
@@ -64,7 +66,10 @@
       (is (every? #(= :assistant/point (:event %)) events)))
     (testing "its readiness is data: each check, and whether it holds"
       (is (= 4 (count (get-in result [:value :checks]))))
-      (is (every? #(and (string? (:check %)) (boolean? (:holds %))) (get-in result [:value :checks]))))))
+      (is (every? #(and (string? (:check %)) (boolean? (:holds %))) (get-in result [:value :checks]))))
+    (testing "and how it stands against each principle"
+      (is (= 7 (count (get-in result [:value :principles]))))
+      (is (= #{"holds" "bent" "concern"} (set (map :state (get-in result [:value :principles]))))))))
 
 (deftest an-exit-check
   (let [{:keys [events result]} (read-all :exit-check (fixture "exit-check"))]

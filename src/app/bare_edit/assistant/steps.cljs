@@ -710,7 +710,8 @@
 
 (defn- add-suggestion
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
-  `extra` holds more keys, a point's `:why` and `:point`. Its source follows from the
+  `extra` holds more keys, a point's `:why` and `:point`. A talk edit's `:principle`, the
+  design principle it serves, is kept when it names one. Its source follows from the
   call's recipe. It is placed against what the call sent: in a document by its section,
   in code within the scope's `:range` of the code, or in the whole file the value's
   `:path` names, for a review of changes. A call's `:code` is `{path text}`. It names its
@@ -722,7 +723,7 @@
   (let [code (:code call)
         path (when code (or (:path value) (first (keys code))))
         text (get code path)
-        sugg (assoc (merge (select-keys value [:section :find :text]) extra)
+        sugg (assoc (merge (select-keys value [:section :find :text]) (when-let [p (:principle value)] {:principle p}) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
                     :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
                     :file (if code path :document)
@@ -854,12 +855,13 @@
 
 (defn- reviewed
   "Returns the result `r` after the review call `call` ended with `value`.
-  Its points become suggestions, and the review a fact, with the readiness `:checks` its
-  reply holds, none for a review of code."
+  Its points become suggestions, and the review a fact, with the readiness `:checks` and
+  the `:principles` its reply holds, none for a review of code."
   [r call value]
   (let [r (with-points r call value)
         a (get-in r [:state :assistant])]
-    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :checks (vec (:checks value))})))
+    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call)
+                     :checks (vec (:checks value)) :principles (vec (:principles value))})))
 
 (defmethod completed :review [r call value _stopped?]
   (reviewed r call value))
