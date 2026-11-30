@@ -51,3 +51,10 @@
       (is (= :concern (:state (second card))))
       (is (= 5 (count (filter principles/open? card)))))))
 
+(deftest the-practices-of-each-stage
+  (is (= ["Idioms" "Names"] (lenses/practices :coding)))
+  (is (= ["Risk first" "Walking skeleton" "Size" "Coverage" "Checks" "Unknowns" "Order"] (lenses/practices :plan)))
+  (testing "with the principles, they are every label a review of a document may give"
+    (doseq [stage [:exploration :spec :plan]]
+      (is (= (principles/labels stage) (into (principles/names) (lenses/practices stage))) stage))))
+

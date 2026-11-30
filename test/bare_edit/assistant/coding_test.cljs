@@ -319,6 +319,24 @@
     (let [s (:state (run (coding) [:assistant-send "lenses bugs"]))]
       (is (str/includes? (pr-str (page/page s (fn [_]))) "an effect inside swap!, which may run it more than once")))))
 
+(deftest the-design-principles-in-the-pane
+  (testing "principles lists the seven, as they read in code, with the practices of code"
+    (let [r (run (coding) [:assistant-send "principles"])
+          shown (pr-str (page/page (:state r) (fn [_])))]
+      (is (= {:kind :principles :stage :coding} (last-note (:state r))))
+      (is (str/includes? shown "and what to watch for in code:"))
+      (is (str/includes? shown "Watch for an atom, mutation or state in a closure, where a value passed along would do."))
+      (is (str/includes? shown "Practices: Idioms, Names."))
+      (testing "and asks nothing of the model"
+        (is (not-any? #(= :assistant/call (:op (second %))) (:fx r))))))
+  (testing "the palette command gives the same note"
+    (is (= {:kind :principles :stage :coding}
+           (last-note (:state (run (coding) [:command {:id :show-principles}]))))))
+  (testing "without a session, it says to start one"
+    (let [r (run connected [:command {:id :show-principles}])]
+      (is (nil? (get-in r [:state :assistant])))
+      (is (some #(= :toast (first %)) (:fx r))))))
+
 (deftest reviewing-the-changes-since-the-last-commit
   (let [other "(ns app.other)\n\n(defn g [x]\n  (inc x))\n"
         r (run (coding) [:assistant-send "review changes bugs"])

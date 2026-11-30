@@ -86,3 +86,15 @@
   "The names of the entries of the lens `l`, as a phrase, such as `simplicity, ... and names`."
   [l]
   (words/series (map str/lower-case (names l)) "and"))
+
+(defn practices
+  "The names of the practices of the stage `stage`, in order.
+  A practice is a check of a stage that is not a design principle. Those of a document's
+  stage are in [[bare-edit.assistant.principles/practices]]. Those of code are the entries
+  of the principles lens that are not principles, since a review of code looks through a
+  lens."
+  [stage]
+  (if (= :coding stage)
+    (mapv :name (remove :principle (:asks (lens :principles))))
+    (mapv :name (get principles/practices stage))))
+

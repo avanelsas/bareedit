@@ -549,7 +549,8 @@
     {:id :what-next            :group :explore :label "What next"}
     {:id :suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :review-changes       :group :explore :label "Review changes"}
-    {:id :review-document      :group :explore :label "Review whole document"}]
+    {:id :review-document      :group :explore :label "Review whole document"}
+    {:id :show-principles      :group :explore :label "Show the design principles"}]
    (for [a (keys assistants/assistants)]
      {:id (keyword (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
    [{:id :open-settings     :group :settings  :label "Open settings"}

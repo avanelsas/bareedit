@@ -19,6 +19,9 @@ the command's options and the keys may still change.
   it holds, it is a concern, or it is bent on purpose, with the reason from the document's
   Decisions. A concern keeps the document from done, and a principle bent on purpose does
   not.
+- **Show the design principles.** Type `principles` in an assistant's pane, or run Show the
+  design principles from the palette, to see the seven with what to watch for at that
+  stage, worded as every call to the model is.
 - **Keys for three commands:** Show docs (`Mod-i`), Evaluate file (`Mod-Alt-Enter`) and
   Toggle results column (`Alt-r`).
 - **Folders git ignores can be shown.** Name them under `:files :show` in the settings file,

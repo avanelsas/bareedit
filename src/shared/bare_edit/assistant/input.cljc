@@ -37,7 +37,8 @@
     which answer the points of the latest review or exit check
   - `{:answer :rejected :which :stale}` for `no stale`
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
-  - `{:control :pending}`, `{:control :request}` or `{:control :files}`
+  - `{:control :pending}`, `{:control :request}`, `{:control :files}` or
+    `{:control :principles}`
   - `{:control :more :levels true}`, or `:less`, `:new` or `:send`, which [[in-context]]
     resolves
   - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` or
@@ -77,7 +78,7 @@
       (= words ["discard"])
       {:discard true :text text}
 
-      (and (empty? more) (#{"pending" "request" "files"} w))
+      (and (empty? more) (#{"pending" "request" "files" "principles"} w))
       {:control (keyword w)}
 
       (and (empty? more) (#{"more" "less" "new" "send"} w))

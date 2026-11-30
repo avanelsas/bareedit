@@ -339,6 +339,13 @@
     [{:check "a" :holds true}]  [{:state :concern}]                    "Not done yet: 1 principle is open."
     [{:check "a" :holds false}] [{:state :concern} {:state :concern}]  "Not done yet: 1 check and 2 principles are open."))
 
+(deftest the-design-principles-of-an-exploration
+  (let [shown (text (page/page (:state (run started [:assistant-send "principles"])) (fn [_])))]
+    (testing "each with what to watch for in an exploration, and the practices of an exploration"
+      (is (str/includes? shown "and what to watch for in an exploration:"))
+      (is (str/includes? shown "Watch for an assumption left unsaid."))
+      (is (str/includes? shown "Practices: Problem before solution, Trade-offs, Hammock")))))
+
 (deftest a-suggestion-names-its-principle
   (let [block (with-class (page/page (replied started) (fn [_])) :div "suggestion-head")]
     (is (= ["Simplicity"] (map text (mapcat #(with-class % :span "principle") block))))))
