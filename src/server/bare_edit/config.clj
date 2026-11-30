@@ -3,7 +3,7 @@
   The file is `~/.config/bareedit/config.edn`, one per user, for every project. It holds a
   `:theme` map with a `:preset`, and optionally a `:ui-font-size`, a `:ruler`, a
   `:font-family`, a `:font-size` and the `:syntax` colours for light and dark mode. It may
-  hold an `:assistant` map, the settings of the exploration assistant. A missing file or
+  hold an `:assistant` map, the settings of the assistant. A missing file or
   key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
   (:require [bare-edit.protocol :as p]

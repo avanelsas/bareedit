@@ -1,26 +1,50 @@
-;; What each call to the model holds.
-;; :prompt is the system prompt, a file next to this one. :schema names the shape of the
+;; What each call to the model holds, by the kind of document, then by the role of the call.
+;; :prompt is the system prompt, as files next to this one, joined in order: the kind's own
+;; part first, then the rules its role shares with every kind. :schema names the shape of the
 ;; reply in schemas.edn. :prefix names what goes before the newest message, where the
 ;; cache holds it. :parts names the blocks of the newest message, in order, worded by
 ;; parts.edn. A part that is nil is left out. :stream names what the page sees while the
 ;; reply arrives: for each top-level key, whether it is sent once :complete, in pieces as
 ;; it is :growing, or as its :items complete, under which event, and an event sent as soon
 ;; as the value has :started.
-{:talk       {:prompt "talk.txt"
-              :schema :reply
-              :prefix [:talk]
-              :parts  [:result :text :files :document :pending]
-              :stream [{:key :move :send :complete :event :assistant/move}
-                       {:key :text :send :growing :event :assistant/text}
-                       {:key :suggestion :send :complete :event :assistant/suggestion
-                        :started :assistant/suggestion-follows}]}
- :review     {:prompt "review.txt"
-              :schema :review
-              :prefix []
-              :parts  [:scope :files :document :diff]
-              :stream [{:key :points :send :items :event :assistant/point}]}
- :exit-check {:prompt "exit-check.txt"
-              :schema :points
-              :prefix [:talk]
-              :parts  [:request :document :pending]
-              :stream [{:key :points :send :items :event :assistant/point}]}}
+{:exploration {:talk       {:prompt ["exploration-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :assistant/move}
+                                     {:key :text :send :growing :event :assistant/text}
+                                     {:key :suggestion :send :complete :event :assistant/suggestion
+                                      :started :assistant/suggestion-follows}]}
+               :review     {:prompt ["exploration-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :exit-check {:prompt ["exploration-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :assistant/point}]}}
+ :spec        {:talk       {:prompt ["spec-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :assistant/move}
+                                     {:key :text :send :growing :event :assistant/text}
+                                     {:key :suggestion :send :complete :event :assistant/suggestion
+                                      :started :assistant/suggestion-follows}]}
+               :review     {:prompt ["spec-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :exit-check {:prompt ["spec-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :assistant/point}]}
+               :skeleton   {:prompt ["spec-skeleton.txt"]
+                            :schema :points
+                            :prefix []
+                            :parts  [:files :document]
+                            :stream [{:key :points :send :items :event :assistant/point}]}}}

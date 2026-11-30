@@ -1,13 +1,14 @@
 (ns bare-edit.fake-assistant
-  "Runs BareEdit against a fake model API on this machine, to try the exploration pane.
-  Talk calls get the replies of [[replies]] in turn, and the last one again after that.
-  A review gets [[review]], and an exit check [[exit-check]]. Each is streamed line by
-  line with a short wait, so the pane shows it arriving. No key is needed and nothing is
+  "Runs BareEdit against a fake model API on this machine, to try the assistant pane.
+  Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
+  replies in turn, and the last one again after that, and each other role gets one reply.
+  Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away.
   Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
   and an optional folder, the project. Without one, it makes a temporary project with a
   note in it."
-  (:require [bare-edit.server :as server]
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.server :as server]
             [babashka.fs :as fs]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -42,8 +43,8 @@
          (data-line {:type "message_delta" :delta {:stop_reason "end_turn"} :usage {:output_tokens 120}})
          (data-line {:type "message_stop"}))))
 
-(def replies
-  "The replies the fake API gives, in turn.
+(def exploration-talk
+  "The talk replies to an exploration, in turn.
   The first is recorded from the real API and adds the idea to its section. The second
   replaces part of the idea, and the third deletes part of it. Those two expect the first
   to be accepted."
@@ -57,8 +58,8 @@
                   :suggestion {:section "The idea as first stated" :op "delete"
                                :find "a tool that " :text ""}})])
 
-(def review
-  "The reply to every review, with the readiness of a review of the whole document.
+(def exploration-review
+  "The reply to every review of an exploration, with the readiness checks of the whole document.
   Its two points add to the same place, so the second conflicts with the first."
   (reply-stream {:points [{:why "Simplicity" :point "The assumption the idea rests on is not written down."
                            :edit {:section "Assumptions" :op "add" :find ""
@@ -66,48 +67,108 @@
                           {:why "Complecting" :point "Two assumptions are braided in one."
                            :edit {:section "Assumptions" :op "add" :find ""
                                   :text "- Marking is cheap, and cards from marks are good."}}]
-                 :readiness "○ The problem is not stated yet.\n✓ The idea is written down."}))
+                 :checks [{:check "The problem statement is stable" :holds false}
+                          {:check "Each assumption is defended or dropped" :holds true}]}))
 
-(def exit-check
-  "The reply to every exit check: one thing from the talk the document lacks."
+(def exploration-exit-check
+  "The reply to every exit check of an exploration: one thing from the chat it lacks."
   (reply-stream {:points [{:why "From the chat" :point "The talk settled on marked parts."
                            :edit {:section "Decisions" :op "add" :find ""
                                   :text "- Cards come from the parts I mark, not from whole notes."}}]
                  :text "One thing from the talk is not in the document."}))
 
-(defn- recipe-of
-  "Which kind of call the request body `body` is, from the reply schema it asks for."
-  [body]
-  (let [props (get-in (json/parse-string body true) [:output_config :format :schema :properties])]
-    (cond (:move props)      :talk
-          (:readiness props) :review
-          :else              :exit-check)))
+(def spec-talk
+  "The talk replies to a spec, in turn: one that adds to Purpose, then one that asks for data."
+  [(reply-stream {:move "restate"
+                  :text "So the spec is for a tool that turns the parts of your notes you mark into cards."
+                  :suggestion {:section "Purpose" :op "add" :find ""
+                               :text "Turn the parts of my Markdown notes that I mark into flashcards."}})
+   (reply-stream {:move "ask"
+                  :text "Before the behaviour: what does one marked part look like, as an EDN value?"
+                  :suggestion nil})])
+
+(def spec-review
+  "The reply to every review of a spec, with a point and its readiness checks."
+  (reply-stream {:points [{:why "Information first" :point "The behaviour is described before any data."
+                           :edit {:section "Open questions" :op "add" :find ""
+                                  :text "- What are three example values of a marked part?"}}]
+                 :checks [{:check "No section is still empty" :holds false}
+                          {:check "Data has example values for the core data" :holds false}
+                          {:check "Each Decision has its reason and the options rejected" :holds true}]}))
+
+(def spec-exit-check
+  "The reply to every exit check of a spec: one thing from the chat it lacks."
+  (reply-stream {:points [{:why "From the chat" :point "The chat decided on EDN for the data."
+                           :edit {:section "Decisions" :op "add" :find ""
+                                  :text "- The data is written as EDN, because the tool is in Clojure."}}]
+                 :text "One thing from the chat is not in the spec."}))
+
+(def spec-skeleton
+  "The reply to a spec's skeleton: what fills two sections from the exploration."
+  (reply-stream {:points [{:why "From the exploration" :point "The purpose, from the idea and the problem."
+                           :edit {:section "Purpose" :op "add" :find ""
+                                  :text "Turn the parts of my Markdown notes that I mark into flashcards."}}
+                          {:why "From the exploration" :point "The decision the exploration made."
+                           :edit {:section "Decisions" :op "add" :find ""
+                                  :text "- Cards come from marked parts, not from whole notes."}}]
+                 :text "Two sections filled from the exploration."}))
+
+(def replies
+  "The replies by kind of document, then by role.
+  Each kind has a list of talk replies, and one reply for each other role of its recipes."
+  {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
+   :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
+                 :skeleton spec-skeleton}})
+
+(defn- call-of
+  "Which call the request body `body` is, as `[kind role]`, by the recipes of `data`.
+  A recipe's prompt starts with its kind's own file, and the first line of that file
+  is in the request's system prompt."
+  [data body]
+  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))]
+    (first (for [[kind by-role] (:recipes data)
+                 [role {:keys [prompt]}] by-role
+                 :when (str/includes? system (first (str/split-lines (get-in data [:prompts (first prompt)]))))]
+             [kind role]))))
+
+(defn- reply-of
+  "The reply stream from `by-kind` for a call of the `kind` and `role`, or `nil`.
+  It is `nil` when `by-kind` has no reply for them. A talk call gets the next talk reply of its kind, counted in the atom `calls`, and the
+  last one again after the last."
+  [by-kind calls [kind role]]
+  (if (= :talk role)
+    (when-let [talk (seq (get-in by-kind [kind :talk]))]
+      (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind) (dec (count talk)))))
+    (get-in by-kind [kind role])))
 
 (defn- fake-api
-  "Starts the fake API, which answers a talk call with the next stream of `talk-streams`.
-  After the last one, it answers with the last one again. A review gets [[review]] and an
-  exit check [[exit-check]]. Returns `[url stop]`: the address of its messages API and the
-  function that stops it."
-  [talk-streams]
-  (let [calls (atom -1)
+  "Starts the fake API, which answers each call with a reply of `by-kind` for its kind and role.
+  `by-kind` is shaped like [[replies]], see [[reply-of]]. A call with no reply gets an
+  error at once that names it, which the pane shows. Returns `[url stop]`: the address of its messages
+  API and the function that stops it."
+  [by-kind]
+  (let [calls (atom {})
+        data (request/load-data)
         server (hk/run-server
                 (fn [req]
-                  (let [recipe (recipe-of (slurp (:body req)))]
-                    (hk/as-channel req
-                                 {:on-open (fn [ch]
-                                             (future
-                                               (let [stream (case recipe
-                                                              :talk (nth talk-streams (min (swap! calls inc)
-                                                                                           (dec (count talk-streams))))
-                                                              :review review
-                                                              :exit-check exit-check)
-                                                     lines (str/split-lines stream)]
-                                                 (hk/send! ch {:status 200 :headers {"content-type" "text/event-stream"}} false)
-                                                 (Thread/sleep think-ms)
-                                                 (doseq [line lines]
-                                                   (Thread/sleep line-wait-ms)
-                                                   (hk/send! ch (str line "\n") false))
-                                                 (hk/close ch))))})))
+                  (let [call (call-of data (slurp (:body req)))
+                        stream (reply-of by-kind calls call)]
+                    (if-not stream
+                      {:status 500 :headers {"content-type" "application/json"}
+                       :body (json/generate-string
+                              {:type "error"
+                               :error {:type "api_error"
+                                       :message (str "The fake API has no reply for "
+                                                     (if call (pr-str call) "a call of no known recipe") ".")}})}
+                      (hk/as-channel req
+                                     {:on-open (fn [ch]
+                                                 (future
+                                                   (hk/send! ch {:status 200 :headers {"content-type" "text/event-stream"}} false)
+                                                   (Thread/sleep think-ms)
+                                                   (doseq [line (str/split-lines stream)]
+                                                     (Thread/sleep line-wait-ms)
+                                                     (hk/send! ch (str line "\n") false))
+                                                   (hk/close ch)))}))))
                 {:ip "127.0.0.1" :port 0 :legacy-return-value? false})]
     [(str "http://127.0.0.1:" (hk/server-port server) "/v1/messages")
      #(hk/server-stop! server)]))

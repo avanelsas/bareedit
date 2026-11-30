@@ -1,5 +1,7 @@
 (ns bare-edit.assistant.stream-test
-  "Tests reading the model's streamed reply, on streams recorded from the real API."
+  "Tests reading the model's streamed reply, on streams recorded from the real API.
+  The review's stream was recorded too, with its readiness rewritten as checks when the
+  review schema changed. Its first line, an SSE comment, says so."
   (:require [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [cheshire.core :as json]
@@ -13,7 +15,7 @@
 (defn- schema-of
   "The reply schema of the recipe `recipe`."
   [recipe]
-  (request/schema (:schemas data) (get-in data [:recipes recipe :schema])))
+  (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema]) :exploration))
 
 (defn- api-events
   "The API events in the server-sent event text `text`."
@@ -26,7 +28,7 @@
   (let [[st out] (reduce (fn [[st out] ev]
                            (let [[st' evs] (stream/step st ev)]
                              [st' (into out evs)]))
-                         [(stream/start (get-in data [:recipes recipe :stream]) (schema-of recipe)) []]
+                         [(stream/start (get-in data [:recipes :exploration recipe :stream]) (schema-of recipe)) []]
                          events)]
     {:events out :result (stream/result st)}))
 
@@ -59,7 +61,9 @@
       (is (seq points))
       (is (= points (map :point events)))
       (is (every? #(= :assistant/point (:event %)) events)))
-    (is (string? (get-in result [:value :readiness])))))
+    (testing "its readiness is data: each check, and whether it holds"
+      (is (= 4 (count (get-in result [:value :checks]))))
+      (is (every? #(and (string? (:check %)) (boolean? (:holds %))) (get-in result [:value :checks]))))))
 
 (deftest an-exit-check
   (let [{:keys [events result]} (read-all :exit-check (fixture "exit-check"))]

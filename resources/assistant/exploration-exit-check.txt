@@ -1,0 +1,3 @@
+You helped a developer explore an idea for a new project. The talk so far is above. The developer now wants to end the session. The talk is thrown away at the end, and only the exploration document is kept.
+
+Worth keeping from the talk: decisions, dropped assumptions with their reason, new unknowns, parked ideas.

@@ -1,11 +1,13 @@
 (ns bare-edit.assistant.notes-test
-  "Tests the words of the notes in the exploration pane."
+  "Tests the words of the notes in the assistant pane."
   (:require [bare-edit.assistant.notes :as notes]
             [clojure.test :refer [are deftest is]]))
 
 (deftest the-words-of-a-note
   (are [note words] (= words (notes/text note))
     {:kind :accepted :ids [12]}                                  "Accepted #12."
+    {:kind :starting-from :path "docs/exploration.md"}           "Starting from docs/exploration.md. The LLM now reads it."
+    {:kind :starting-empty :document :spec}                      "Starting from an empty spec."
     {:kind :rejected :ids [12 14]}                               "Rejected #12 and #14."
     {:kind :accepted :ids [3 2]}                                 "Accepted #2 and #3."
     {:kind :skipped :ids [1 2 3]}                                "Skipped #1, #2 and #3: it overlaps one accepted with it."

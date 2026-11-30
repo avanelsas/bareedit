@@ -1,7 +1,7 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
   (:require [bare-edit.assistant.request :as request]
-            [bare-edit.exploration :as exploration]
+            [bare-edit.documents :as documents]
             [bare-edit.protocol :as p]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -25,7 +25,7 @@
    :pending  [{:id 13 :op :add :section "Unknowns" :text "- Would I review?"}]})
 
 (deftest talk
-  (let [{:keys [body message]} (request/build :talk talk-parts p/default-assistant data)]
+  (let [{:keys [body message]} (request/build :exploration :talk talk-parts p/default-assistant data)]
     (testing "the newest message holds the parts in the recipe's order, worded from the data"
       (is (= ["(Your suggestion #12 is accepted.)"
               "Maybe only the parts I mark."
@@ -38,7 +38,7 @@
     (testing "the reply's schema names the template's headings, with every reference filled in"
       (let [schema (get-in body [:output_config :format :schema])]
         (is (= "json_schema" (get-in body [:output_config :format :type])))
-        (is (= exploration/headings
+        (is (= (documents/headings :exploration)
                (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum])))
         (is (not (str/includes? (pr-str schema) ":ref/")))))
     (testing "the system prompt has the sections, and both cache marks keep an hour"
@@ -52,7 +52,7 @@
 
 (deftest optional-parts
   (testing "no result, no files and no pending suggestions leave out what they would say"
-    (let [{:keys [message]} (request/build :talk (assoc talk-parts :result nil :files [] :pending [])
+    (let [{:keys [message]} (request/build :exploration :talk (assoc talk-parts :result nil :files [] :pending [])
                                            (assoc p/default-assistant :cache-ttl "5m") data)]
       (is (= ["Maybe only the parts I mark." "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\nNone.\n</pending-suggestions>"]
@@ -60,19 +60,19 @@
 
 (deftest a-five-minute-cache
   (is (= {:type "ephemeral"}
-         (:cache_control (:body (request/build :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
+         (:cache_control (:body (request/build :exploration :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
 
 (deftest review
-  (let [{:keys [body message]} (request/build :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
+  (let [{:keys [body message]} (request/build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
                                               p/default-assistant data)]
     (testing "a review sends no talk, only its own message"
       (is (= [message] (:messages body))))
     (is (= ["Review scope: changes" "<document>\n# E\n\n</document>" "<diff since the last review>\n+ x\n</diff>"]
            (map :text (:content message))))
-    (is (= #{:points :readiness} (set (keys (get-in body [:output_config :format :schema :properties])))))))
+    (is (= #{:points :checks} (set (keys (get-in body [:output_config :format :schema :properties])))))))
 
 (deftest exit-check
-  (let [{:keys [body message]} (request/build :exit-check {:talk earlier :document "# E\n" :pending []}
+  (let [{:keys [body message]} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
                                               p/default-assistant data)]
     (testing "the exit check sends the talk, then a fixed request and the document"
       (is (= 3 (count (:messages body))))
@@ -83,4 +83,58 @@
 (deftest missing-parts
   (testing "a part the recipe names, or the talk it sends, must be there"
     (is (= {:missing [:document :pending :talk]}
-           (request/build :exit-check {} p/default-assistant data)))))
+           (request/build :exploration :exit-check {} p/default-assistant data)))))
+
+(deftest a-spec-has-its-own-sections
+  (let [{:keys [body]} (request/build :spec :talk talk-parts p/default-assistant data)
+        schema (get-in body [:output_config :format :schema])]
+    (testing "a spec's suggestion can name only a spec's sections"
+      (is (= (documents/headings :spec)
+             (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum]))))
+    (testing "its prompt is the spec's, with the spec's sections and their questions"
+      (is (str/includes? (get-in body [:system 0 :text]) "write a spec"))
+      (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))
+    (testing "every recipe of the exploration has one for the spec, and the spec has a skeleton"
+      (is (every? (set (keys (get-in data [:recipes :spec]))) (keys (get-in data [:recipes :exploration]))))
+      (is (contains? (get-in data [:recipes :spec]) :skeleton)))))
+
+(deftest a-skeleton-reads-the-files-and-the-spec
+  (let [{:keys [body message]} (request/build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
+                                                               :document "# Spec\n"}
+                                              p/default-assistant data)]
+    (testing "it sends no earlier messages, only the exploration among the files and the new spec"
+      (is (= [message] (:messages body)))
+      (is (str/includes? (pr-str message) "docs/exploration.md")))
+    (testing "its prompt says not to invent, and names the spec's sections"
+      (is (str/includes? (get-in body [:system 0 :text]) "Do not invent what the exploration does not say."))
+      (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))))
+
+(deftest a-review-asks-for-the-kinds-checks
+  (doseq [kind [:exploration :spec]]
+    (let [{:keys [body]} (request/build kind :review {:scope "whole" :files [] :document "# D\n" :diff nil}
+                                        p/default-assistant data)
+          system (get-in body [:system 0 :text])]
+      (testing (str kind ": the prompt lists its checks, and a check can be only one of them")
+        (is (every? #(str/includes? system (str "- " %)) (documents/checks kind)))
+        (is (not (str/includes? system "{{CHECKS}}")))
+        (is (= (documents/checks kind)
+               (get-in body [:output_config :format :schema :properties :checks :items :properties :check :enum])))))))
+
+(deftest a-shared-rule-is-written-once
+  (let [prompt (fn [kind role parts]
+                 (get-in (request/build kind role parts p/default-assistant data) [:body :system 0 :text]))
+        talk #(prompt % :talk talk-parts)
+        review #(prompt % :review {:scope "whole" :files [] :document "# E\n" :diff nil})]
+    (testing "each kind's talk prompt has its own part, then the rules every kind shares"
+      (is (str/includes? (talk :exploration) "sparring partner"))
+      (is (str/includes? (talk :spec) "write a spec"))
+      (doseq [kind [:exploration :spec]]
+        (is (str/includes? (talk kind) "Ask one question at most, always.") (str kind))
+        (is (str/includes? (talk kind) "Challenge only when the developer asks") (str kind))))
+    (testing "each kind's review prompt has its own readiness checks, and the shared rules"
+      (is (str/includes? (review :exploration) "- The problem statement is stable"))
+      (is (str/includes? (review :spec) "- No section is still empty"))
+      (doseq [kind [:exploration :spec]]
+        (is (str/includes? (review kind) "Give no verdict of your own.") (str kind))))
+    (testing "every file a recipe names is there"
+      (is (every? string? (vals (:prompts data)))))))

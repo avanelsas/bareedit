@@ -1,9 +1,10 @@
 (ns bare-edit.assistant.pane
-  "The exploration pane and its bar, as hiccup, from the session and how the pane shows.
+  "The assistant pane and its bar, as hiccup, from the session and how the pane shows.
   The transcript is a pure function of the session's facts: [[transcript]] merges them by
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:assistant-pane` of the page state."
   (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.documents :as documents]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
             [clojure.string :as str]))
@@ -34,10 +35,11 @@
   - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
     that arrives now, from the call's scratch, where `:follows?` says a suggestion is
     on its way
-  - `{:row :points :call :recipe :scope :since :ids :readiness :running? :stopped?}`, a
-    review or an exit check, with the ids of its points so far. `:since` is the id of the
-    review a review of the changes follows, and `:latest?` says it is the one `yes all`
-    answers. A call that failed shows only its note.
+  - `{:row :points :call :recipe :scope :files :since :ids :checks :running? :stopped?}`,
+    a call that answers with points, with the ids of its points so far. `:checks` is the
+    readiness of a review of the whole document, every check of the kind, see
+    [[bare-edit.documents/readiness]]. `:since` is the id of the review a review of the
+    changes follows, and `:latest?` says it is the one `yes all` answers. A call that failed shows only its note.
   - `{:row :note :note}`, a note of the editor
   - `{:row :cut}`, the line above which turns are no longer sent
 
@@ -63,15 +65,16 @@
                     :suggestions (move-suggestions a (:id running))
                     :streaming? true :follows? (boolean follows?)}]))
               (for [call (:calls a)
-                    :when (#{:review :exit-check} (:recipe call))
+                    :when (talk/points? (:recipe call))
                     :let [reply (talk/reply-of a (:id call))
                           review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
                     :when (not (:error reply))]
                 {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
-                 :scope (:scope call)
+                 :scope (:scope call) :files (:files call)
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
-                 :readiness (:readiness review)
+                 :checks (when (and review (not= :changes (:scope call)))
+                           (documents/readiness (:kind a) (:checks review)))
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
@@ -79,14 +82,6 @@
               (some-> (cut-row a) vector)))))
 
 ;; ── Views ──────────────────────────────────────────────────────────────
-
-(def waiting-words
-  "The words that say a call runs, by its recipe.
-  `:pane` shows in the transcript while nothing has arrived yet, and `:bar` in the bar for
-  as long as the call runs."
-  {:talk       {:pane "Thinking …"                        :bar "thinking"}
-   :review     {:pane "Reviewing …"                       :bar "reviewing"}
-   :exit-check {:pane "Checking the chat before you go …" :bar "checking"}})
 
 (def input-class
   "The class of the pane's input box, by which the page finds it to give it the focus."
@@ -97,7 +92,7 @@
   [recipe]
   [:div {:class "waiting"}
    [:x-spinner {:size "xs" :label "Waiting for the model"}]
-   [:span (get-in waiting-words [recipe :pane])]])
+   [:span (get-in talk/roles [recipe :waiting :pane])]])
 
 (def fold-lines
   "How many lines of a suggestion's text show before it is unfolded."
@@ -169,20 +164,40 @@
 
 (defn- points-head
   "The header words of the points row `r`: what it is, on the left, and how many, on the right."
-  [{:keys [recipe scope since ids]}]
+  [{:keys [recipe scope since ids files]}]
   (let [n (count ids)]
-    (if (= :exit-check recipe)
-      ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
+    (case recipe
+      :exit-check ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
+      :skeleton   [(str "SKELETON · from " (str/join ", " files)) (str n (if (= 1 n) " section" " sections"))]
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
+
+(defn verdict-text
+  "The verdict over the readiness `checks`, each `{:check :holds}`, as a sentence.
+  It is computed from the checks, so it cannot disagree with them."
+  [checks]
+  (let [open (count (remove :holds checks))]
+    (if (zero? open)
+      "Done: every check holds."
+      (str "Not done yet: " open (if (= 1 open) " check is" " checks are") " open."))))
+
+(defn- readiness-view
+  "The readiness `checks` of a review of the whole document: each with ✓ or ○, then the verdict."
+  [checks]
+  [:div {:class "readiness"}
+   [:div {:class "move"} "READY?"]
+   (for [{:keys [check holds]} checks]
+     [:div {:class "text"} (str (if holds "✓ " "○ ") check)])
+   [:div {:class "verdict"} (verdict-text checks)]])
 
 (defn points-view
   "The view of the points row `r` of the session `a`: a review or an exit check, all at once.
   A header names it and counts its points. Each point shows its label, its sentence and
   its suggestion line. When it is the latest such row and has ended with points still
-  pending, a footer names the answers. A review of the whole document ends with its readiness checklist. The
-  suggestions use the pane's `unfolded` ids, and their controls call `dispatch`."
-  [a unfolded dispatch {:keys [ids readiness running? stopped? latest?] :as r}]
+  pending, a footer names the answers. A review of the whole document ends with its
+  readiness checks and their verdict, see [[readiness-view]]. The suggestions use the
+  pane's `unfolded` ids, and their controls call `dispatch`."
+  [a unfolded dispatch {:keys [ids checks running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
@@ -197,8 +212,8 @@
      (cond
        running? (waiting-view (:recipe r))
        stopped? [:div {:class "muted"} "(stopped)"])
-     (when (seq readiness)
-       [:div {:class "readiness"} [:div {:class "move"} "READY?"] [:div {:class "text"} readiness]])
+     (when (seq checks)
+       (readiness-view checks))
      (when (and latest? (not running?) (seq pending))
        [:div {:class "points-foot"}
         (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending)))])]))
@@ -353,12 +368,12 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} "Exploration"]
+     [:span {:class "title"} (get-in documents/kinds [(:kind a) :assistant-title])]
      [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
       (:path a)]
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
-        (get-in waiting-words [(:recipe call) :bar])])
+        (get-in talk/roles [(:recipe call) :waiting :bar])])
      [:span {:class "fill"}]
      (when (pos? n)
        [:span {:class "pending" :title "List them in the pane"

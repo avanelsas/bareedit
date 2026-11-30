@@ -16,8 +16,10 @@
     when the call failed
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
-  - `:reviews`, `{:t :id :call :readiness}` for each review that ended. Its scope is on
-    its call, and its points are the suggestions its call made, see [[points-of]]
+  - `:reviews`, `{:t :id :call :checks}` for each review that ended, with `:checks` the
+    readiness of a review of the whole document, `{:check :holds}` for each check, and
+    empty for a review of the changes. Its scope is on its call, and its points are the
+    suggestions its call made, see [[points-of]]
 
   Every fact holds `:t`, its place in the session. Nothing here is stored: a mode, the
   running call, the cut, the current files, the usage and the latest review are all
@@ -77,11 +79,33 @@
   [session call-id]
   (vec (for [s (:suggestions session) :when (= call-id (:call s))] (:id s))))
 
+(def roles
+  "What each role of a call is, by role. The keys:
+
+  - `:sends-talk?`, whether its calls send the talk before their newest message
+  - `:source`, the source of the suggestions its calls make
+  - `:points?`, whether it answers with points, which the pane shows all at once
+  - `:waiting`, the words that say a call runs: `:pane` in the transcript while nothing
+    has arrived yet, and `:bar` in the bar for as long as the call runs"
+  {:talk       {:sends-talk? true  :source :move       :points? false
+                :waiting {:pane "Thinking …"                        :bar "thinking"}}
+   :review     {:sends-talk? false :source :review     :points? true
+                :waiting {:pane "Reviewing …"                       :bar "reviewing"}}
+   :exit-check {:sends-talk? true  :source :exit-check :points? true
+                :waiting {:pane "Checking the chat before you go …" :bar "checking"}}
+   :skeleton   {:sends-talk? false :source :skeleton   :points? true
+                :waiting {:pane "Reading the files …"               :bar "reading"}}})
+
+(defn points?
+  "Whether a call of the role `role` answers with points, see [[roles]]."
+  [role]
+  (get-in roles [role :points?] false))
+
 (defn latest-points
-  "The latest call in `session` that answers with points, a review or an exit check, or `nil`.
+  "The latest call in `session` that answers with points, see [[points?]], or `nil`.
   A call that failed is left out. `yes all` and `no all` answer its points."
   [session]
-  (last (filter #(and (#{:review :exit-check} (:recipe %))
+  (last (filter #(and (points? (:recipe %))
                       (not (:error (reply-of session (:id %)))))
                 (:calls session))))
 

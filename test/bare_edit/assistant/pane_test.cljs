@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.pane-test
-  "Tests the exploration pane as a value, with no browser.
+  "Tests the assistant pane as a value, with no browser.
   It checks the transcript rows, the views and their events, and the pane's own steps."
   (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.documents :as documents]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
@@ -166,8 +167,8 @@
     (is (= "100" (:position (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane))))))))
   (testing "a read-only project lists no exploration commands"
     (let [labels #(set (map :label (page/palette-items (assoc % :palette {:kind :commands :query ""}))))]
-      (is (contains? (labels steps/initial-state) "Start exploration"))
-      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration"))))))
+      (is (contains? (labels steps/initial-state) "Start exploration assistant"))
+      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration assistant"))))))
 
 (deftest the-input-box
   (let [events (atom [])
@@ -294,7 +295,8 @@
     (:state (apply run (:state r)
                    (concat events
                            (when end?
-                             [(message (p/reply (:id req) :ok {:value {:points points :readiness "○ Open.\n✓ Done."}
+                             [(message (p/reply (:id req) :ok {:value {:points points :checks [{:check (first (documents/checks :exploration)) :holds false}
+                                                                                                {:check (second (documents/checks :exploration)) :holds true}]}
                                                                 :message {} :content [] :usage {:input 1000 :output 200}
                                                                 :stop-reason "end_turn" :sent {}}))]))))))
 
@@ -312,9 +314,19 @@
         (is (str/includes? (text block) "2 points"))
         (is (= ["SIMPLICITY" "COMPLECTING" "READY?"] (map text (with-class block :div "move"))))
         (is (= 2 (count (with-class block :div "suggestion pending")))))
-      (testing "the footer names the answers, and the readiness ends it"
+      (testing "the footer names the answers, and the readiness checks end it, with their verdict"
         (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))
-        (is (str/includes? (text (with-class block :div "readiness")) "✓ Done."))))))
+        (let [[a b c d] (documents/checks :exploration)]
+          (testing "every check of the kind shows, and one the model left out is open"
+            (is (= [(str "○ " a) (str "✓ " b) (str "○ " c) (str "○ " d)]
+                   (map text (with-class (with-class block :div "readiness") :div "text"))))))
+        (is (= "Not done yet: 3 checks are open." (text (with-class block :div "verdict"))))))))
+
+(deftest the-verdict
+  (are [checks words] (= words (pane/verdict-text checks))
+    [{:check "a" :holds true} {:check "b" :holds true}]   "Done: every check holds."
+    [{:check "a" :holds false} {:check "b" :holds true}]  "Not done yet: 1 check is open."
+    [{:check "a" :holds false} {:check "b" :holds false}] "Not done yet: 2 checks are open."))
 
 (deftest a-review-of-the-changes-names-the-one-before
   (let [s (reviewed (replied started) [] true)
@@ -377,3 +389,10 @@
       (let [id (:id (request-of r :assistant/call))
             h2 (page/page (:state (run (:state r) (message (p/event :assistant/text {:call id :text "So"})))) (fn [_]))]
         (is (empty? (with-class h2 :div "waiting")))))))
+
+(deftest a-start-that-did-not-continue-says-why
+  (let [s (assoc steps/initial-state :questions [{:kind :new-document :document :spec :path "docs/spec.md"
+                                                  :passed-over "notes/idea.md"}])
+        h (page/page s (fn [_]))]
+    (is (str/includes? (text (first (elements h :x-modal)))
+                       "notes/idea.md is not a spec. Its sections differ, so a new one starts."))))

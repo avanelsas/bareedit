@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.steps
-  "What the exploration assistant does on each event, as methods of the page's steps.
+  "What the assistant does on each event, as methods of the page's steps.
   It adds the methods for its commands, its question, its events and its replies to the
   multimethods of [[bare-edit.steps]], and two steps of its own:
 
@@ -28,31 +28,19 @@
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
-            [bare-edit.exploration :as exploration]
+            [bare-edit.documents :as documents]
             [bare-edit.model :as model]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
-(def default-path
-  "The path the question for a new exploration document starts with."
-  "docs/exploration.md")
-
 (def continue-words
-  "The developer's words that continue a session on an existing document."
+  "The developer's words that continue a session on a document that exists."
   "Where were we?")
 
 (def next-step-words
   "The developer's words that Suggest next step sends, as a turn of the talk."
   "Suggest a next step.")
 
-(def ^:private recipes
-  "What the browser knows of each recipe it calls, by recipe.
-  `:sends-talk?` says whether its calls send the talk before their newest message, and
-  `:source` is the source of the suggestions they make. What a reply of each does when it
-  ends is [[completed]]."
-  {:talk       {:sends-talk? true  :source :move}
-   :review     {:sends-talk? false :source :review}
-   :exit-check {:sends-talk? true  :source :exit-check}})
 
 (def pane-defaults
   "How the pane shows when a session starts.
@@ -86,12 +74,12 @@
     (-> r (steps/change assoc :privacy-noted? true) (note :privacy))))
 
 (defn- begin
-  "Returns the result `r` with a session on the document `path` begun, and its pane open.
-  `editor-state` is the document's editor state now. The privacy note comes first, once
-  per page."
-  [r path editor-state]
+  "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
+  Its pane opens. `editor-state` is the document's editor state now. The privacy note
+  comes first, once per page."
+  [r kind path editor-state]
   (-> r
-      (steps/change session/start path editor-state)
+      (steps/change session/start kind path editor-state)
       (steps/change assoc :assistant-pane pane-defaults)
       privacy))
 
@@ -156,13 +144,13 @@
   (let [a (:assistant s)
         id (steps/next-request-id s)
         limit (get-in s [:assistant-settings :talk-limit] default-talk-limit)
-        from (if (get-in recipes [recipe :sends-talk?]) (talk/next-from a limit id) id)
+        from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
         document (editor/text (session/document-state s))
         files (talk/files-now (:reads a))]
     (-> r
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
                                   :files files :from from}))
-        (steps/send :assistant/call {:recipe recipe
+        (steps/send :assistant/call {:kind (:kind a) :recipe recipe
                                      :parts (parts-of {:a a :from from :document document :files files})}))))
 
 (defn- talk-parts
@@ -198,45 +186,85 @@
 
 ;; ── Commands ───────────────────────────────────────────────────────────
 
-(defmethod steps/run-command :start-exploration [{s :state :as r} _]
-  (if (:assistant s)
-    (steps/toast r :info "An exploration is open already.")
-    (steps/change r steps/ask {:kind :exploration :path default-path})))
+(defn- open-markdown
+  "The open tab of the state `s` as `{:path :state}`, when it holds a Markdown file, or `nil`."
+  [s]
+  (let [{:keys [path state] :as tab} (get-in s [:buffers (:active s)])]
+    (when (and (string? path) (= :markdown (model/language-of path)) state)
+      tab)))
 
-(defmethod steps/answer :exploration [r {:keys [path]} choice]
+(defn- open-document
+  "The path and editor state of the open tab of the state `s`, when it is of the kind `kind`.
+  It must be a Markdown file whose headings are those of the kind, see
+  [[bare-edit.documents/of-kind?]]. Returns `[path state]` or `nil`."
+  [s kind]
+  (let [{:keys [path state]} (open-markdown s)]
+    (when (and path (documents/of-kind? kind (editor/text state)))
+      [path state])))
+
+(defn- start
+  "Returns the result `r` with the assistant of the kind `kind` started, from the open tab.
+  When the open tab holds a document of the kind, the session continues it at once, a note
+  says so, and \"Where were we?\" goes to the model. Otherwise the path of a new document is
+  asked for. The question keeps as `:starts-from` the document in the open tab when it is
+  of the kind's `:starts-from` kind, and as `:passed-over` any other Markdown file there,
+  so the dialog can say why it was not continued. With a session open, a toast says so."
+  [{s :state :as r} kind]
+  (if-let [open (:assistant s)]
+    (steps/toast r :info (documents/open-text (:kind open)))
+    (if-let [[path state] (open-document s kind)]
+      (-> r
+          (begin kind path state)
+          (note :continuing {:path path})
+          (say continue-words)
+          to-pane)
+      (let [[from] (when-let [from-kind (get-in documents/kinds [kind :starts-from])]
+                     (open-document s from-kind))
+            passed-over (when-not from (:path (open-markdown s)))]
+        (steps/change r steps/ask (cond-> {:kind :new-document :document kind
+                                           :path (get-in documents/kinds [kind :default-path])}
+                                    from        (assoc :starts-from from)
+                                    passed-over (assoc :passed-over passed-over)))))))
+
+(defn- skeleton
+  "Returns the result `r` with a new document started from the document `from`, or from nothing.
+  With `from`, the model reads it, as a `read` would, a note says so, and one call proposes
+  what fills the new document from it, as points. Without, a note says it starts empty."
+  [r from]
+  (if-not from
+    (note r :starting-empty {:document (get-in r [:state :assistant :kind])})
+    (let [r (-> r
+                (add :reads {:op :read :path from})
+                (note :starting-from {:path from}))]
+      (if-let [[kind values] (cannot-call (:state r))]
+        (note r kind values)
+        (call-model r :skeleton
+                    #(select-keys % [:files :document])
+                    nil)))))
+
+(defmethod steps/run-command :bare-edit.steps/start [r command]
+  (start r (:start command)))
+
+(defmethod steps/answer :new-document [r {:keys [document path starts-from]} choice]
   (case choice
     :start  (let [path (model/normalize-path path)
-                  state (editor/new-state (exploration/markdown) (model/language-of path))
+                  state (editor/new-state (documents/markdown document) (model/language-of path))
                   r (steps/change r steps/add-buffer {:path path :disk-text "" :disk-version :absent
                                                       :state state})]
               (-> r
                   (steps/save-buffer (get-in r [:state :active]))
-                  (begin path state)
-                  (note :opening)
+                  (begin document path state)
+                  (note (get-in documents/kinds [document :opening]))
+                  (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
                   to-pane))
     :cancel r))
-
-(defmethod steps/run-command :continue-exploration [{s :state :as r} _]
-  (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
-    (cond
-      (:assistant s)
-      (steps/toast r :info "An exploration is open already.")
-
-      (not (and (string? path) (= :markdown (model/language-of path)) state))
-      (steps/toast r :info "Open the exploration document, a Markdown file, to continue it.")
-
-      :else
-      (-> r
-          (begin path state)
-          (say continue-words)
-          to-pane))))
 
 (defn- refusal
   "Why a command of the session cannot run in the state `s` now, as a sentence, or `nil`.
   It needs an open session, and no call that runs."
   [s]
   (cond
-    (nil? (:assistant s))           "No exploration is open."
+    (nil? (:assistant s))           (documents/nothing-open-text)
     (talk/running (:assistant s))   "A reply is still running. Wait for it, or stop it with Esc."))
 
 (defn- with-session
@@ -287,19 +315,33 @@
       (close-session r)
       (note r :exit-question outcome))))
 
-(defmethod steps/run-command :exit-exploration [r _]
+(defn- exit-session
+  "Returns the result `r` with the session of the kind `kind` exiting, see [[finish-exit]].
+  It first asks the model what the chat found that the document lacks. A session of
+  another kind is not ended: the toast names its own exit command."
+  [r kind]
   (with-session r
     (fn [{s :state :as r}]
-      ;; with no talk there is nothing to check, and without a call the exit goes on with
-      ;; what the session holds
-      (if (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
-        (finish-exit r)
-        (call-model r :exit-check
-                    (fn [{:keys [a from document]}]
-                      {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
-                       :document document
-                       :pending  (pending-part a)})
-                    nil)))))
+      (let [open (get-in s [:assistant :kind])]
+        (cond
+          (not= kind open)
+          (steps/toast r :info (documents/open-text open))
+
+          ;; with no talk there is nothing to check, and without a call the exit goes on
+          ;; with what the session holds
+          (or (empty? (talk/talk-calls (:assistant s))) (cannot-call s))
+          (finish-exit r)
+
+          :else
+          (call-model r :exit-check
+                      (fn [{:keys [a from document]}]
+                        {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
+                         :document document
+                         :pending  (pending-part a)})
+                      nil))))))
+
+(defmethod steps/run-command :bare-edit.steps/exit [r command]
+  (exit-session r (:exit command)))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 
@@ -311,7 +353,7 @@
   [{s :state :as r} call value extra]
   (let [sugg (assoc (merge (select-keys value [:section :find :text]) extra)
                     :id (inc (count (get-in s [:assistant :suggestions])))
-                    :call (:id call) :source (get-in recipes [(:recipe call) :source]) :op (keyword (:op value))
+                    :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
                     :version (:version call))
         placed (anchors/place (:document call) sugg)]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
@@ -362,8 +404,8 @@
 (defmulti ^:private completed
   "Returns the result `r` after the call `call` ended well with `value`, by its recipe.
   A talk reply becomes an assistant turn, with its suggestion. A review becomes a review,
-  with its points as suggestions. The points of an exit check become suggestions, and the
-  exit goes on, unless it was stopped."
+  with its points as suggestions. The points of a skeleton become suggestions. The points
+  of an exit check become suggestions, and the exit goes on, unless it was stopped."
   (fn [_r call _value _stopped?] (:recipe call)))
 
 (defmethod completed :talk [r call value _stopped?]
@@ -381,7 +423,10 @@
 (defmethod completed :review [r call value _stopped?]
   (let [r (with-points r call value)
         a (get-in r [:state :assistant])]
-    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :readiness (:readiness value)})))
+    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call) :checks (vec (:checks value))})))
+
+(defmethod completed :skeleton [r call value _stopped?]
+  (with-points r call value))
 
 (defmethod completed :exit-check [r call value stopped?]
   (cond-> (with-points r call value)

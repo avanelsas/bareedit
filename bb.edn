@@ -9,7 +9,7 @@
          :task (let [nss '[bare-edit.protocol-test bare-edit.paths-test bare-edit.files-test bare-edit.server-test
                            bare-edit.docstrings-test bare-edit.repl-test bare-edit.nrepl-test
                            bare-edit.shadow-test bare-edit.config-test bare-edit.main-test bare-edit.search-test
-                           bare-edit.exploration-test bare-edit.assistant.anchors-test
+                           bare-edit.documents-test bare-edit.assistant.anchors-test
                            bare-edit.assistant.input-test bare-edit.assistant.json-test
                            bare-edit.assistant.talk-test bare-edit.assistant.notes-test bare-edit.assistant.diff-test bare-edit.assistant.request-test
                            bare-edit.assistant.stream-test bare-edit.assistant.transport-test

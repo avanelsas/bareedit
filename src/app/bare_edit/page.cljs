@@ -4,6 +4,7 @@
   [[bare-edit.steps/step]]. The page reads nothing else and changes nothing, so a test can
   render it from a state value and check which event each control sends."
   (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.documents :as documents]
             [bare-edit.editor :as editor]
             [bare-edit.keys :as keymap]
             [bare-edit.model :as model]
@@ -21,20 +22,23 @@
   "The dialog that asks for a path, titled `title`, whose button `label` answers `choice`.
   It shows the path of `question` and its `problem`, if any, and disables the button while
   there is one. Typing calls `dispatch` with `[:question-path text]`, and Enter answers
-  like the button."
-  [title label choice {:keys [path]} problem dispatch]
-  (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
-    [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
-     [:div {:slot "header"} title]
-     [:x-form-field {:label "Path in the project" :value path :error (or problem "")
-                     :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
-                     :on-keydown (fn [^js e]
-                                   (when (= "Enter" (.-key e))
-                                     (.preventDefault e)
-                                     (dispatch [:answer choice])))}]
-     [:div {:slot "footer" :class "actions"}
-      (button "secondary" "Cancel" (answer :cancel))
-      [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]]))
+  like the button. A `note`, when given, shows above the path."
+  ([title label choice question problem dispatch]
+   (path-dialog title label choice question problem dispatch nil))
+  ([title label choice {:keys [path]} problem dispatch note]
+   (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
+     [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
+      [:div {:slot "header"} title]
+      (when note [:p note])
+      [:x-form-field {:label "Path in the project" :value path :error (or problem "")
+                      :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
+                      :on-keydown (fn [^js e]
+                                    (when (= "Enter" (.-key e))
+                                      (.preventDefault e)
+                                      (dispatch [:answer choice])))}]
+      [:div {:slot "footer" :class "actions"}
+       (button "secondary" "Cancel" (answer :cancel))
+       [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]])))
 
 (defn question-view
   "The dialog for the first open question in the state `s`, or `nil` when there is none.
@@ -69,8 +73,10 @@
       :rename
       (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
 
-      :exploration
-      (path-dialog "Start exploration" "Start" :start question (steps/question-problem s question) dispatch)
+      :new-document
+      (path-dialog (documents/start-title (:document question)) "Start" :start question
+                   (steps/question-problem s question) dispatch
+                   (some->> (:passed-over question) (documents/passed-over-text (:document question))))
 
       nil)))
 
@@ -543,7 +549,7 @@
   [[status-bar]] and [[find-bar]] read. Until the
   look and feel arrives, the `x-theme` uses its own preset. The results column is always
   on the page, so the editor never moves; when closed, its pane takes no room. The same
-  holds for the exploration pane under the editor, which shows while a session is open
+  holds for the assistant pane under the editor, which shows while a session is open
   and not minimized, with its bar below it while a session is open, see
   [[bare-edit.assistant.pane]]."
   [{:keys [tabs buffers active paths expanded conn results-open? config assistant] :as s} dispatch]

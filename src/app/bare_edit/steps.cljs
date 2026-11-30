@@ -16,6 +16,7 @@
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
   (:require [bare-edit.assistant.session :as session]
+            [bare-edit.documents :as documents]
             [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
@@ -80,9 +81,15 @@
   gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
   command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
   `[:reveal-hit]` scrolls the selected match of the project search into view.
-  `[:focus-assistant]` gives the exploration pane's input box the keyboard focus."
+  `[:focus-assistant]` gives the assistant pane's input box the keyboard focus."
   #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
     :focus-assistant})
+
+(def after-sync
+  "The kinds of effect that run after the editor's view is synced with the state.
+  Syncing to a new buffer gives the editor the focus, so an effect that puts the focus
+  elsewhere must come after it."
+  #{:focus-assistant})
 
 ;; ── Results ─────────────────────────────────────────────────────────────────
 
@@ -159,10 +166,10 @@
   a tab. Its own path is fine, and renames nothing."
   [s {:keys [kind buffer path]}]
   (or (model/path-problem path)
-      (when (and (= :exploration kind)
+      (when (and (= :new-document kind)
                  (let [to (model/normalize-path path)]
                    (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))))
-        "A file with that path exists. Choose another, or open it and run Continue exploration.")
+        "A file with that path exists. Choose another, or open it and start again to continue it.")
       (when (= :rename kind)
         (let [to (model/normalize-path path)]
           (when (not= to (get-in s [:buffers buffer :path]))
@@ -215,7 +222,8 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :exploration :path path}` asks for the path of a new exploration document.
+  - `{:kind :new-document :document kind :path path}` asks for the path of a new document
+    of the assistant, of the kind `kind`, see [[bare-edit.documents/kinds]].
 
   A question of the same kind about the same buffer is replaced where it stands, so a file
   that changes twice is asked about once, with its latest text. Asking closes an open
@@ -444,7 +452,7 @@
    {:id :results   :label "Results"}
    {:id :edit      :label "Edit"}
    {:id :structure :label "Structure"}
-   {:id :explore   :label "Exploration"}
+   {:id :explore   :label "Assistant"}
    {:id :settings  :label "Settings"}])
 
 (def group-labels
@@ -466,57 +474,66 @@
   [[clojure-only]]. The commands the editor itself runs are those of
   [[bare-edit.editor/command?]].
   [[bare-edit.keys/key-index]] reads this list, the command palette shows it, and
-  [[run-command]] runs its entries."
-  [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
-   {:id :new-file          :group :file      :label "New file"}
-   {:id :rename-file       :group :file      :label "Rename file"             :keys "F2"}
-   {:id :save              :group :file      :label "Save"                    :keys "Mod-s"}
-   {:id :save-all          :group :file      :label "Save all"                :keys "Mod-Alt-s"}
-   {:id :refresh-file-tree :group :file      :label "Refresh file tree"}
-   {:id :close-tab         :group :tabs      :label "Close tab"               :keys "Alt-w"}
-   {:id :next-tab          :group :tabs      :label "Next tab"                :keys "Alt-]"}
-   {:id :prev-tab          :group :tabs      :label "Previous tab"            :keys "Alt-["}
-   {:id :eval-form         :group :repl      :label "Evaluate form"           :keys "Mod-Enter"       :scope :editor}
-   {:id :eval-top-form     :group :repl      :label "Evaluate top-level form" :keys "Mod-Shift-Enter" :scope :editor}
-   {:id :eval-file         :group :repl      :label "Evaluate file"}
-   {:id :save-and-load     :group :repl      :label "Save and load file"      :keys "Mod-Shift-s"}
-   {:id :interrupt         :group :repl      :label "Interrupt evaluation"    :keys "Mod-."}
-   {:id :show-docs         :group :repl      :label "Show docs"}
-   {:id :go-to-definition  :group :repl      :label "Go to definition"        :keys "F12"             :scope :editor}
-   {:id :clear-results     :group :results   :label "Clear results"}
-   {:id :toggle-results    :group :results   :label "Toggle results column"}
-   {:id :find              :group :edit      :label "Find and replace"        :keys "Mod-f"}
-   {:id :find-in-project   :group :edit      :label "Find in project"         :keys "Mod-Shift-f"}
-   {:id :find-next         :group :edit      :label "Find next"               :keys ["F3" "Mod-g"]}
-   {:id :find-previous     :group :edit      :label "Find previous"           :keys ["Shift-F3" "Mod-Shift-g"]}
-   {:id :select-next-occurrence :group :edit :label "Select next occurrence"  :keys "Mod-d"           :scope :editor}
-   {:id :toggle-comment    :group :edit      :label "Toggle comment"          :keys "Mod-/"           :scope :editor}
-   {:id :show-completions  :group :edit      :label "Show completions"        :keys "Ctrl-Space"      :scope :editor}
-   {:id :reindent          :group :edit      :label "Reindent the current form"                       :scope :editor :clojure true}
-   {:id :slurp-forward     :group :structure :label "Slurp forward"           :keys "Ctrl-Shift-0"    :scope :editor :clojure true}
-   {:id :slurp-backward    :group :structure :label "Slurp backward"          :keys "Ctrl-Shift-9"    :scope :editor :clojure true}
-   {:id :barf-forward      :group :structure :label "Barf forward"            :keys "Ctrl-Shift-]"    :scope :editor :clojure true}
-   {:id :barf-backward     :group :structure :label "Barf backward"           :keys "Ctrl-Shift-["    :scope :editor :clojure true}
-   {:id :unwrap            :group :structure :label "Unwrap"                  :keys "Alt-s"           :scope :editor :clojure true}
-   {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
-   {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
-   {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}
-   {:id :start-exploration    :group :explore :label "Start exploration"}
-   {:id :continue-exploration :group :explore :label "Continue exploration"}
-   {:id :suggest-next-step    :group :explore :label "Suggest next step"}
-   {:id :review-changes       :group :explore :label "Review changes"}
-   {:id :review-document      :group :explore :label "Review whole document"}
-   {:id :exit-exploration     :group :explore :label "Exit exploration"}
-   {:id :open-settings     :group :settings  :label "Open settings"}
-   {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
-   {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])
+  [[run-command]] runs its entries. The commands that start and end each assistant are made
+  from [[bare-edit.documents/kinds]], one pair per kind, holding the kind as `:start` or
+  `:exit`."
+  (vec (concat
+   [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
+    {:id :new-file          :group :file      :label "New file"}
+    {:id :rename-file       :group :file      :label "Rename file"             :keys "F2"}
+    {:id :save              :group :file      :label "Save"                    :keys "Mod-s"}
+    {:id :save-all          :group :file      :label "Save all"                :keys "Mod-Alt-s"}
+    {:id :refresh-file-tree :group :file      :label "Refresh file tree"}
+    {:id :close-tab         :group :tabs      :label "Close tab"               :keys "Alt-w"}
+    {:id :next-tab          :group :tabs      :label "Next tab"                :keys "Alt-]"}
+    {:id :prev-tab          :group :tabs      :label "Previous tab"            :keys "Alt-["}
+    {:id :eval-form         :group :repl      :label "Evaluate form"           :keys "Mod-Enter"       :scope :editor}
+    {:id :eval-top-form     :group :repl      :label "Evaluate top-level form" :keys "Mod-Shift-Enter" :scope :editor}
+    {:id :eval-file         :group :repl      :label "Evaluate file"}
+    {:id :save-and-load     :group :repl      :label "Save and load file"      :keys "Mod-Shift-s"}
+    {:id :interrupt         :group :repl      :label "Interrupt evaluation"    :keys "Mod-."}
+    {:id :show-docs         :group :repl      :label "Show docs"}
+    {:id :go-to-definition  :group :repl      :label "Go to definition"        :keys "F12"             :scope :editor}
+    {:id :clear-results     :group :results   :label "Clear results"}
+    {:id :toggle-results    :group :results   :label "Toggle results column"}
+    {:id :find              :group :edit      :label "Find and replace"        :keys "Mod-f"}
+    {:id :find-in-project   :group :edit      :label "Find in project"         :keys "Mod-Shift-f"}
+    {:id :find-next         :group :edit      :label "Find next"               :keys ["F3" "Mod-g"]}
+    {:id :find-previous     :group :edit      :label "Find previous"           :keys ["Shift-F3" "Mod-Shift-g"]}
+    {:id :select-next-occurrence :group :edit :label "Select next occurrence"  :keys "Mod-d"           :scope :editor}
+    {:id :toggle-comment    :group :edit      :label "Toggle comment"          :keys "Mod-/"           :scope :editor}
+    {:id :show-completions  :group :edit      :label "Show completions"        :keys "Ctrl-Space"      :scope :editor}
+    {:id :reindent          :group :edit      :label "Reindent the current form"                       :scope :editor :clojure true}
+    {:id :slurp-forward     :group :structure :label "Slurp forward"           :keys "Ctrl-Shift-0"    :scope :editor :clojure true}
+    {:id :slurp-backward    :group :structure :label "Slurp backward"          :keys "Ctrl-Shift-9"    :scope :editor :clojure true}
+    {:id :barf-forward      :group :structure :label "Barf forward"            :keys "Ctrl-Shift-]"    :scope :editor :clojure true}
+    {:id :barf-backward     :group :structure :label "Barf backward"           :keys "Ctrl-Shift-["    :scope :editor :clojure true}
+    {:id :unwrap            :group :structure :label "Unwrap"                  :keys "Alt-s"           :scope :editor :clojure true}
+    {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
+    {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
+    {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}]
+   (for [kind (keys documents/kinds)]
+     {:id (keyword (str "start-" (name kind))) :start kind :group :explore :label (documents/start-title kind)})
+   [{:id :suggest-next-step    :group :explore :label "Suggest next step"}
+    {:id :review-changes       :group :explore :label "Review changes"}
+    {:id :review-document      :group :explore :label "Review whole document"}]
+   (for [kind (keys documents/kinds)]
+     {:id (keyword (str "exit-" (name kind))) :exit kind :group :explore :label (documents/exit-title kind)})
+   [{:id :open-settings     :group :settings  :label "Open settings"}
+    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
+    {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
 
 (defn command-dispatch
   "The value [[run-command]] dispatches `command` on.
   It is `::editor` for a command the editor runs, see [[bare-edit.editor/command?]], since
-  all of those run the same way, and otherwise the command's `:id`."
+  all of those run the same way. It is `::start` or `::exit` for a command that starts or
+  ends an assistant, which names its kind. Otherwise it is the command's `:id`."
   [_r command]
-  (if (editor/command? (:id command)) ::editor (:id command)))
+  (cond
+    (editor/command? (:id command)) ::editor
+    (:start command)                ::start
+    (:exit command)                 ::exit
+    :else                           (:id command)))
 
 (defmulti run-command
   "Returns the result `r` after running `command`, dispatched by [[command-dispatch]]."
@@ -859,13 +876,14 @@
   - `[:select-tab id]` makes a tab active.
   - `[:close-tab id]` closes a tab, asking first when it has unsaved changes.
   - `[:expand ids]` stores the tree's expanded folders.
-  - `[:command command]` runs a command, unless a dialog is open.
+  - `[:command command]` runs a command, unless a dialog is open. A command named only by
+    its `:id` gets the rest of its data from [[commands]].
   - `[:editor-state old new]` stores an edit in the buffer it started from.
   - `[:answer choice]` answers the first open question, see [[ask]]. A close question takes
     `:save`, `:discard` or `:cancel`, a changed-on-disk question `:keep` or `:take`, a
     new-file question `:create` or `:cancel`, a rename question `:rename` or `:cancel`, and
-    an exploration question `:start` or `:cancel`. See [[answer]].
-  - `[:question-path text]` stores the path typed in a new-file, rename or exploration
+    a new-document question `:start` or `:cancel`. See [[answer]].
+  - `[:question-path text]` stores the path typed in a new-file, rename or new-document
     question.
   - `[:palette-query text]` stores the query typed in the open palette.
   - `[:palette-pick id]` runs what was picked: a file opens, a command runs. Either way the
@@ -973,7 +991,9 @@
   (change r assoc :expanded expanded))
 
 (defmethod step :command [r [_ command]]
-  (if (blocked? (:state r)) r (run-command r command)))
+  (if (blocked? (:state r))
+    r
+    (run-command r (merge (command-by-name (some-> (:id command) name)) command))))
 
 (defmethod step :editor-state [r [_ old new]]
   ;; stored in the buffer holding the state the transaction started from; when none does (it
@@ -1043,7 +1063,7 @@
       :else (answer (change r update :questions #(vec (rest %))) question choice))))
 
 (defmethod step :question-path [{s :state :as r} [_ text]]
-  (if (#{:new-file :rename :exploration} (:kind (first (:questions s))))
+  (if (#{:new-file :rename :new-document} (:kind (first (:questions s))))
     (change r assoc-in [:questions 0 :path] text)
     r))
 

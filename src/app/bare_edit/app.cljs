@@ -126,12 +126,16 @@
   the buffer's back. Syncing comes last because it can start the next event, as when
   restoring the scroll position, and that event must not run inside this one. It syncs
   with the state as it is then, not as this event left it, because an effect such as
-  `[:edit id]` runs an event of its own on the way."
+  `[:edit id]` runs an event of its own on the way. The effects of
+  [[bare-edit.steps/after-sync]] run after syncing, since syncing to a new buffer gives
+  the editor the focus."
   [event]
-  (let [{s :state fx :fx} (steps/advance (steps/result @state) event)]
+  (let [{s :state fx :fx} (steps/advance (steps/result @state) event)
+        later? #(steps/after-sync (first %))]
     (when-not (identical? s @state) (reset! state s))
-    (run! run-effect! fx)
-    (sync-view! @state)))
+    (run! run-effect! (remove later? fx))
+    (sync-view! @state)
+    (run! run-effect! (filter later? fx))))
 
 ;; ── Keys ───────────────────────────────────────────────────────────────────
 
@@ -172,7 +176,7 @@
       (set! (.-fontSize style) size))))
 
 (defn follow-transcript!
-  "Scrolls the exploration pane's transcript in `app` to its newest text.
+  "Scrolls the assistant pane's transcript in `app` to its newest text.
   It does so unless the developer scrolled up: the transcript marks itself as following
   while it is scrolled to the bottom, see [[bare-edit.assistant.pane/pane-view]]."
   [^js app]

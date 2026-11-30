@@ -97,11 +97,10 @@ The exploration assistant helps you think an idea through before you build it. Y
 
 **The commands**, in the command palette:
 
-- **Start exploration** asks for the document's path, `docs/exploration.md` by default, writes it and opens the pane.
-- **Continue exploration** picks up the Markdown document in the open tab. The chat starts again from the document.
+- **Start exploration assistant** opens the pane. When the open tab holds an exploration, it continues that one, and a note says so. The chat starts again from the document. Otherwise it asks for the path of a new one, `docs/exploration.md` by default, and writes it. To start a second exploration, open another tab first.
 - **Suggest next step** asks Claude where to go next, as if you typed it.
-- **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with what is still open.
-- **Exit exploration** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
+- **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with a checklist: each check holds (`✓`) or is open (`○`), and the verdict follows from them. It is information for you. Nothing closes or blocks the document.
+- **Exit exploration assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
 
 **Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
 
@@ -111,7 +110,7 @@ The exploration assistant helps you think an idea through before you build it. Y
 |---|---|
 | `yes`, `no` | answers the suggestion of the latest reply, and the chat goes on from there |
 | `yes 12 14`, `no 12` | answers those suggestions |
-| `yes all`, `no all` | answers the points of the latest review or exit check |
+| `yes all`, `no all` | answers the points of the latest review, exit check or skeleton |
 | `no stale` | rejects every suggestion that an edit has made stale |
 | `pending` | lists the suggestions still open |
 | `discard` | right after the question at exit: rejects what is open and exits |
@@ -120,9 +119,26 @@ A suggestion whose text you edit becomes stale, and is shown as such. Anything e
 
 **Files.** Type `read notes/idea.md` to let Claude read a file of the project too, `forget notes/idea.md` to stop, and `files` to list them. A file is read again for every message.
 
-**What is sent.** Each message sends the exploration document, the chat so far and the files you named, and nothing else of the project. Type `request` to see the last request exactly as it was sent.
+**What is sent.** Each message sends the document, the chat so far and the files you named, and nothing else of the project. Type `request` to see the last request exactly as it was sent.
 
 **The bar** under the pane shows the document's path, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back. The assistant's model, effort and prices are in the settings file, under `:assistant`.
+
+## Writing a spec
+
+The spec assistant works the same way as the exploration, in the same pane, with the same chat, suggestions, typed answers, files and reviews. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. Claude fills them with you one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
+
+**The commands**, in the command palette:
+
+- **Start spec assistant** opens the pane. When the open tab holds a spec, it continues that one. Otherwise it asks for the path of a new one, `docs/spec.md` by default, and writes it.
+- **Exit spec assistant** first asks what the chat found that the spec lacks, then closes the pane.
+
+Suggest next step, Review changes and Review whole document work as for an exploration. One session is open at a time, so exit an exploration before you start a spec.
+
+**From an exploration.** When the open tab holds an exploration as you run Start spec assistant, the new spec starts from it. A note says so, Claude reads the exploration as if you typed `read`, and one call proposes what fills the spec from what the exploration settled: the purpose, the non-goals from parked ideas, failure modes from the unknowns, the decisions and the open questions. These come all at once, under SKELETON, and you answer them with `yes all`, `no all` or by number. When the tab holds neither a spec nor an exploration, the note says the spec starts empty, and the chat begins with the purpose.
+
+If that first call fails or is stopped, ask in the chat, for example "fill the spec from the exploration". Claude still reads it.
+
+**Done** is your call. Review whole document checks that no section is empty, Behaviour has no vague words, each Glossary word has one meaning, Data has example values, each part of Behaviour has an Acceptance statement, each failure mode says what happens then, each decision has its reason and the options rejected, and each open question left is marked as an accepted risk.
 
 ## Settings
 
@@ -132,6 +148,6 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
 - **`:ui-font-size`** scales the whole interface, keeping each part's size relative to the others. Without it, the browser's default is used, normally 16.
 - **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
-- **`:assistant`** holds the exploration assistant's settings: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl` and the `:prices` per model for the cost line. Each is shown in the file with its default.
+- **`:assistant`** holds the assistant's settings, for explorations and specs alike: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl` and the `:prices` per model for the cost line. Each is shown in the file with its default.
 - **`:syntax`** overrides the colours `:comment`, `:keyword`, `:string`, `:constant`, `:function`, `:type` and `:tag`, each a CSS colour, under `:light` and `:dark` apart.
 - A wrong value or an unknown key is ignored, and a warning says so. After editing the file in another editor, reload the page (`Mod-r`).

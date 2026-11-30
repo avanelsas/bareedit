@@ -1,11 +1,11 @@
 (ns bare-edit.assistant.steps-test
-  "Tests the exploration assistant's steps as values in and values out.
+  "Tests the assistant's steps as values in and values out.
   The model's events and replies are written here, as the server sends them."
   (:require [bare-edit.assistant.steps :as asteps]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
-            [bare-edit.exploration :as exploration]
+            [bare-edit.documents :as documents]
             [bare-edit.protocol :as p]
             [bare-edit.steps :as steps]
             [clojure.string :as str]
@@ -102,12 +102,14 @@
 (deftest starting-an-exploration
   (let [r (run connected [:command {:id :start-exploration}])]
     (testing "the path is asked for, starting from the default"
-      (is (= {:kind :exploration :path asteps/default-path} (first (get-in r [:state :questions]))))))
+      (is (= {:kind :new-document :document :exploration :path "docs/exploration.md"}
+             (first (get-in r [:state :questions]))))))
   (let [{s :state :as r} (started connected)]
     (testing "the template is written to the new file, which opens in a tab"
-      (is (= (exploration/markdown) (document s)))
-      (is (= asteps/default-path (get-in s [:buffers (:active s) :path])))
-      (is (= asteps/default-path (:path (request-of r :save)))))
+      (is (= (documents/markdown :exploration) (document s)))
+      (is (= "docs/exploration.md" (get-in s [:buffers (:active s) :path])))
+      (is (= "docs/exploration.md" (:path (request-of r :save))))
+      (is (= :exploration (get-in s [:assistant :kind]))))
     (testing "the pane says what is sent, then what to do, and nothing is sent to the model"
       (is (= [:privacy :opening] (kinds s)))
       (is (nil? (request-of r :assistant/call))))
@@ -115,10 +117,9 @@
       (is (nil? (get-in (run s [:command {:id :start-exploration}]) [:state :questions 0]))))
     (testing "a second session in the same page does not say what is sent again"
       (let [s2 (:state (run s [:command {:id :exit-exploration}]
-                            [:command {:id :start-exploration}]
-                            [:question-path "docs/two.md"]
-                            [:answer :start]))]
-        (is (= [:opening] (kinds s2)))))))
+                            [:command {:id :start-exploration}]))]
+        (testing "and with the exploration still in the open tab, Start continues it"
+          (is (= [:continuing] (kinds s2))))))))
 
 (deftest a-path-that-exists
   (let [s (:state (run connected [:command {:id :start-exploration}] [:question-path "docs/old.md"]))]
@@ -126,19 +127,27 @@
     (testing "the question stays open"
       (is (seq (:questions (:state (run s [:answer :start]))))))))
 
-(deftest continuing-an-exploration
-  (let [r (run connected [:open-file "docs/old.md"])
-        read (request-of r :read)
-        s (:state (run (:state r) (reply-to read :ok {:files {"docs/old.md" {:text "# Exploration\n" :version "v1"}}})))
-        r2 (run s [:command {:id :continue-exploration}])
-        call (request-of r2 :assistant/call)]
-    (testing "the open file becomes the document, and Where were we? is sent as a turn"
-      (is (= "docs/old.md" (get-in r2 [:state :assistant :path])))
+(defn- with-open-file
+  "The state `s` with the Markdown file `path` open in a tab, holding `text`."
+  [s path text]
+  (let [r (run s [:open-file path])]
+    (:state (run (:state r) (reply-to (request-of r :read) :ok {:files {path {:text text :version "v1"}}})))))
+
+(deftest starting-from-an-exploration-in-the-open-tab
+  (let [s (with-open-file connected "docs/old.md" (documents/markdown :exploration))
+        r (run s [:command {:id :start-exploration}])
+        call (request-of r :assistant/call)]
+    (testing "Start continues the open exploration at once, a note says so, and Where were we? is sent"
+      (is (empty? (get-in r [:state :questions])))
+      (is (= "docs/old.md" (get-in r [:state :assistant :path])))
+      (is (= {:kind :continuing :path "docs/old.md"} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
       (is (= asteps/continue-words (get-in call [:parts :text])))
-      (is (= "# Exploration\n" (get-in call [:parts :document])))
-      (is (= asteps/continue-words (:text (first (get-in r2 [:state :assistant :talk]))))))
-    (testing "a file that is not Markdown cannot be continued"
-      (is (nil? (:assistant (:state (run connected [:command {:id :continue-exploration}]))))))))
+      (is (= asteps/continue-words (:text (first (get-in r [:state :assistant :talk]))))))
+    (testing "a Markdown file that is not an exploration is not continued, and the question says which"
+      (let [r2 (run (with-open-file connected "notes/idea.md" "# Idea\n") [:command {:id :start-exploration}])]
+        (is (nil? (get-in r2 [:state :assistant])))
+        (is (= {:kind :new-document :document :exploration :path "docs/exploration.md" :passed-over "notes/idea.md"}
+               (first (get-in r2 [:state :questions]))))))))
 
 ;; ── A turn ─────────────────────────────────────────────────────────────
 
@@ -147,10 +156,10 @@
         r (run s [:assistant-send "I want flashcards."])
         req (request-of r :assistant/call)
         a (get-in r [:state :assistant])]
-    (testing "the turn and the call are facts, and the call sends the parts"
-      (is (= :talk (:recipe req)))
+    (testing "the turn and the call are facts, and the call names its kind and role, and sends the parts"
+      (is (= [:exploration :talk] [(:kind req) (:recipe req)]))
       (is (= {:talk [] :result nil :text "I want flashcards." :files []
-              :document (exploration/markdown) :pending []}
+              :document (documents/markdown :exploration) :pending []}
              (:parts req)))
       (is (= {:role :developer :call (:id req) :text "I want flashcards."}
              (dissoc (last (:talk a)) :t)))
@@ -355,13 +364,13 @@
     (let [s (:state (run (:state r)
                          (event (:id req) :assistant/point {:point point-a})
                          (event (:id req) :assistant/point {:point point-b})
-                         (ended-ok req {:points [point-a point-b] :readiness "○ The problem is open."})))
+                         (ended-ok req {:points [point-a point-b] :checks [{:check "The problem is stable" :holds false}]})))
           a (:assistant s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Complecting" "Two goals in one."] ((juxt :source :why :point) sa)))
-        (is (= {:call (:id req) :readiness "○ The problem is open."}
-               (select-keys (talk/latest-review a) [:call :readiness])))
+        (is (= {:call (:id req) :checks [{:check "The problem is stable" :holds false}]}
+               (select-keys (talk/latest-review a) [:call :checks])))
         (is (= [(:id sa) (:id sb)] (talk/points-of a (:id req)))))
       (testing "a point that overlaps an earlier point of its review conflicts with it"
         (is (= {:status :conflicting :with (:id sa)} (talk/suggestion-status a sb))))
@@ -371,7 +380,7 @@
 (deftest a-review-of-the-changes
   (let [r (run @accepted-idea [:command {:id :review-document}])
         req (request-of r :assistant/call)
-        s (:state (run (:state r) (ended-ok req {:points [] :readiness nil})))]
+        s (:state (run (:state r) (ended-ok req {:points [] :checks []})))]
     (testing "with nothing changed since the last review, nothing is sent"
       (let [r2 (run s [:command {:id :review-changes}])]
         (is (nil? (request-of r2 :assistant/call)))
@@ -443,3 +452,92 @@
       (let [s3 (:state (run s2 [:assistant-send "yes"]))]
         (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:assistant :notes]))))))
         (is (str/includes? (document s3) "Flashcards from my notes."))))))
+
+(deftest the-words-come-from-the-kind
+  (let [s (:state (started connected))]
+    (testing "starting while a session is open names it, and the command that ends it"
+      (is (= [:toast :info "There is an exploration open. Run Exit exploration assistant first."]
+             (last (:fx (run s [:command {:id :start-exploration}]))))))
+    (testing "a command of the session with nothing open names the commands that start one"
+      (is (= [:toast :info "Nothing is open. Run Start exploration assistant or Start spec assistant first."]
+             (last (:fx (run connected [:command {:id :review-document}]))))))))
+
+(deftest the-palette-names-the-kinds-commands-as-the-kind-does
+  (let [label (fn [id] (:label (first (filter #(= id (:id %)) steps/commands))))]
+    (testing "each kind has its Start and Exit, made from its data"
+      (doseq [kind (keys documents/kinds)]
+        (is (= (documents/start-title kind) (label (keyword (str "start-" (name kind))))))
+        (is (= (documents/exit-title kind) (label (keyword (str "exit-" (name kind))))))))
+    (testing "there is no Continue command, since Start continues"
+      (is (not-any? #(str/starts-with? (str (:label %)) "Continue") steps/commands)))))
+
+;; ── The spec ───────────────────────────────────────────────────────────
+
+(deftest starting-a-spec
+  (let [r (run connected [:command {:id :start-spec}])]
+    (testing "the path is asked for, starting from the spec's default"
+      (is (= {:kind :new-document :document :spec :path "docs/spec.md"} (first (get-in r [:state :questions]))))))
+  (let [{s :state} (run connected [:command {:id :start-spec}] [:answer :start])
+        req (request-of (run s [:assistant-send "A tool for cards."]) :assistant/call)]
+    (testing "the spec's template is written, and the session is a spec"
+      (is (= (documents/markdown :spec) (document s)))
+      (is (= :spec (get-in s [:assistant :kind])))
+      (is (= [:privacy :spec-opening :starting-empty] (kinds s))))
+    (testing "its calls name the spec"
+      (is (= [:spec :talk] [(:kind req) (:recipe req)])))))
+
+(deftest one-session-at-a-time
+  (let [exploring (:state (started connected))
+        speccing (:state (run connected [:command {:id :start-spec}] [:answer :start]))]
+    (testing "a spec does not start while an exploration is open, and the toast says how to end it"
+      (is (= [:toast :info "There is an exploration open. Run Exit exploration assistant first."]
+             (last (:fx (run exploring [:command {:id :start-spec}]))))))
+    (testing "Exit spec does not end an exploration, nor Exit exploration a spec"
+      (is (some? (:assistant (:state (run exploring [:command {:id :exit-spec}])))))
+      (is (some #{[:toast :info "There is a spec open. Run Exit spec assistant first."]}
+                (:fx (run speccing [:command {:id :exit-exploration}]))))
+      (is (nil? (:assistant (:state (run speccing [:command {:id :exit-spec}]))))))))
+
+(deftest starting-from-a-spec-in-the-open-tab
+  (let [s (with-open-file connected "docs/old.md" (documents/markdown :spec))
+        r (run s [:command {:id :start-spec}])]
+    (testing "Start spec continues the open spec, as a spec, and Where were we? goes to the spec's talk"
+      (is (= :spec (get-in r [:state :assistant :kind])))
+      (is (= [:spec :talk asteps/continue-words]
+             ((juxt :kind :recipe #(get-in % [:parts :text])) (request-of r :assistant/call)))))
+    (testing "Start exploration does not take a spec for an exploration"
+      (is (nil? (get-in (run s [:command {:id :start-exploration}]) [:state :assistant]))))))
+
+(deftest a-spec-from-an-exploration
+  (let [;; an exploration with no talk exits at once, and its document stays in the open tab
+        s (:state (run (:state (started connected)) [:command {:id :exit-exploration}]))
+        r (run s [:command {:id :start-spec}])
+        r2 (run (:state r) [:answer :start])
+        req (request-of r2 :assistant/call)
+        a (get-in r2 [:state :assistant])]
+    (testing "the question remembers the exploration in the open tab"
+      (is (= "docs/exploration.md" (:starts-from (first (get-in r [:state :questions]))))))
+    (testing "the model reads it, and a note says what was decided"
+      (is (= ["docs/exploration.md"] (talk/files-now (:reads a))))
+      (is (= {:kind :starting-from :path "docs/exploration.md"} (dissoc (last (:notes a)) :t))))
+    (testing "one call proposes the skeleton, with the exploration among the files"
+      (is (= [:spec :skeleton] [(:kind req) (:recipe req)]))
+      (is (= ["docs/exploration.md"] (get-in req [:parts :files])))
+      (is (= ["docs/exploration.md"] (:files (last (:calls a))))))
+    (let [point {:why "From the exploration" :point "The purpose."
+                 :edit {:section "Purpose" :op "add" :find "" :text "Cards from marks."}}
+          s3 (:state (run (:state r2)
+                          (event (:id req) :assistant/point {:point point})
+                          (ended-ok req {:points [point] :text "One section."})))
+          a3 (:assistant s3)]
+      (testing "its points are suggestions of the skeleton, answered with yes all"
+        (is (= :skeleton (:source (last (:suggestions a3)))))
+        (is (= (:id req) (:id (talk/latest-points a3))))
+        (let [s4 (:state (run s3 [:assistant-send "yes all"]))]
+          (is (str/includes? (document s4) "## Purpose\n\nCards from marks.\n")))))))
+
+(deftest a-spec-from-nothing
+  (let [r (run connected [:command {:id :start-spec}] [:answer :start])]
+    (testing "without an exploration in the open tab, the spec starts empty, and nothing is sent"
+      (is (= {:kind :starting-empty :document :spec} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
+      (is (nil? (request-of r :assistant/call))))))

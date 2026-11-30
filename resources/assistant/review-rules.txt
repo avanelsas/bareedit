@@ -1,0 +1,20 @@
+# Your answer
+
+One JSON object in the given schema.
+
+- `points`: one item per point. `point` says it plainly, in one or two sentences. Each point has an `edit` to the document. When the answer is the developer's own thinking, the edit adds the question to "Open questions".
+- No two points with overlapping `find` text.
+- Firm tone: name the weak point plainly. No praise.
+- For scope "whole": `checks` has one item for each of the readiness checks above, in their order, with `check` the check's words exactly as listed and `holds` true when it holds. Give no verdict of your own.
+- For scope "changes": start from the diff, read the whole document, and do not raise what the diff did not touch. `checks` is empty.
+
+# Edits
+
+- `section` is one of the section headings.
+- `op` is `add`, `replace` or `delete`.
+- `find` is text copied exactly from the document, inside that section, occurring once there. For `add`, an empty `find` adds at the end of the section. For `replace` and `delete`, `find` is the text that changes.
+- `text` is the new text. For `delete` it is empty. Write list items as Markdown lines starting with "- ".
+
+# The document's sections
+
+{{SECTIONS}}

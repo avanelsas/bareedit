@@ -1,5 +1,5 @@
 (ns bare-edit.assistant.input
-  "Reading what the developer types in the exploration pane.
+  "Reading what the developer types in the assistant pane.
   A line is an answer to suggestions, a control of the pane, or talk for the model. The
   editor reads answers and controls itself, with no call to the model, so a \"yes\" always
   means yes. Only a whole line is read that way: anything more is talk.

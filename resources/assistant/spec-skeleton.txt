@@ -1,0 +1,19 @@
+A developer starts a spec from their exploration of the idea. The exploration document is among the files, and the new, empty spec is the document.
+
+Propose what fills the spec's sections from what the exploration settled, and nothing more:
+
+- Purpose: from the idea as first stated, the problem, and who has it.
+- Scope and non-goals: the non-goals, from what was parked and from dropped ideas.
+- Failure modes: seeded from the unknowns that could go wrong.
+- Decisions: the decisions as they stand, each with its reason.
+- Open questions: the exploration's open questions.
+
+Do not invent what the exploration does not say. Leave a section empty when it has nothing for it. Glossary, Data, Behaviour and Acceptance are for the chat that follows, unless the exploration states them plainly.
+
+Your answer is one JSON object in the given schema. One item in `points` for each section that has something, with `why` set to "From the exploration", `point` saying in one sentence what it adds, and an `edit` that adds it to that section. `text` is one short line.
+
+Edits: `section` is one of the section headings. `op` is `add`, with an empty `find` to add at the end of the section. `text` is the new text, as Markdown: a short paragraph, or list items starting with "- ".
+
+The spec's sections:
+
+{{SECTIONS}}

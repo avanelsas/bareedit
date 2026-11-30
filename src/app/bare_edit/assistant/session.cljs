@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.session
   "The exploration session inside the page state, as pure functions of that state.
   The session is the map under `:assistant`: the facts of
-  [[bare-edit.assistant.talk/empty-session]], and also `:path`, the document's project
+  [[bare-edit.assistant.talk/empty-session]], and also `:kind`, the kind of its document,
+  see [[bare-edit.documents/kinds]], `:path`, the document's project
   path, `:seen`, the editor state its changes lead to, `:scratch`, the move and the text
   that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`, the
   request body of the latest call that ended, and `:queued`, a message that waits for the running reply to
@@ -12,11 +13,12 @@
             [bare-edit.editor :as editor]))
 
 (defn start
-  "Returns the state `s` with a new session on the document `path`.
+  "Returns the state `s` with a new session on the document `path`, of the kind `kind`.
   `editor-state` is the document's editor state now, from which changes are counted."
-  [s path editor-state]
+  [s kind path editor-state]
   (assoc s :assistant (merge talk/empty-session
-                             {:path path :seen editor-state :scratch {} :last-sent nil :queued nil})))
+                             {:kind kind :path path :seen editor-state :scratch {} :last-sent nil
+                              :queued nil})))
 
 (defn add-fact
   "Returns the session `a` with `fact` added to its list `k`, with the next `:t`."
