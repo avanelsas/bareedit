@@ -65,6 +65,8 @@
     answer: the model's `:text`, and what the plan makes of the rest, see
     [[bare-edit.plan/answer]]: the `:next` step, `:all-done?`, the steps `:left`, and
     what was not proposed, `:not-in-plan`, `:done-already` and `:not-current`
+  - `:experiment-never-send`, an experiment refused because it names the file `:name`,
+    which matches the never-send `:pattern`
   - `:experiment-defines`, an experiment refused below the Code `:level` because it defines
     `:name`, `:running-experiment` and `:experiment-ran`, with the suggestion `:id` and how it
     ended, its `:status`
@@ -143,6 +145,8 @@
                                                                      " not done yet."))])))
     :offer-send    "Evaluation failed. Type send to share it with the assistant."
     :experiment-defines (str "An experiment was refused: it defines " (:name note) ", which waits for Code.")
+    :experiment-never-send (str "An experiment was refused: it names " (:name note)
+                                ", which is never sent, since it matches " (:pattern note) ".")
     :running-experiment (str "Running #" (:id note) " in a scratch namespace.")
     :experiment-ran (str "#" (:id note) (if (= :ok (:status note)) " ran. " " ended with an error. ")
                          "Its result goes with your next message.")
@@ -203,5 +207,5 @@
     (:error :closed :not-connected)                       :error
     (:problem :not-answered :unplaced :skipped :no-file
      :not-reading :never-send :renamed-away
-     :experiment-defines)                                 :problem
+     :experiment-defines :experiment-never-send)          :problem
     :info))

@@ -7,6 +7,18 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Security
+
+- **Experiments are guarded better.** The pane now also warns when an experiment may read a
+  file, reach the network, read the environment or evaluate code it builds, and says that
+  its result goes to the model. An experiment that names a file matching `:never-send` is
+  refused.
+- **Never-send holds for the file that is read.** Its patterns ignore letter case, so `.ENV`
+  is caught, and a file named with `read` is checked by the file it leads to, so a symlink
+  with another name does not carry it.
+- **More files are never sent by default:** SSH keys, keystores, `.netrc`, `.npmrc`,
+  `.pgpass` and KeePass files.
+
 ## [0.6.0] - 2026-11-30
 
 Every assistant now measures the work against the design principles of Clojure: they open every

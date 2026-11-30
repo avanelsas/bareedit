@@ -124,7 +124,7 @@ Four assistants help you go from an idea to working code, each in a pane under t
 | `advice 3` | asks for help with point 3 of a review | coding |
 | `send` | shares your last failed evaluation | coding |
 
-**What is sent.** Each assistant sends a fixed set of things with every message, listed in its section, and the files you named with `read`, and nothing else of the project. Each call is one snapshot: a file open in a tab is sent as it shows, unsaved edits included, and any other file as it is on disk. Files that match `:never-send` in [Settings](#settings), such as `.env` or `*.pem`, are never sent, also not with `read`.
+**What is sent.** Each assistant sends a fixed set of things with every message, listed in its section, and the files you named with `read`, and nothing else of the project. Each call is one snapshot: a file open in a tab is sent as it shows, unsaved edits included, and any other file as it is on disk. Files that match `:never-send` in [Settings](#settings), such as `.env`, `*.pem` or `id_rsa*`, are never sent, also not with `read`. A pattern matches the file's name in any letter case, and a file you name with `read` is checked by the file it leads to as well, so a symlink with another name does not carry it.
 
 **The bar** under the pane shows the document's path, when there is one, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back.
 
@@ -194,7 +194,7 @@ The coding assistant answers questions about the code you are writing. It has no
 
 Only at Code does an answer hold an edit to your file.
 
-**Experiments.** Claude may propose a form to try. `yes` runs it in a scratch namespace, and its result goes with your next message. Below Code, an experiment that defines something is refused, and a note says so. When one of your own evaluations fails, type `send` to share it.
+**Experiments.** Claude may propose a form to try. `yes` runs it in a scratch namespace, and its result goes with your next message. It runs in your REPL with full access, so read the code before you answer: the pane warns when it may read or write a file, reach the network, read the environment, run a program, or evaluate code it builds. An experiment that names a file matching `:never-send` is refused, since its result would carry the file to the model. Below Code, an experiment that defines something is refused too, and a note says so. When one of your own evaluations fails, type `send` to share it.
 
 **Review this** reviews the code you ask about, as `review` does. Its points mark places in the code and have no edit. See [What you can type](#the-assistants) for the other scopes and the lenses.
 
