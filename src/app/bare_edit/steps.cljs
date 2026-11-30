@@ -520,13 +520,13 @@
     {:id :prev-tab          :group :tabs      :label "Previous tab"            :keys "Alt-["}
     {:id :eval-form         :group :repl      :label "Evaluate form"           :keys "Mod-Enter"       :scope :editor}
     {:id :eval-top-form     :group :repl      :label "Evaluate top-level form" :keys "Mod-Shift-Enter" :scope :editor}
-    {:id :eval-file         :group :repl      :label "Evaluate file"}
+    {:id :eval-file         :group :repl      :label "Evaluate file"           :keys "Mod-Alt-Enter"}
     {:id :save-and-load     :group :repl      :label "Save and load file"      :keys "Mod-Shift-s"}
     {:id :interrupt         :group :repl      :label "Interrupt evaluation"    :keys "Mod-."}
-    {:id :show-docs         :group :repl      :label "Show docs"}
+    {:id :show-docs         :group :repl      :label "Show docs"               :keys "Mod-i"           :scope :editor}
     {:id :go-to-definition  :group :repl      :label "Go to definition"        :keys "F12"             :scope :editor}
     {:id :clear-results     :group :results   :label "Clear results"}
-    {:id :toggle-results    :group :results   :label "Toggle results column"}
+    {:id :toggle-results    :group :results   :label "Toggle results column"   :keys "Alt-r"}
     {:id :find              :group :edit      :label "Find and replace"        :keys "Mod-f"}
     {:id :find-in-project   :group :edit      :label "Find in project"         :keys "Mod-Shift-f"}
     {:id :find-next         :group :edit      :label "Find next"               :keys ["F3" "Mod-g"]}

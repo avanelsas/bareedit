@@ -17,6 +17,9 @@ The details behind the [README](../README.md).
 | `Mod-.` | Interrupt the evaluation |
 | `F2` | Rename the file |
 | `F12` | Go to the definition of the symbol at the cursor |
+| `Mod-i` | Show the docs of the symbol at the cursor |
+| `Mod-Alt-Enter` | Evaluate the file |
+| `Alt-r` | Show or hide the results column |
 | `Alt-w`, `Alt-[`, `Alt-]` | Close, previous and next tab |
 | `Mod-f` | Find and replace in the file |
 | `Mod-d` | Select the word at the cursor, then add its next occurrence |

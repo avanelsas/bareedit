@@ -76,11 +76,18 @@
     (str/join "+" (for [part (spec-parts spec)]
                     (if (= 1 (count part)) (str/upper-case part) (shown-keys part part))))))
 
+(defn specs
+  "The key specs of `command`, as a vector.
+  Its `:keys` is one spec, a vector of specs, or `nil` for a command with no key."
+  [{ks :keys}]
+  (cond (string? ks) [ks]
+        (nil? ks)    []
+        :else        (vec ks)))
+
 (defn key-index
   "A map from canonical key to command, for every key of every command in `commands`.
-  `mac?` decides what `Mod` means."
+  `mac?` decides what `Mod` means. The keys of a command are its [[specs]]."
   [mac? commands]
   (into {} (for [c commands
-                 :let [ks (:keys c)]
-                 k (if (string? ks) [ks] ks)]
+                 k (specs c)]
              [(spec->key mac? k) c])))
