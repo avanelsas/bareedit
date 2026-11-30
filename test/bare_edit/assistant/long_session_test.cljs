@@ -1,0 +1,49 @@
+(ns bare-edit.assistant.long-session-test
+  "Tests that a long session stays quick: what a render computes, after thousands of edits.
+  The bounds are generous, so a slow machine passes, but a return to computing every
+  status from the first change does not."
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistant.session :as session]
+            [bare-edit.assistant.talk :as talk]
+            [clojure.test :refer [deftest is]]))
+
+(defn- long-session
+  "A session with `n-sugg` pending suggestions and `n-changes` one-character edits after them."
+  [n-sugg n-changes]
+  (let [doc-length 4000]
+    (merge talk/empty-session
+           {:calls [{:t 0 :id 1 :recipe :talk :version 0 :document "" :from 1}]
+            :replies [{:t 1 :call 1 :content [] :usage {} :stop-reason "end_turn"}]
+            :talk [{:t 2 :role :assistant :call 1 :move :ask :text "x" :suggestion n-sugg}]
+            :suggestions (vec (for [i (range n-sugg)]
+                                {:t (+ 3 i) :id (inc i) :call 1 :source :move :section "A" :op :replace
+                                 :find "x" :text "y" :version 0 :at [(* i 100) (+ 5 (* i 100))]}))
+            :changes (vec (for [v (range 1 (inc n-changes))]
+                            {:t (+ 100 v) :version v :by :developer
+                             :edits [[(+ doc-length v) (+ doc-length v) "x"]]}))})))
+
+(deftest a-keystroke-in-a-long-session
+  (let [a0 (long-session 30 5000)
+        typed (fn [a v] (update a :changes conj {:t (+ 100 v) :version v :by :developer
+                                                 :edits [[(+ 4000 v) (+ 4000 v) "x"]]}))
+        render (fn [a] (doall (talk/pending a))
+                 (session/marks a)
+                 (pane/awaiting a)
+                 (doall (map (fn [s] (talk/suggestion-status a s)) (:suggestions a))))
+        _ (render a0)
+        start (js/Date.now)
+        _ (reduce (fn [a v] (let [a (typed a v)] (render a) a)) a0 (range 5001 5101))
+        ms (/ (- (js/Date.now) start) 100.0)]
+    (is (< ms 25) (str ms " ms per keystroke"))))
+
+(deftest a-render-in-a-long-session
+  (let [a (long-session 30 5000)
+        render #(do (doall (talk/pending a))
+                    (session/marks a)
+                    (pane/awaiting a)
+                    (doall (map (fn [s] (talk/suggestion-status a s)) (:suggestions a))))
+        _ (render)
+        start (js/Date.now)
+        _ (dotimes [_ 10] (render))
+        ms (/ (- (js/Date.now) start) 10.0)]
+    (is (< ms 25) (str ms " ms per render"))))

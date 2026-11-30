@@ -55,8 +55,12 @@
 (deftest requests-get-replies
   (let [c (connect *srv*)]
     (testing "the look and feel: the defaults with no file, then the file's"
-      (is (= {:id 1 :status :ok :config {:preset "default"} :problems []}
-             (ask c (p/request :config 1 {}))))
+      (let [r (ask c (p/request :config 1 {}))]
+        (is (= {:id 1 :status :ok :config {:preset "default"} :problems []}
+               (select-keys r [:id :status :config :problems])))
+        (testing "the assistant's settings come without the key, and say whether it is set"
+          (is (= (:model p/default-assistant) (get-in r [:assistant :model])))
+          (is (boolean? (get-in r [:assistant :has-key])))))
       (spit (:config-file *srv*) "{:theme {:preset \"ocean\" :font-size \"big\"}}")
       (let [r (ask c (p/request :config 1 {}))]
         (is (= {:preset "ocean"} (:config r)))

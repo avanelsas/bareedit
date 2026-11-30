@@ -1,0 +1,117 @@
+(ns bare-edit.assistant.calls-test
+  "Tests the server's calls to the model, from request to events to reply.
+  They run against a fake API on this machine."
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.protocol :as p]
+            [bare-edit.server :as server]
+            [babashka.fs :as fs]
+            [clojure.string :as str]
+            [clojure.test :refer [are deftest is testing]]
+            [org.httpkit.server :as hk]))
+
+(def ^:private talk-stream
+  "A talk reply recorded from the real API."
+  (slurp "test/fixtures/assistant/talk.sse"))
+
+(defn- context
+  "A server context for the connection `:c`, with the API at `url` and the key `key`.
+  Its messages go into the atom `sent`."
+  [sent url key]
+  (let [root (str (fs/create-temp-dir))]
+    (spit (str (fs/path root "idea.md")) "Cards.")
+    {:root            root
+     :config-file     (str (fs/path (fs/create-temp-dir) "config.edn"))
+     :channel         :c
+     :reply!          #(swap! sent conj %)
+     :assistant-calls (atom {})
+     :assistant-data  (delay (request/load-data))
+     :assistant-url   url
+     :getenv          {"ANTHROPIC_API_KEY" key}}))
+
+(def ^:private talk-request
+  "A talk call, as the browser sends it."
+  (p/request :assistant/call 7 {:recipe :talk
+                                :parts {:talk [] :result nil :text "Hi" :files ["idea.md"]
+                                        :document "# Exploration\n" :pending []}}))
+
+(defn- wait-for-reply
+  "The reply with the id `id` among the messages in `sent`, once it is there."
+  [sent id]
+  (loop [n 0]
+    (or (first (filter #(= id (:id %)) @sent))
+        (when (< n 100) (Thread/sleep 50) (recur (inc n))))))
+
+(deftest a-call-streams-events-then-replies
+  (let [seen (atom nil)
+        api (hk/run-server (fn [req] (reset! seen (slurp (:body req)))
+                             {:status 200 :headers {"content-type" "text/event-stream"} :body talk-stream})
+                           {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        sent (atom [])
+        ctx (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+    (try
+      (testing "the request answers later"
+        (is (nil? (server/respond ctx (p/encode talk-request)))))
+      (let [reply (wait-for-reply sent 7)
+            events (filter :event @sent)]
+        (testing "the events carry the call's id, and the reply is a well-formed :ok"
+          (is (seq events))
+          (is (every? #(= 7 (:call %)) events))
+          (is (every? p/events (map :event events)))
+          (is (= :ok (:status reply)))
+          (is (nil? (p/reply-problems :assistant/call reply))))
+        (testing "the reply holds the newest message as sent, and the file the call named"
+          (is (str/includes? (pr-str (:message reply)) "<file path=\\\"idea.md\\\">\\nCards."))
+          (is (str/includes? @seen "Cards.")))
+        (testing "a call that ended is no longer running"
+          (is (empty? @(:assistant-calls ctx)))))
+      (finally (hk/server-stop! api)))))
+
+(deftest a-call-that-fails-at-once-is-not-left-running
+  (let [api (hk/run-server (fn [_] {:status 401 :body "no"}) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        sent (atom [])
+        ctx (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+    (try
+      (server/respond ctx (p/encode talk-request))
+      (is (= {:id 7 :status :error :message "The API key was not accepted."} (wait-for-reply sent 7)))
+      (Thread/sleep 100)
+      (is (empty? @(:assistant-calls ctx)))
+      (finally (hk/server-stop! api)))))
+
+(deftest an-unknown-recipe
+  (is (= {:id 7 :status :error :message "Unknown recipe: :dance"}
+         (server/respond (context (atom []) "http://127.0.0.1:1" "k")
+                         (p/encode (assoc talk-request :recipe :dance))))))
+
+(deftest the-config-says-whether-there-is-a-key
+  (are [key has-key] (= has-key (get-in (server/respond (context (atom []) "http://127.0.0.1:1" key)
+                                                        (p/encode (p/request :config 1 {})))
+                                        [:assistant :has-key]))
+    "k" true
+    nil false
+    ""  false))
+
+(deftest every-recipe-streams-known-events
+  (doseq [[recipe {:keys [stream]}] (:recipes (request/load-data))
+          ev (keep identity (mapcat (juxt :event :started) stream))]
+    (is (contains? p/events ev) (str recipe " " ev))))
+
+(deftest no-key
+  (let [sent (atom [])
+        reply (server/respond (context sent "http://127.0.0.1:1" nil) (p/encode talk-request))]
+    (is (= :unavailable (:status reply)))
+    (is (str/includes? (:message reply) "ANTHROPIC_API_KEY"))))
+
+(deftest a-file-outside-the-project
+  (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
+                              (p/encode (assoc-in talk-request [:parts :files] ["../secret"])))]
+    (is (= :error (:status reply)))))
+
+(deftest a-missing-part
+  (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
+                              (p/encode (update talk-request :parts dissoc :document)))]
+    (is (= {:id 7 :status :error :message "The call lacks the parts :document."} reply))))
+
+(deftest stopping-a-call-that-is-not-running
+  (is (= {:id 8 :status :ok}
+         (server/respond (context (atom []) "http://127.0.0.1:1" "k")
+                         (p/encode (p/request :assistant/stop 8 {:call 7}))))))

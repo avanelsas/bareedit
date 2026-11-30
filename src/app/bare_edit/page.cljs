@@ -3,7 +3,8 @@
   Every handler on the page does one thing: it calls `dispatch` with an event vector, see
   [[bare-edit.steps/step]]. The page reads nothing else and changes nothing, so a test can
   render it from a state value and check which event each control sends."
-  (:require [bare-edit.editor :as editor]
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.editor :as editor]
             [bare-edit.keys :as keymap]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
@@ -68,6 +69,9 @@
       :rename
       (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
 
+      :exploration
+      (path-dialog "Start exploration" "Start" :start question (steps/question-problem s question) dispatch)
+
       nil)))
 
 (def palette-size
@@ -81,13 +85,15 @@
   Its commands are those with a group, group by group in the order of
   [[bare-edit.steps/command-groups]], so the palette shows each group's header once; within
   a group they keep the order of [[bare-edit.steps/commands]]. A command with keys shows
-  them, see [[bare-edit.keys/shortcut]]."
-  [{:keys [palette paths]}]
+  them, see [[bare-edit.keys/shortcut]]. A read-only project shows no exploration
+  commands, since an exploration writes its document."
+  [{:keys [palette paths read-only?]}]
   (case (:kind palette)
     :files    (for [p (model/rank-paths paths (:query palette) palette-size)]
                 {:id p :label p})
     :commands (for [{:keys [id label group] spec :keys} (->> steps/commands
                                                              (filter :group)
+                                                             (remove #(and read-only? (= :explore (:group %))))
                                                              (sort-by (comp steps/group-order :group)))]
                 (cond-> {:id (name id) :label label :group (steps/group-labels group)}
                   spec (assoc :shortcut (keymap/shortcut spec))))
@@ -536,10 +542,15 @@
   `:questions`, `:palette`, `:results`, `:results-open?` and `:config` of `s`, and what
   [[status-bar]] and [[find-bar]] read. Until the
   look and feel arrives, the `x-theme` uses its own preset. The results column is always
-  on the page, so the editor never moves; when closed, its pane takes no room."
-  [{:keys [tabs buffers active paths expanded conn results-open? config] :as s} dispatch]
-  (let [active-b (get buffers active)
-        fonts    (font-style config)]
+  on the page, so the editor never moves; when closed, its pane takes no room. The same
+  holds for the exploration pane under the editor, which shows while a session is open
+  and not minimized, with its bar below it while a session is open, see
+  [[bare-edit.assistant.pane]]."
+  [{:keys [tabs buffers active paths expanded conn results-open? config assistant] :as s} dispatch]
+  (let [active-b   (get buffers active)
+        fonts      (font-style config)
+        pane-state (:assistant-pane s)
+        pane-open? (boolean (and assistant (not (:minimized? pane-state))))]
     [:x-theme {:preset (:preset config) :class "app"}
      [:x-split-pane {:position "22" :class "panes"}
       [:div {:slot "start" :class "files"}
@@ -556,23 +567,31 @@
       [:x-split-pane {:slot "end" :class (if results-open? "inner" "inner closed")
                       :position (if results-open? "62" "100") :disabled (not results-open?)}
       [:div {:slot "start" :class "main"}
-       ;; the tab bar shows even with no tabs, so its line meets the results bar's
-       [:x-tabs {:class "bar" :value (str active) :label "Open files"
-                 :on-value-change-request (fn [^js e]
-                                            (.preventDefault e)
-                                            (dispatch [:select-tab (js/parseInt (.. e -detail -value))]))}
-        (for [id tabs]
-          (tab-view (get buffers id) dispatch))]
-       ;; hidden while the active file loads, so nothing typed lands in the previous file's text
-       [:div {:id "editor" :data-keep true
-              :style (str fonts (ruler-style config) (when-not (:state active-b) "display:none"))}]
-       ;; render matches children by position, so the message and the find bar come after
-       ;; the editor, each in a fixed slot: one that came before would move the editor's
-       ;; place, and the editor would be rebuilt
-       [:div {:class "slot"}
-        (when (empty? tabs)
-          [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
-       [:div {:class "slot"} (find-bar s dispatch)]]
+       ;; the split is always on the page, so the editor never moves; without an open pane
+       ;; the pane takes no room
+       [:x-split-pane {:class (if pane-open? "editor-split" "editor-split closed") :orientation "vertical"
+                       :position (if pane-open? (str (:position pane-state)) "100") :disabled (not pane-open?)
+                       :on-x-split-pane-resize-end (fn [^js e] (dispatch [:assistant-position (.. e -detail -position)]))}
+        [:div {:slot "start" :class "editor-area"}
+         ;; the tab bar shows even with no tabs, so its line meets the results bar's
+         [:x-tabs {:class "bar" :value (str active) :label "Open files"
+                   :on-value-change-request (fn [^js e]
+                                              (.preventDefault e)
+                                              (dispatch [:select-tab (js/parseInt (.. e -detail -value))]))}
+          (for [id tabs]
+            (tab-view (get buffers id) dispatch))]
+         ;; hidden while the active file loads, so nothing typed lands in the previous file's text
+         [:div {:id "editor" :data-keep true
+                :style (str fonts (ruler-style config) (when-not (:state active-b) "display:none"))}]
+         ;; render matches children by position, so the message and the find bar come after
+         ;; the editor, each in a fixed slot: one that came before would move the editor's
+         ;; place, and the editor would be rebuilt
+         [:div {:class "slot"}
+          (when (empty? tabs)
+            [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
+         [:div {:class "slot"} (find-bar s dispatch)]]
+        [:div {:slot "end" :class "assistant-pane" :style fonts} (when pane-open? (pane/pane-view s dispatch))]]
+       [:div {:class "slot"} (when assistant (pane/bar-view s dispatch))]]
       [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)
      ;; render matches children by position, so each overlay has a fixed slot and one

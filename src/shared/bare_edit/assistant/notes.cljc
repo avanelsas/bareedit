@@ -1,0 +1,107 @@
+(ns bare-edit.assistant.notes
+  "The notes the editor writes in the exploration pane, as data, and their words.
+  A note is a fact of the session: what happened, as a map with a `:kind` and the values
+  it names, such as `{:kind :accepted :ids [12]}`. Its words are made when it is shown,
+  by [[text]], so the facts keep their meaning and the wording can change without them.")
+
+(defn- ids-text
+  "The suggestion ids `ids` as words, in number order, such as `#12 and #14`."
+  [ids]
+  (let [tags (map #(str "#" %) (sort ids))]
+    (if (< (count tags) 2)
+      (apply str tags)
+      (str (apply str (interpose ", " (butlast tags))) " and " (last tags)))))
+
+(defn- paths-text
+  "The paths `paths` as words, such as `a.md`, or `a.md and b.md`."
+  [paths]
+  (if (< (count paths) 2)
+    (apply str paths)
+    (str (apply str (interpose ", " (butlast paths))) " and " (last paths))))
+
+(defn- stale-text
+  "Why a suggestion is stale, from `by`, the maker of the change that touched it."
+  [by]
+  (case by
+    :developer "your edit changed this text."
+    :disk      "the file changed on disk."
+    (str "accepting " (ids-text by) " changed this text.")))
+
+(defn- not-answered-text
+  "Why the suggestion `id` could not take an answer, from its `reason` and `note`."
+  [{:keys [id reason by with]}]
+  (let [tag (str "#" id)]
+    (case reason
+      :unknown     (str "There is no suggestion " tag ".")
+      :accepted    (str tag " is accepted already.")
+      :rejected    (str tag " is rejected already.")
+      :stale       (str tag " is stale: " (stale-text by))
+      :conflicting (str tag " conflicts with #" with ". Answer that one first.")
+      :unplaced    (str tag " could not be placed in the document."))))
+
+(defn text
+  "The words of the note `note`. The kinds and what each holds:
+
+  - `:privacy` and `:opening`, the notes a session starts with
+  - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`
+  - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
+    `:rejected`, `:unplaced`, `:stale` with `:by`, or `:conflicting` with `:with`
+  - `:no-review` and `:none-stale`, an answer with nothing to answer
+  - `:no-changes`, a review of the changes when nothing changed since the last one
+  - `:unplaced`, a suggestion that could not be placed, with its `:section` and `:find`,
+    and the `:reason` and `:count` of the problem
+  - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
+  - `:reads`, `:forgets`, `:reads-already`, `:not-reading` and `:no-file`, with a `:path`
+  - `:request`, with the `:call` whose request the pane shows under it, or `:no-request`
+    when no call has ended yet
+  - `:closed`, the document is in no tab, with its `:path` and what it was `:for`,
+    `:talk` or `:accept`
+  - `:not-connected` and `:stopped`
+  - `:exit-question`, with the number of suggestions still `:pending` and how many of
+    them are `:new` from the exit check
+  - `:problem` and `:error`, with the server's `:message`"
+  [{:keys [kind ids path paths message section find reason] :as note}]
+  (case kind
+    :privacy       "The exploration document, the chat and the files you point to are sent to the model's API."
+    :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
+    :accepted      (str "Accepted " (ids-text ids) ".")
+    :rejected      (str "Rejected " (ids-text ids) ".")
+    :skipped       (str "Skipped " (ids-text ids) ": it overlaps one accepted with it.")
+    :not-answered  (not-answered-text note)
+    :no-review     "There is no review or exit check to answer."
+    :none-stale    "No suggestion is stale."
+    :no-changes    "Nothing changed since the last review."
+    :unplaced      (if (= :no-section reason)
+                     (str "Could not place a suggestion: there is no section " section ".")
+                     (str "Could not place a suggestion for " section ": \"" find "\" occurs "
+                          (:count note) (if (= 1 (:count note)) " time." " times.")))
+    :pending       (if (seq ids) (str "Pending: " (ids-text ids) ".") "Nothing is pending.")
+    :files         (if (seq paths)
+                     (str "The LLM reads " (paths-text paths) ".")
+                     "The LLM reads no files. Type read and a path to add one.")
+    :reads         (str "The LLM now reads " path ".")
+    :forgets       (str "The LLM no longer reads " path ".")
+    :reads-already (str "The LLM reads " path " already.")
+    :not-reading   (str "The LLM does not read " path ".")
+    :no-file       (str "No file " path " in the project.")
+    :request       "The last request, as it was sent:"
+    :no-request    "No request was sent yet."
+    :closed        (str "Open " path (if (= :accept (:for note)) " to accept a suggestion." " to go on."))
+    :not-connected "Not connected to bareedit. Restart it to keep editing."
+    :stopped       "Stopped."
+    :exit-question (let [{n :pending k :new} note]
+                     (str n (if (= 1 n) " suggestion is" " suggestions are") " pending"
+                          (when (pos? k) (str ", " k " of them new from our chat"))
+                          ". Type discard to reject " (if (= 1 n) "it" "them")
+                          " and exit, or answer " (if (= 1 n) "it" "them") " first."))
+    (:problem :error) message))
+
+(defn tone
+  "How the note `note` reads: `:error`, `:problem` or `:info`.
+  An error is something that failed, a problem is something that did not apply."
+  [{:keys [kind]}]
+  (case kind
+    (:error :closed :not-connected)                       :error
+    (:problem :not-answered :unplaced :skipped :no-file
+     :not-reading)                                        :problem
+    :info))

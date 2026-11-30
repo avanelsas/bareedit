@@ -9,6 +9,13 @@ the command's options and the keys may still change.
 
 ### Added
 
+- **Exploration assistant.** Explore an idea for a new project with Claude, in a pane under
+  the editor. Start exploration writes an exploration document, and the chat fills it:
+  each suggestion shows in the document and is answered by typing yes or no. Suggest next
+  step, Review changes and Review whole document help along the way, and Exit exploration
+  first checks what the chat found that the document lacks. It needs an Anthropic API key
+  in `ANTHROPIC_API_KEY`, and the pane's bar shows what the session cost.
+
 - **Save and load file** (`Mod-Shift-s`). It saves a `.clj` or `.cljc` file and loads it into
   the REPL.
 - **Select next occurrence** (`Mod-d`). Each press adds the next occurrence of the

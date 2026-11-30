@@ -1,0 +1,305 @@
+event: message_start
+data: {"type":"message_start","message":{"model":"claude-opus-5-5","id":"msg_011ChMezvjqVAMDiTHr8wXJr","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":4,"cache_creation_input_tokens":7000,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":7000,"ephemeral_1h_input_tokens":0},"output_tokens":8,"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}             }
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}          }
+
+event: ping
+data: {"type": "ping"}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":""}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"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"}       }
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0         }
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"points"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":[{\"why\":\"From"}             }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the talk\",\"point\":\""}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Gener"}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ating c"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards only from"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" pass"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ages you"}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" mark pulls against"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" zero-effort goal,"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" because marking is itself a man"}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ual step and"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" a marked line"}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" gives the"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" answer but not the pr"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ompt.\",\"edit\":{"}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"section\":\"Tensions"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\",\"op\":\"add\",\"find\":"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"\",\"text\":\"- Sel"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ectivity v"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"s. no manual effort:"}     }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" \\"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"ma"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ybe only the parts I m"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ark\\\" av"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"oids cards for everything,"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" but marking is a manual step"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" too. It only helps if mar"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"king a"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" line while writing is chea"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"per than writing a card. A"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" marked line"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" gives the answer but not the"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" prompt, and"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" prompt is us"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ually the slow part.\"}},"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"{\"why\":\"From the tal"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"k\",\"point\":\"You don't"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" know whether your notes split"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" into prompt and answer or"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" are mostly prose, and"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" "}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ten min"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"utes with"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" rec"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ent notes would t"}     }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ell you.\",\"edit\":{"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"section\":\"Unknow"}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ns\",\"op\":\"add\",\"find"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"\",\"text\":\"-"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" Do my notes already have a pr"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ompt/"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"answer shape (term and"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" definition, heading and content),"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" or are they mostly running pr"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ose? Answer so"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" far: \\\"I don't know"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\\\" Cheapest"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" way to resolve: open "} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ten recent notes and count which"}               }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" split into prompt and"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" answer and"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" which are prose. This decides"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" whether \\\"only the parts"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" I mark\\\" can work.\""}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"}},{\"why\":\"From"}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the talk\",\"point\":\"You"}           }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" have made cards by"}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" hand before, and making them took"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" longer than learning the material"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":".\",\"edit\":{\"section"}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"The problem\",\"op\":"}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"add\",\"find\":\"\",\"text"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\":\"- Past experience:"}     }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" \\"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"Making them took longer than"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" learning the thing.\\\""}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" So c"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ards have been made by"}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" hand before, and the c"}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ost of making"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" them out"}          }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"weighed the cost of lear"}            }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ning.\"}}],\"text\":"}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"\"Three things from"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the talk are missing from the"}      }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" document: one tension, one"}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" unknown and"} }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" one detail for"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" the problem.\"}"}   }
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1            }
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":4,"cache_creation_input_tokens":7000,"cache_read_input_tokens":0,"output_tokens":1213,"output_tokens_details":{"thinking_tokens":672},"iterations":[{"input_tokens":4,"output_tokens":1213,"cache_read_input_tokens":0,"cache_creation_input_tokens":7000,"cache_creation":{"ephemeral_5m_input_tokens":7000,"ephemeral_1h_input_tokens":0},"type":"message","model":null}]}   }
+
+event: message_stop
+data: {"type":"message_stop"   }

@@ -89,6 +89,41 @@ The file's extension decides how it is edited. Clojure files (`.clj`, `.cljs`, `
 
 **Reindent the current form** is in the palette. Enter and Tab indent the way clojure-mode does, following Tonsky's "Better Clojure Formatting".
 
+## Exploring an idea
+
+The exploration assistant helps you think an idea through before you build it. You chat with Claude in a pane under the editor, and what you find goes into an exploration document, a Markdown file with fixed sections: the idea as first stated, the problem, who has it, assumptions, alternatives, unknowns, tensions, decisions, parked ideas and open questions. You lead. Claude asks, restates and widens, one question at a time, and challenges the idea when you ask it to, for example with "challenge this".
+
+**The key.** The assistant calls Anthropic's API with your own key, which BareEdit reads from the environment variable `ANTHROPIC_API_KEY` when it starts. Get a key in the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
+
+**The commands**, in the command palette:
+
+- **Start exploration** asks for the document's path, `docs/exploration.md` by default, writes it and opens the pane.
+- **Continue exploration** picks up the Markdown document in the open tab. The chat starts again from the document.
+- **Suggest next step** asks Claude where to go next, as if you typed it.
+- **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with what is still open.
+- **Exit exploration** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
+
+**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
+
+**Suggestions.** A suggestion shows in the pane with its number, and in the document in place: new text in a tinted block, old text struck through. Nothing is written to the file until you accept. Answer by typing:
+
+| Typed | What it does |
+|---|---|
+| `yes`, `no` | answers the suggestion of the latest reply, and the chat goes on from there |
+| `yes 12 14`, `no 12` | answers those suggestions |
+| `yes all`, `no all` | answers the points of the latest review or exit check |
+| `no stale` | rejects every suggestion that an edit has made stale |
+| `pending` | lists the suggestions still open |
+| `discard` | right after the question at exit: rejects what is open and exits |
+
+A suggestion whose text you edit becomes stale, and is shown as such. Anything else you type goes to Claude, so "yes, but shorter" is part of the chat.
+
+**Files.** Type `read notes/idea.md` to let Claude read a file of the project too, `forget notes/idea.md` to stop, and `files` to list them. A file is read again for every message.
+
+**What is sent.** Each message sends the exploration document, the chat so far and the files you named, and nothing else of the project. Type `request` to see the last request exactly as it was sent.
+
+**The bar** under the pane shows the document's path, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back. The assistant's model, effort and prices are in the settings file, under `:assistant`.
+
 ## Settings
 
 Run **Open settings** from the command palette. It opens the settings file, `~/.config/bareedit/config.edn`, one for every project, with every setting and its default value as a comment. Saving applies it at once.
@@ -97,5 +132,6 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
 - **`:ui-font-size`** scales the whole interface, keeping each part's size relative to the others. Without it, the browser's default is used, normally 16.
 - **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
+- **`:assistant`** holds the exploration assistant's settings: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl` and the `:prices` per model for the cost line. Each is shown in the file with its default.
 - **`:syntax`** overrides the colours `:comment`, `:keyword`, `:string`, `:constant`, `:function`, `:type` and `:tag`, each a CSS colour, under `:light` and `:dark` apart.
 - A wrong value or an unknown key is ignored, and a warning says so. After editing the file in another editor, reload the page (`Mod-r`).

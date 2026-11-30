@@ -1,0 +1,59 @@
+(ns bare-edit.assistant.input-test
+  "Tests reading what the developer types: answers, controls and talk."
+  (:require [bare-edit.assistant.input :as input]
+            [clojure.test :refer [are deftest is testing]]))
+
+(deftest answers
+  (are [line ctx want] (= want (input/interpret line ctx))
+    "yes"          {:latest 12} {:answer :accepted :ids [12] :said "yes"}
+    " Y "          {:latest 12} {:answer :accepted :ids [12] :said "Y"}
+    "no"           {:latest 12} {:answer :rejected :ids [12] :said "no"}
+    "yes 3"        {}           {:answer :accepted :ids [3]}
+    "no 2   4"     {}           {:answer :rejected :ids [2 4]}
+    "yes all"      {}           {:answer :accepted :which :latest}
+    "No All"       {}           {:answer :rejected :which :latest}
+    "no stale"     {}           {:answer :rejected :which :stale}
+    "discard"      {:exit-question? true} {:answer :rejected :which :pending :exit true}))
+
+(deftest parsing-needs-no-moment
+  (are [line want] (= want (input/parse line))
+    " Yes "      {:answer :accepted :bare true :text "Yes"}
+    "n"          {:answer :rejected :bare true :text "n"}
+    "discard"    {:discard true :text "discard"}
+    "yes 4"      {:answer :accepted :ids [4]}
+    "   "        nil))
+
+(deftest the-moment-resolves
+  (testing "a bare answer takes the latest pending suggestion, or is talk"
+    (is (= {:answer :rejected :ids [5] :said "no"} (input/in-context {:answer :rejected :bare true :text "no"} {:latest 5})))
+    (is (= {:talk "no"} (input/in-context {:answer :rejected :bare true :text "no"} {}))))
+  (testing "anything else is unchanged"
+    (is (= {:control :files} (input/in-context {:control :files} {:latest 5})))))
+
+(deftest bare-answers-are-bound-to-their-moment
+  (testing "with no pending suggestion from the latest reply, a bare yes or no is talk"
+    (is (= {:talk "yes"} (input/interpret "yes" {:latest nil})))
+    (is (= {:talk "no"} (input/interpret "no" {}))))
+  (testing "discard is talk unless the exit question is the latest thing in the pane"
+    (is (= {:talk "discard"} (input/interpret "discard" {})))))
+
+(deftest controls
+  (are [line want] (= want (input/interpret line {}))
+    "pending"                 {:control :pending}
+    "Request"                 {:control :request}
+    "files"                   {:control :files}
+    "read notes/idea.md"      {:control :read :path "notes/idea.md"}
+    "forget README.md"        {:control :forget :path "README.md"}
+    "read notes/Idea.MD"      {:control :read :path "notes/Idea.MD"}))
+
+(deftest talk
+  (are [line] (= {:talk line} (input/interpret line {:latest 12}))
+    "yes, but shorter"
+    "yes please"
+    "no 12 or 13"
+    "read the problem again"
+    "read carefully"
+    "what is pending?")
+  (testing "the text is trimmed, and an empty line is nothing"
+    (is (= {:talk "challenge this"} (input/interpret "  challenge this \n" {})))
+    (is (nil? (input/interpret "   " {})))))

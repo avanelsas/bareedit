@@ -3,7 +3,10 @@
   All state lives in one atom. Every event goes through [[dispatch!]], which asks
   [[bare-edit.steps/advance]] for the new state and the effects, stores the state once, so the
   page renders once, and then runs the effects."
-  (:require [bare-edit.editor :as editor]
+  (:require [bare-edit.assistant.pane :as pane]
+            [bare-edit.assistant.session :as session]
+            [bare-edit.assistant.steps]
+            [bare-edit.editor :as editor]
             [bare-edit.keys :as keys]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
@@ -13,6 +16,8 @@
             [baredom.exports.x-checkbox :as x-checkbox]
             [baredom.exports.x-command-palette :as x-command-palette]
             [baredom.exports.x-form-field :as x-form-field]
+            [baredom.exports.x-spinner :as x-spinner]
+            [baredom.exports.x-text-area :as x-text-area]
             [baredom.exports.x-modal :as x-modal]
             [baredom.exports.x-search-field :as x-search-field]
             [baredom.exports.x-split-pane :as x-split-pane]
@@ -57,6 +62,13 @@
 
 (defmethod run-effect! :focus-editor [_]
   (some-> ^js (:view @editor-view) .focus))
+
+(defmethod run-effect! :focus-assistant [_]
+  ;; the text area is inside the component, so the focus goes to it there
+  (let [^js box (js/document.querySelector (str "." pane/input-class))]
+    (if-let [^js area (some-> box .-shadowRoot (.querySelector "textarea"))]
+      (.focus area)
+      (some-> box .focus))))
 
 (defmethod run-effect! :edit [[_ id]]
   (some-> ^js (:view @editor-view) (editor/run-command! id)))
@@ -159,12 +171,23 @@
     (when (not= size (.-fontSize style))
       (set! (.-fontSize style) size))))
 
+(defn follow-transcript!
+  "Scrolls the exploration pane's transcript in `app` to its newest text.
+  It does so unless the developer scrolled up: the transcript marks itself as following
+  while it is scrolled to the bottom, see [[bare-edit.assistant.pane/pane-view]]."
+  [^js app]
+  (when-let [^js t (.querySelector app ".transcript")]
+    (when-not (false? (.-stick t))
+      (set! (.-scrollTop t) (.-scrollHeight t)))))
+
 (defn show!
   "Renders the page for the state `s` into the element `app`, then sets the root's size.
-  The root is outside the page, see [[sync-root!]]."
+  The root is outside the page, see [[sync-root!]]. The transcript then follows its newest
+  text, see [[follow-transcript!]]."
   [app s]
   (render/render! app #(page/page s dispatch!))
-  (sync-root! s))
+  (sync-root! s)
+  (follow-transcript! app))
 
 (defn sync-view!
   "Gives the view the `EditorState` of the active buffer in the state `s`, when it differs.
@@ -173,7 +196,10 @@
   so it reaches [[dispatch!]] as an `:editor-state` event of its own. So is giving the
   view the find bar's query to mark, see [[bare-edit.steps/find-query]], when it differs
   from the one the view marks. The marks are all the editor takes from that copy: each
-  find command gets its query in its effect."
+  find command gets its query in its effect. The same goes for the suggestions of the
+  exploration session in its document, see [[bare-edit.assistant.session/marks]]: the
+  view is given them when they differ from those it shows, and every other buffer shows
+  none."
   [s]
   (let [{^js v :view shown :shown} @editor-view
         id (:active s)
@@ -189,7 +215,10 @@
     (when v
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))
-          (.dispatch v #js {:effects (editor/find-effect q)}))))))
+          (.dispatch v #js {:effects (editor/find-effect q)})))
+      (let [marks (if (= id (session/buffer-id s)) (session/marks (:assistant s)) [])]
+        (when (not= marks (editor/suggestions-of (.-state v)))
+          (.dispatch v #js {:effects (editor/suggestions-effect marks)}))))))
 
 ;; ── Start ───────────────────────────────────────────────────────────────────
 
@@ -198,7 +227,8 @@
   []
   (doseq [init [x-theme/init x-split-pane/init x-tree/init x-tabs/init x-tab/init
                 x-modal/init x-button/init x-toast/init x-toaster/init
-                x-command-palette/init x-form-field/init x-search-field/init x-checkbox/init]]
+                x-command-palette/init x-form-field/init x-search-field/init x-checkbox/init
+                x-text-area/init x-spinner/init]]
     (init)))
 
 (defn connect

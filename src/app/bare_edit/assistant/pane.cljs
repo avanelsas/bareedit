@@ -1,0 +1,370 @@
+(ns bare-edit.assistant.pane
+  "The exploration pane and its bar, as hiccup, from the session and how the pane shows.
+  The transcript is a pure function of the session's facts: [[transcript]] merges them by
+  `:t` into rows, and each row has a view. The pane holds no state of its own. How it
+  shows, the draft and the folds are in `:assistant-pane` of the page state."
+  (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.assistant.talk :as talk]
+            [bare-edit.editor :as editor]
+            [clojure.string :as str]))
+
+;; ── The rows of the transcript ─────────────────────────────────────────
+
+(defn- move-suggestions
+  "The ids of the suggestions that the move of the call `call-id` made in the session `a`."
+  [a call-id]
+  (vec (for [s (:suggestions a) :when (and (= call-id (:call s)) (= :move (:source s)))] (:id s))))
+
+(defn- cut-row
+  "The row of the cut line in the session `a`, or `nil` when every turn is still sent.
+  The line goes just before the developer's turn of the first talk call that is sent."
+  [a]
+  (let [talk-calls (filter #(= :talk (:recipe %)) (:calls a))
+        from (:from (last talk-calls))]
+    (when (and from (not= from (:id (first talk-calls))))
+      (when-let [turn (first (filter #(and (= :developer (:role %)) (= from (:call %))) (:talk a)))]
+        {:row :cut :t (:t turn) :order -1}))))
+
+(defn transcript
+  "The rows of the transcript of the session `a`, in the order of their `:t`. A row is:
+
+  - `{:row :said :text}`, the developer's message
+  - `{:row :reply :call :move :text :suggestions :stopped?}`, a reply that ended, with the
+    ids of the suggestions its move made
+  - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
+    that arrives now, from the call's scratch, where `:follows?` says a suggestion is
+    on its way
+  - `{:row :points :call :recipe :scope :since :ids :readiness :running? :stopped?}`, a
+    review or an exit check, with the ids of its points so far. `:since` is the id of the
+    review a review of the changes follows, and `:latest?` says it is the one `yes all`
+    answers. A call that failed shows only its note.
+  - `{:row :note :note}`, a note of the editor
+  - `{:row :cut}`, the line above which turns are no longer sent
+
+  Every row holds the `:t` it is placed by. A reply, running or ended, is placed by its
+  call, with `:order` 1, so it comes right after the message that started it, and what
+  arrived while it ran comes after it. The cut line is placed by the turn it comes before,
+  with `:order` -1 to come first. The rows are
+  sorted by `[t order]`, where `order` is 0 unless a row says otherwise."
+  [a]
+  (let [running (talk/running a)
+        stopped? #(:stopped (talk/reply-of a %))
+        call-t (into {} (map (juxt :id :t)) (:calls a))]
+    (sort-by (juxt :t #(:order % 0))
+             (concat
+              (for [{:keys [role call text move t]} (:talk a)]
+                (if (= :developer role)
+                  {:row :said :t t :text text}
+                  {:row :reply :t (get call-t call t) :order 1 :call call :move move :text text
+                   :suggestions (move-suggestions a call) :stopped? (boolean (stopped? call))}))
+              (when (and running (= :talk (:recipe running)))
+                (let [{:keys [move text follows?]} (get-in a [:scratch (:id running)])]
+                  [{:row :reply :t (:t running) :order 1 :call (:id running) :move move :text (or text "")
+                    :suggestions (move-suggestions a (:id running))
+                    :streaming? true :follows? (boolean follows?)}]))
+              (for [call (:calls a)
+                    :when (#{:review :exit-check} (:recipe call))
+                    :let [reply (talk/reply-of a (:id call))
+                          review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
+                    :when (not (:error reply))]
+                {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
+                 :scope (:scope call)
+                 :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
+                 :ids (talk/points-of a (:id call))
+                 :readiness (:readiness review)
+                 :running? (nil? reply) :stopped? (boolean (:stopped reply))
+                 :latest? (= (:id call) (:id (talk/latest-points a)))})
+              (for [n (:notes a)]
+                {:row :note :t (:t n) :note n})
+              (some-> (cut-row a) vector)))))
+
+;; ── Views ──────────────────────────────────────────────────────────────
+
+(def waiting-words
+  "The words that say a call runs, by its recipe.
+  `:pane` shows in the transcript while nothing has arrived yet, and `:bar` in the bar for
+  as long as the call runs."
+  {:talk       {:pane "Thinking …"                        :bar "thinking"}
+   :review     {:pane "Reviewing …"                       :bar "reviewing"}
+   :exit-check {:pane "Checking the chat before you go …" :bar "checking"}})
+
+(def input-class
+  "The class of the pane's input box, by which the page finds it to give it the focus."
+  "input-box")
+
+(defn- waiting-view
+  "The spinner and the words that say a call of `recipe` waits for the model."
+  [recipe]
+  [:div {:class "waiting"}
+   [:x-spinner {:size "xs" :label "Waiting for the model"}]
+   [:span (get-in waiting-words [recipe :pane])]])
+
+(def fold-lines
+  "How many lines of a suggestion's text show before it is unfolded."
+  4)
+
+(def ^:private op-words
+  "The words before the section's name in a suggestion line, by operation."
+  {:add "Add to" :replace "Replace in" :delete "Delete in"})
+
+(def ^:private status-words
+  "What a suggestion line shows on its right for each status other than pending."
+  {:accepted "accepted" :rejected "rejected" :stale "stale" :conflicting "conflict" :unplaced "not placed"})
+
+(defn- markdown-view
+  "The Markdown text `text`, highlighted, in an element of `tag` and `class`.
+  `more` are children that follow the text."
+  [tag class text & more]
+  (into [tag {:class class}
+         (for [[piece cls] (editor/highlighted text :markdown)]
+           (if cls [:span {:class cls} piece] piece))]
+        more))
+
+(defn- folded-text
+  "The text `text` in a `div` of `class`, cut to [[fold-lines]] lines unless `unfolded?`.
+  Returns the view and whether lines were left out, as `[view cut?]`."
+  [class text unfolded?]
+  (let [lines (str/split-lines (str text))
+        cut? (and (not unfolded?) (> (count lines) fold-lines))]
+    [[:div {:class class} (if cut? (str (str/join "\n" (take fold-lines lines)) " …") text)]
+     cut?]))
+
+(defn suggestion-view
+  "The line of the suggestion `s` in the session `a`, with the whole change under it.
+  An add shows its new text, a replace the old text struck through and then the new text,
+  and a delete the old text struck through. Long text is folded unless `unfolded?`. A
+  click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
+  `[:assistant-unfold id]`."
+  [a {:keys [id op section find text] :as s} unfolded? dispatch]
+  (let [status (:status (talk/suggestion-status a s))
+        [old old-cut?] (folded-text "old" find unfolded?)
+        [new new-cut?] (folded-text "new" text unfolded?)]
+    [:div {:class (str "suggestion " (name status))}
+     [:div {:class "suggestion-head"}
+      [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
+       (str "#" id)]
+      [:span (str (op-words op) " " section)]
+      [:span {:class "fill"}]
+      [:span {:class "answer"} (if (= :pending status) "(yes/no)" (status-words status))]]
+     (when (#{:replace :delete} op) old)
+     (when (#{:add :replace} op) new)
+     (when (or old-cut? new-cut? unfolded?)
+       [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
+        (if unfolded? "Show less" "Show all")])]))
+
+(defn- request-view
+  "The request body of the call `call`, as indented JSON, from `last-sent`, `{:call :body}`.
+  It is folded to [[fold-lines]] lines unless `unfolded?`, and a click on the fold calls
+  `dispatch` with `[:assistant-unfold [:request call]]`. Only the latest request is kept,
+  so for an earlier call it says so instead."
+  [last-sent call unfolded? dispatch]
+  (if (= call (:call last-sent))
+    (let [[view cut?] (folded-text "request" (js/JSON.stringify (clj->js (:body last-sent)) nil 2) unfolded?)]
+      [:div
+       view
+       (when (or cut? unfolded?)
+         [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:request call]]))}
+          (if unfolded? "Show less" "Show all")])])
+    [:div {:class "request"} "The request of that call is no longer kept."]))
+
+(defn- points-head
+  "The header words of the points row `r`: what it is, on the left, and how many, on the right."
+  [{:keys [recipe scope since ids]}]
+  (let [n (count ids)]
+    (if (= :exit-check recipe)
+      ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
+      [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
+       (str n (if (= 1 n) " point" " points"))])))
+
+(defn points-view
+  "The view of the points row `r` of the session `a`: a review or an exit check, all at once.
+  A header names it and counts its points. Each point shows its label, its sentence and
+  its suggestion line. When it is the latest such row and has ended with points still
+  pending, a footer names the answers. A review of the whole document ends with its readiness checklist. The
+  suggestions use the pane's `unfolded` ids, and their controls call `dispatch`."
+  [a unfolded dispatch {:keys [ids readiness running? stopped? latest?] :as r}]
+  (let [[title count-words] (points-head r)
+        by-id (into {} (map (juxt :id identity)) (:suggestions a))
+        pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
+    [:div {:class "points"}
+     [:div {:class "points-head"} [:span title] [:span {:class "fill"}] [:span {:class "muted"} count-words]]
+     (for [id ids
+           :let [s (by-id id)]]
+       [:div {:class "point"}
+        [:div {:class "move"} (str/upper-case (str (:why s)))]
+        (markdown-view :div "text" (str (:point s)))
+        (suggestion-view a s (contains? unfolded id) dispatch)])
+     (cond
+       running? (waiting-view (:recipe r))
+       stopped? [:div {:class "muted"} "(stopped)"])
+     (when (seq readiness)
+       [:div {:class "readiness"} [:div {:class "move"} "READY?"] [:div {:class "text"} readiness]])
+     (when (and latest? (not running?) (seq pending))
+       [:div {:class "points-foot"}
+        (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending)))])]))
+
+(defn- row-view
+  "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` ids.
+  Its controls call `dispatch`."
+  [a unfolded dispatch {:keys [row] :as r}]
+  (case row
+    :said  [:div {:class "said"} [:span {:class "prompt"} "> "] (:text r)]
+    :reply (if (and (:streaming? r) (nil? (:move r)) (= "" (:text r)))
+             (waiting-view :talk)
+             [:div {:class "reply"}
+              (when-let [move (:move r)] [:div {:class "move"} (str/upper-case (name move))])
+              (markdown-view :div "text" (:text r)
+                             (when (:streaming? r) [:span {:class "cursor"} "▌"])
+                             (when (:stopped? r) [:span {:class "muted"} " (stopped)"]))
+              (when (and (:follows? r) (empty? (:suggestions r)))
+                [:div {:class "follows"} "suggestion follows …"])
+              (for [id (:suggestions r)
+                    :let [s (first (filter #(= id (:id %)) (:suggestions a)))]]
+                (suggestion-view a s (contains? unfolded id) dispatch))])
+    :note  (let [n (:note r)]
+             [:div {:class (str "note " (name (notes/tone n)))}
+              (when (= :accepted (:kind n)) "✓ ")
+              (notes/text n)
+              (when (= :request (:kind n))
+                (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)]) dispatch))])
+    :points (points-view a unfolded dispatch r)
+    :cut   [:div {:class "cut"} "Turns above this line are no longer sent to the LLM."]))
+
+(def max-rows
+  "The most lines the input box grows to before it scrolls."
+  5)
+
+(defn- stick!
+  "Marks the transcript of the scroll event `e` as following while it is at the bottom.
+  A scroll up so stops the following, and a scroll back to the bottom resumes it."
+  [^js e]
+  (let [el (.-currentTarget e)]
+    (set! (.-stick el) (< (- (.-scrollHeight el) (.-scrollTop el) (.-clientHeight el)) 8))))
+
+(defn- on-input-key
+  "Handles the key event `e` in the input box of the session `a`, whose draft is `draft`.
+  `Enter` submits the draft, and `Shift-Enter` adds a line. `Esc` stops a running reply.
+  `↑` in an empty box brings back the last message. Each key it handles calls `dispatch`
+  and goes no further, so the page's commands do not see it."
+  [^js e a draft dispatch]
+  (let [k (.-key e)]
+    (cond
+      (and (= "Enter" k) (not (.-shiftKey e)))
+      (do (.preventDefault e) (dispatch [:assistant-submit]))
+
+      (and (= "Escape" k) (talk/running a))
+      (do (.preventDefault e) (dispatch [:assistant-stop]))
+
+      (and (= "ArrowUp" k) (= "" draft))
+      (do (.preventDefault e) (dispatch [:assistant-recall])))))
+
+(defn awaiting
+  "What the session `a` waits for the developer to answer, as data, or `nil`.
+  In this order: the question at exit, `{:kind :exit :count n}` with the number of open
+  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`;
+  or the open points of the latest review or exit check that has ended,
+  `{:kind :points :ids}`. It is what a typed answer would answer now, see
+  [[bare-edit.assistant.talk/input-context]]."
+  [a]
+  (let [{:keys [latest exit-question?]} (talk/input-context a)
+        pending (talk/pending a)
+        points-call (talk/latest-points a)
+        open-points (when (and points-call (talk/reply-of a (:id points-call)))
+                      (for [{s :suggestion} pending :when (= (:id points-call) (:call s))] (:id s)))]
+    (cond
+      exit-question?     {:kind :exit :count (count pending)}
+      latest             (merge {:kind :suggestion}
+                                (select-keys (first (filter #(= latest (:id %)) (:suggestions a)))
+                                             [:id :op :section]))
+      (seq open-points)  {:kind :points :ids (vec open-points)})))
+
+(defn awaiting-text
+  "The words of what the pane waits for, `waiting`, see [[awaiting]]."
+  [{:keys [kind id op section ids] n :count}]
+  (case kind
+    :suggestion (str "#" id " " (op-words op) " " section ": type yes or no")
+    :points     (str (count ids) (if (= 1 (count ids)) " point is" " points are")
+                     " open: type yes all, no all, or yes and their numbers, such as yes "
+                     (str/join " " (take 2 ids)))
+    :exit       (str n (if (= 1 n) " suggestion is" " suggestions are")
+                     " open: type discard to exit anyway, or answer them first")))
+
+(def ^:private placeholders
+  "The input box's placeholder, by what the pane waits for, see [[awaiting]]."
+  {nil         "Type to talk"
+   :suggestion "yes or no, or type to talk"
+   :points     "yes all, no all, or yes and numbers"
+   :exit       "discard, or an answer"})
+
+(defn pane-view
+  "The pane for the state `s`: the transcript, a waiting message, and the input box.
+  Right above the input box, a line says what the pane waits for you to answer, see
+  [[awaiting]], and the placeholder follows it. Its controls call `dispatch`."
+  [{a :assistant {:keys [draft unfolded]} :assistant-pane} dispatch]
+  (let [waiting (awaiting a)]
+    [:div {:class "assistant"}
+     [:div {:class "transcript" :on-scroll stick!}
+      (for [r (transcript a)] (row-view a (or unfolded #{}) dispatch r))
+      (when-let [queued (:queued a)]
+        [:div {:class "said queued"} [:span {:class "prompt"} "> "] queued
+         [:span {:class "muted"} "  sends when the reply ends"]])]
+     [:div {:class "slot"} (when waiting [:div {:class "awaiting"} (awaiting-text waiting)])]
+     [:div {:class "input"}
+      [:span {:class "prompt"} ">"]
+      [:x-text-area {:class input-class :value (or draft "") :resize "none"
+                     :rows (max 1 (min max-rows (count (str/split (or draft "") #"\n" -1))))
+                     :placeholder (placeholders (:kind waiting))
+                     :on-x-text-area-input (fn [^js e] (dispatch [:assistant-draft (.. e -detail -value)]))
+                     :on-keydown (fn [e] (on-input-key e a (or draft "") dispatch))}]]]))
+
+(defn- tokens-text
+  "The number of tokens `n` in few characters, such as `940` or `48k`."
+  [n]
+  (if (< n 1000)
+    (str n)
+    (str (Math/round (/ n 1000.0)) "k")))
+
+(defn- dollars-text
+  "The amount `amount` in dollars, rounded to cents, such as `~$0.41`."
+  [amount]
+  (let [cents (Math/round (* amount 100.0))
+        rest-cents (rem cents 100)]
+    (str "~$" (quot cents 100) "." (when (< rest-cents 10) "0") rest-cents)))
+
+(defn cost-text
+  "The cost line of the bar for `usage`, the session's usage, at `prices`.
+  It names the tokens read and written, such as `48k in, 6k out`, and the cost, such as
+  `~$0.41`. Every kind of input token counts as in. Without `prices` for the model, it
+  names the tokens only. See [[bare-edit.assistant.talk/cost]]."
+  [usage prices]
+  (let [in (reduce + (map #(get usage % 0) [:input :cache-read :cache-write :cache-write-1h]))
+        out (get usage :output 0)
+        cost (talk/cost usage prices)]
+    (str (tokens-text in) " in, " (tokens-text out) " out"
+         (when cost (str " · " (dollars-text cost))))))
+
+(defn bar-view
+  "The bar under the pane for the state `s`, the same when the pane is open or minimized.
+  On the left the document's path opens its tab, and a spinner shows while a call runs.
+  On the right the pending count lists the
+  pending suggestions, the cost line says what the session used, see [[cost-text]], and
+  the button minimizes or restores the pane. Its controls call
+  `dispatch`."
+  [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
+  (let [n (count (talk/pending a))]
+    [:div {:class "assistant-bar"}
+     [:span {:class "title"} "Exploration"]
+     [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
+      (:path a)]
+     (when-let [call (talk/running a)]
+       [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
+        (get-in waiting-words [(:recipe call) :bar])])
+     [:span {:class "fill"}]
+     (when (pos? n)
+       [:span {:class "pending" :title "List them in the pane"
+               :on-click (fn [_] (dispatch [:assistant-do {:control :pending}]))}
+        (str n " pending")])
+     [:span {:class "cost"} (cost-text (talk/usage a) (get-in settings [:prices (:model settings)]))]
+     [:x-button {:variant "ghost" :size "sm" :title (if minimized? "Restore the pane" "Minimize the pane")
+                 :on-click (fn [_] (dispatch [:assistant-minimize]))}
+      (if minimized? "+" "–")]]))

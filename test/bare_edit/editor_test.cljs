@@ -214,3 +214,33 @@
       (is (= "[f] [g]" (editor/text (.-state (editor/replace-all (at "|(f) (g)")
                                                                  {:text "\\((\\w)\\)" :regexp true}
                                                                  "[$1]"))))))))
+
+(deftest highlighting-text-outside-the-editor
+  (let [text "Some **bold** and `code`."]
+    (testing "the pieces join to the text, and Markdown marks get a class"
+      (is (= text (apply str (map first (editor/highlighted text :markdown)))))
+      (is (some second (editor/highlighted text :markdown))))
+    (testing "the answer for a text is kept, so asking again parses nothing"
+      (is (identical? (editor/highlighted text :markdown) (editor/highlighted text :markdown))))))
+
+(deftest showing-suggestions
+  (let [st (editor/new-state "## A\n\nOne two.\n" :markdown)
+        marks [{:id 1 :op :replace :text "Three." :status :pending :from 7 :to 15}
+               {:id 2 :op :add :text "More." :status :pending :from 15 :to 15}]
+        given (.-state (.update st #js {:effects (editor/suggestions-effect marks)}))]
+    (testing "a state shows the marks it was given"
+      (is (= [] (editor/suggestions-of st)))
+      (is (= marks (editor/suggestions-of given))))
+    (testing "an edit before them moves them with their text"
+      (let [moved (.-state (.update given #js {:changes #js {:from 0 :to 0 :insert "xx"}}))]
+        (is (= [[9 17] [17 17]] (map (juxt :from :to) (editor/suggestions-of moved))))))
+    (testing "text typed at the end of a range stays outside it"
+      (let [typed (.-state (.update given #js {:changes #js {:from 15 :to 15 :insert "!"}}))]
+        (is (= [7 15] ((juxt :from :to) (first (editor/suggestions-of typed)))))))))
+
+(deftest every-suggestion-has-its-pieces
+  (testing "each status that shows, with each operation, draws something"
+    (doseq [status [:pending :conflicting :stale] op [:add :replace :delete]]
+      (is (seq (get editor/suggestion-parts [status op])) (str status " " op))))
+  (testing "a stale suggestion has no range, so it draws only its chip"
+    (is (every? #(= [:chip] (get editor/suggestion-parts [:stale %])) [:add :replace :delete]))))

@@ -15,7 +15,8 @@
 
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
-  (:require [bare-edit.editor :as editor]
+  (:require [bare-edit.assistant.session :as session]
+            [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
             [bare-edit.search :as search]
@@ -38,7 +39,11 @@
   whether the server refuses every change to the project's files. `:repl` holds the
   last thing heard from the REPL of each session kind, see [[record-repl]]. `:unreadable`
   holds the folders the last path list could not read. `:find` is the open find bar, see
-  [[find-defaults]], or `nil`."
+  [[find-defaults]], or `nil`. `:assistant` is the open exploration session, see
+  [[bare-edit.assistant.session]], or `nil`, `:assistant-pane` how its pane shows, and
+  `:assistant-settings` the assistant's settings from the server, or `nil` until they
+  arrive. `:privacy-noted?` says whether the
+  pane has said what is sent to the model, which it does once per page."
   {:conn :connecting
    :config nil
    :project nil
@@ -58,7 +63,11 @@
    :find nil
    :results []
    :results-open? true
-   :unfolded #{}})
+   :unfolded #{}
+   :assistant nil
+   :assistant-pane nil
+   :assistant-settings nil
+   :privacy-noted? false})
 
 (def effect-kinds
   "Every kind of effect a step can return, as the first element of the effect.
@@ -70,8 +79,10 @@
   with nREPL's candidates, or with `nil` for the words of the open file. `[:focus-find]`
   gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
   command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
-  `[:reveal-hit]` scrolls the selected match of the project search into view."
-  #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit})
+  `[:reveal-hit]` scrolls the selected match of the project search into view.
+  `[:focus-assistant]` gives the exploration pane's input box the keyboard focus."
+  #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
+    :focus-assistant})
 
 ;; ── Results ─────────────────────────────────────────────────────────────────
 
@@ -95,6 +106,12 @@
   [s]
   (= :open (:conn s)))
 
+(defn next-request-id
+  "The id that the next request sent from the state `s` gets, see [[send]].
+  A step that records what it sends under the request's id reads it here first."
+  [s]
+  (:next-id s))
+
 (defn send
   "Returns the result `r` with a request for the operation `op` with `args` to send.
   The request gets the next id and is kept in `:pending` until its reply arrives, so the
@@ -106,7 +123,7 @@
   ([{s :state :as r} op args local]
    (if-not (connected? s)
      (toast r :error "Not connected to bareedit. Restart it to keep editing.")
-     (let [req (p/request op (:next-id s) args)]
+     (let [req (p/request op (next-request-id s) args)]
        (-> r
            (change #(-> %
                         (update :next-id inc)
@@ -142,6 +159,10 @@
   a tab. Its own path is fine, and renames nothing."
   [s {:keys [kind buffer path]}]
   (or (model/path-problem path)
+      (when (and (= :exploration kind)
+                 (let [to (model/normalize-path path)]
+                   (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))))
+        "A file with that path exists. Choose another, or open it and run Continue exploration.")
       (when (= :rename kind)
         (let [to (model/normalize-path path)]
           (when (not= to (get-in s [:buffers buffer :path]))
@@ -152,13 +173,15 @@
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
   The buffers keep their text, their unsaved changes and their undo history. When `to`
   is in another language, such as `.md` renamed to `.clj`, their editor states change to
-  it, see [[bare-edit.model/language-of]]."
+  it, see [[bare-edit.model/language-of]]. When `from` is the document of the exploration
+  session, the session follows it to `to`, since it is still the same document."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
                            (and (:state b) (not= language (model/language-of from)))
                            (update :state editor/with-language language)))]
-    (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))))
+    (cond-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
+      (= from (get-in s [:assistant :path])) (assoc-in [:assistant :path] to))))
 
 (defn busy?
   "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.
@@ -192,6 +215,7 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
+  - `{:kind :exploration :path path}` asks for the path of a new exploration document.
 
   A question of the same kind about the same buffer is replaced where it stands, so a file
   that changes twice is asked about once, with its latest text. Asking closes an open
@@ -420,6 +444,7 @@
    {:id :results   :label "Results"}
    {:id :edit      :label "Edit"}
    {:id :structure :label "Structure"}
+   {:id :explore   :label "Exploration"}
    {:id :settings  :label "Settings"}])
 
 (def group-labels
@@ -476,6 +501,12 @@
    {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
    {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
    {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}
+   {:id :start-exploration    :group :explore :label "Start exploration"}
+   {:id :continue-exploration :group :explore :label "Continue exploration"}
+   {:id :suggest-next-step    :group :explore :label "Suggest next step"}
+   {:id :review-changes       :group :explore :label "Review changes"}
+   {:id :review-document      :group :explore :label "Review whole document"}
+   {:id :exit-exploration     :group :explore :label "Exit exploration"}
    {:id :open-settings     :group :settings  :label "Open settings"}
    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
    {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])
@@ -625,16 +656,16 @@
   reply fills in its results entry, whatever its status, except a `:lookup` for go to
   definition, which opens the definition. A `:completions` reply answers the editor's
   request with the candidates, or with `nil` when it is not `:ok`. A `:config` reply
-  stores the look and feel and shows each problem as a warning toast. An `:interrupt` reply shows its message,
+  stores the look and feel and the assistant's settings, and shows each problem as a warning toast. An `:interrupt` reply shows its message,
   if any, as a toast. Any other reply that is not `:ok` shows its message as a toast."
   (fn [_r req _reply] (:op req)))
 
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))
 
-(defmethod on-reply :config [r _req {:keys [status config problems message]}]
+(defmethod on-reply :config [r _req {:keys [status config assistant problems message]}]
   (if (= :ok status)
-    (reduce #(toast %1 :warning %2) (change r assoc :config config) problems)
+    (reduce #(toast %1 :warning %2) (change r assoc :config config :assistant-settings assistant) problems)
     (toast r :error message)))
 
 (defmethod on-reply :project [r _req {:keys [status name read-only]}]
@@ -802,10 +833,25 @@
 
 ;; ── Events ──────────────────────────────────────────────────────────────────
 
+(defmulti on-event
+  "Returns the result `r` after `event`, a message the server sent unasked.
+  It is dispatched on the event's `:event`. `:out` is output that belongs to no
+  evaluation, and goes to the results column. An event nothing handles changes nothing."
+  (fn [_r event] (:event event)))
+
+(defmethod on-event :default [r _event] r)
+
+(defmethod on-event :out [r {:keys [text]}]
+  (change r (fn [s] (-> s
+                        (update :next-id inc)
+                        (add-entry {:id (:next-id s) :kind :out :out text})
+                        show-results))))
+
 (defmulti step
   "Returns the result `r` after `event`, dispatched on the event's first element.
 
-  - `[:connected]` and `[:disconnected]` follow the WebSocket.
+  - `[:connected]` and `[:disconnected]` follow the WebSocket. A call to the model that
+    runs when the connection closes ends as failed.
   - `[:focus]` refreshes the path list and the open files.
   - `[:page-config config]` stores the look and feel the page was served with.
   - `[:message text]` handles a message from the server.
@@ -817,8 +863,10 @@
   - `[:editor-state old new]` stores an edit in the buffer it started from.
   - `[:answer choice]` answers the first open question, see [[ask]]. A close question takes
     `:save`, `:discard` or `:cancel`, a changed-on-disk question `:keep` or `:take`, a
-    new-file question `:create` or `:cancel`, and a rename question `:rename` or `:cancel`.
-  - `[:question-path text]` stores the path typed in a new-file or rename question.
+    new-file question `:create` or `:cancel`, a rename question `:rename` or `:cancel`, and
+    an exploration question `:start` or `:cancel`. See [[answer]].
+  - `[:question-path text]` stores the path typed in a new-file, rename or exploration
+    question.
   - `[:palette-query text]` stores the query typed in the open palette.
   - `[:palette-pick id]` runs what was picked: a file opens, a command runs. Either way the
     palette closes and the editor gets the focus first, unless the pick opened a palette.
@@ -851,9 +899,10 @@
   (fn [_r event] (first event)))
 
 (defmethod step :connected [{s :state :as r} _]
-  ;; each is asked for until it arrives, so the look and feel's problems show once
+  ;; each is asked for until it arrives, so the look and feel's problems show once; the
+  ;; page may carry the look already, but the assistant's settings come only with the reply
   (cond-> (-> r (change assoc :conn :open) refresh)
-    (nil? (:config s))  (send :config {})
+    (or (nil? (:config s)) (nil? (:assistant-settings s))) (send :config {})
     (nil? (:project s)) (send :project {})))
 
 (defmethod step :disconnected [{s :state :as r} _]
@@ -865,6 +914,7 @@
       (change (fn [s] (-> s
                           ;; nothing is known about the REPLs until the next evaluation
                           (assoc :conn :closed :pending {} :repl {})
+                          (session/ended-running "Disconnected before the reply came.")
                           (update :results (fn [rs] (mapv #(cond-> % (= :running (:status %))
                                                              (assoc :status :unavailable
                                                                     :message "Disconnected before the reply came."))
@@ -883,14 +933,10 @@
       :reply (if-let [req (get-in r [:state :pending (:id msg)])]
                (-> r (change update :pending dissoc (:id msg)) (on-reply req msg))
                r)
-      :event (cond-> r
-               (= :out (:event msg)) (change (fn [s] (-> s
-                                                         (update :next-id inc)
-                                                         (add-entry {:id (:next-id s) :kind :out :out (:text msg)})
-                                                         show-results))))
+      :event (on-event r msg)
       r)))
 
-(defn- add-buffer
+(defn add-buffer
   "Returns the state `s` with `buffer` given the next id and opened in a new, active tab."
   [s buffer]
   (let [id (:next-buffer s)]
@@ -961,32 +1007,43 @@
     (change r add-buffer {:path path :disk-text "" :disk-version :absent
                           :state (editor/new-state "" (model/language-of path))})))
 
+(defmulti answer
+  "Returns the result `r` after `choice` answered `question`, which is no longer open.
+  It is dispatched on the question's `:kind`, see [[ask]]."
+  (fn [_r question _choice] (:kind question)))
+
+(defmethod answer :new-file [r {:keys [path]} choice]
+  (case choice
+    :create (new-file r (model/normalize-path path))
+    :cancel r))
+
+(defmethod answer :rename [r {:keys [buffer path]} choice]
+  (case choice
+    :rename (rename-file r buffer (model/normalize-path path))
+    :cancel r))
+
+(defmethod answer :close [r {:keys [buffer]} choice]
+  (case choice
+    :save    (save-buffer r buffer [:close-tab buffer])
+    :discard (change r close-buffer buffer)
+    :cancel  r))
+
+(defmethod answer :disk-change [r {:keys [buffer disk]} choice]
+  (change r update-in [:buffers buffer]
+          (fn [b] (case choice
+                    :keep (assoc b :disk-text (:text disk) :disk-version (:version disk))
+                    :take (with-disk b disk)))))
+
 (defmethod step :answer [{s :state :as r} [_ choice]]
-  (let [{:keys [kind buffer disk path] :as question} (first (:questions s))]
+  (let [question (first (:questions s))]
     (cond
       (nil? question) r
       ;; a path with a problem keeps its question open
-      (and (#{:create :rename} choice) (question-problem s question)) r
-      :else
-      (let [r (change r update :questions #(vec (rest %)))]
-        (case kind
-          :new-file    (case choice
-                         :create (new-file r (model/normalize-path path))
-                         :cancel r)
-          :rename      (case choice
-                         :rename (rename-file r buffer (model/normalize-path path))
-                         :cancel r)
-          :close       (case choice
-                         :save    (save-buffer r buffer [:close-tab buffer])
-                         :discard (change r close-buffer buffer)
-                         :cancel  r)
-          :disk-change (change r update-in [:buffers buffer]
-                               (fn [b] (case choice
-                                         :keep (assoc b :disk-text (:text disk) :disk-version (:version disk))
-                                         :take (with-disk b disk)))))))))
+      (and (#{:create :rename :start} choice) (question-problem s question)) r
+      :else (answer (change r update :questions #(vec (rest %))) question choice))))
 
 (defmethod step :question-path [{s :state :as r} [_ text]]
-  (if (#{:new-file :rename} (:kind (first (:questions s))))
+  (if (#{:new-file :rename :exploration} (:kind (first (:questions s))))
     (change r assoc-in [:questions 0 :path] text)
     r))
 
@@ -1226,9 +1283,13 @@
 
 (defn advance
   "Returns the result `r` after `event`: the [[step]], and what follows from the change.
-  When the project on disk changed and the find bar shows matches of the project, the
-  project is searched again, so the matches follow the disk, see [[disk-moved?]]."
+  An edit to the exploration document becomes a change of the session, made by the
+  developer when the event is an edit in the editor, and by the disk otherwise, see
+  [[bare-edit.assistant.session/observed]]. When the project on disk changed and the find
+  bar shows matches of the project, the project is searched again, so the matches follow
+  the disk, see [[disk-moved?]]."
   [{old :state :as r} event]
-  (let [{s :state :as r} (step r event)]
+  (let [{s :state :as r} (-> (step r event)
+                             (change session/observed (if (= :editor-state (first event)) :developer :disk)))]
     (cond-> r
       (and (get-in s [:find :results :found]) (disk-moved? old s)) refresh-project)))

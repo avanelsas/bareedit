@@ -1,0 +1,86 @@
+(ns bare-edit.assistant.request-test
+  "Tests building the requests to the model from the recipes and the parts of a call."
+  (:require [bare-edit.assistant.request :as request]
+            [bare-edit.exploration :as exploration]
+            [bare-edit.protocol :as p]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]))
+
+(def ^:private data
+  "The recipes, schemas, wording and prompts from the resources."
+  (request/load-data))
+
+(def ^:private earlier
+  "Two earlier messages of the talk, as they were sent and returned."
+  [{:role "user" :content [{:type "text" :text "Hi"}]}
+   {:role "assistant" :content [{:type "thinking" :thinking "" :signature "s"} {:type "text" :text "{}"}]}])
+
+(def ^:private talk-parts
+  "The parts of a talk call."
+  {:talk     earlier
+   :result   {:id 12 :status :accepted}
+   :text     "Maybe only the parts I mark."
+   :files    [{:path "notes/idea.md" :text "Cards."}]
+   :document "# Exploration\n"
+   :pending  [{:id 13 :op :add :section "Unknowns" :text "- Would I review?"}]})
+
+(deftest talk
+  (let [{:keys [body message]} (request/build :talk talk-parts p/default-assistant data)]
+    (testing "the newest message holds the parts in the recipe's order, worded from the data"
+      (is (= ["(Your suggestion #12 is accepted.)"
+              "Maybe only the parts I mark."
+              "<file path=\"notes/idea.md\">\nCards.\n</file>"
+              "<document>\n# Exploration\n\n</document>"
+              "<pending-suggestions>\n#13 add in Unknowns: - Would I review?\n</pending-suggestions>"]
+             (map :text (:content message)))))
+    (testing "the earlier messages come first, exactly as given, and the newest message last"
+      (is (= (conj earlier message) (:messages body))))
+    (testing "the reply's schema names the template's headings, with every reference filled in"
+      (let [schema (get-in body [:output_config :format :schema])]
+        (is (= "json_schema" (get-in body [:output_config :format :type])))
+        (is (= exploration/headings
+               (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum])))
+        (is (not (str/includes? (pr-str schema) ":ref/")))))
+    (testing "the system prompt has the sections, and both cache marks keep an hour"
+      (is (str/includes? (get-in body [:system 0 :text]) "What would make it fail?"))
+      (is (not (str/includes? (get-in body [:system 0 :text]) "{{SECTIONS}}")))
+      (is (= {:type "ephemeral" :ttl "1h"} (:cache_control body) (get-in body [:system 0 :cache_control]))))
+    (testing "the settings set the model and the effort, and there are no tools"
+      (is (= "claude-opus-5-5" (:model body)))
+      (is (= "high" (get-in body [:output_config :effort])))
+      (is (not (contains? body :tools))))))
+
+(deftest optional-parts
+  (testing "no result, no files and no pending suggestions leave out what they would say"
+    (let [{:keys [message]} (request/build :talk (assoc talk-parts :result nil :files [] :pending [])
+                                           (assoc p/default-assistant :cache-ttl "5m") data)]
+      (is (= ["Maybe only the parts I mark." "<document>\n# Exploration\n\n</document>"
+              "<pending-suggestions>\nNone.\n</pending-suggestions>"]
+             (map :text (:content message)))))))
+
+(deftest a-five-minute-cache
+  (is (= {:type "ephemeral"}
+         (:cache_control (:body (request/build :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
+
+(deftest review
+  (let [{:keys [body message]} (request/build :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
+                                              p/default-assistant data)]
+    (testing "a review sends no talk, only its own message"
+      (is (= [message] (:messages body))))
+    (is (= ["Review scope: changes" "<document>\n# E\n\n</document>" "<diff since the last review>\n+ x\n</diff>"]
+           (map :text (:content message))))
+    (is (= #{:points :readiness} (set (keys (get-in body [:output_config :format :schema :properties])))))))
+
+(deftest exit-check
+  (let [{:keys [body message]} (request/build :exit-check {:talk earlier :document "# E\n" :pending []}
+                                              p/default-assistant data)]
+    (testing "the exit check sends the talk, then a fixed request and the document"
+      (is (= 3 (count (:messages body))))
+      (is (= "The developer wants to end this session." (get-in message [:content 0 :text]))))
+    (testing "its system prompt is its own"
+      (is (str/includes? (get-in body [:system 0 :text]) "wants to end the session")))))
+
+(deftest missing-parts
+  (testing "a part the recipe names, or the talk it sends, must be there"
+    (is (= {:missing [:document :pending :talk]}
+           (request/build :exit-check {} p/default-assistant data)))))
