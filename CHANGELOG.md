@@ -9,6 +9,8 @@ the command's options and the keys may still change.
 
 ### Added
 
+- **Keys for three commands:** Show docs (`Mod-i`), Evaluate file (`Mod-Alt-Enter`) and
+  Toggle results column (`Alt-r`).
 - **Folders git ignores can be shown.** Name them under `:files :show` in the settings file,
   such as `"drafts"`, and the file tree, Find and the assistants list their files. A folder
   named there matches at any depth, or only at the root when it starts with `./`. Outside a

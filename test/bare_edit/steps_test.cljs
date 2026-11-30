@@ -4,6 +4,7 @@
             ["@codemirror/language" :refer [syntaxTree]]
             [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
+            [bare-edit.keys :as keys]
             [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]
             [bare-edit.steps :as steps]
@@ -35,6 +36,11 @@
   "Returns the state `s` with the text of buffer 1 replaced by `text`, as if typed."
   [s text]
   (assoc-in s [:buffers 1 :state] (editor/new-state text)))
+
+(deftest no-two-commands-share-a-key
+  (doseq [mac? [true false]]
+    (let [ks (for [c steps/commands, spec (keys/specs c)] (keys/spec->key mac? spec))]
+      (is (= (count ks) (count (distinct ks))) (str "on macOS: " mac?)))))
 
 (deftest connecting-refreshes
   (let [r (run (assoc steps/initial-state :buffers {1 {:id 1 :path "src/a.clj" :disk-text ""}})
