@@ -189,7 +189,7 @@
     (testing "the prompt is the lens's, then the rules every review shares"
       (is (str/starts-with? system "You review code for whether it works."))
       (is (str/includes? system "# Your answer")))
-    (testing "the default lens is Hickey's"
+    (testing "the default lens is the Clojure principles"
       (let [principles (request/build :coding :review (assoc parts :lens "principles") p/default-assistant data)
             system (get-in principles [:body :system 0 :text])]
         (is (str/starts-with? system "You review code against the design principles of the Clojure language."))
