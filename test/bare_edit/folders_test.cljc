@@ -1,10 +1,10 @@
-(ns bare-edit.skip-test
+(ns bare-edit.folders-test
   "Tests turning folder entries into rules, and matching folders against them."
-  (:require [bare-edit.skip :as skip]
+  (:require [bare-edit.folders :as folders]
             [clojure.test :refer [are deftest is testing]]))
 
 (deftest the-rule-of-a-folder-entry
-  (are [entry rule] (= rule (skip/rule entry))
+  (are [entry rule] (= rule (folders/rule entry))
     "out"                     {:anywhere "out"}
     "out/"                    {:anywhere "out"}
     "./out"                   {:from-root "out"}
@@ -19,10 +19,10 @@
     " "                       nil
     :out                      nil)
   (testing "invalid entries are left out, and a folder named twice gives one rule"
-    (is (= [{:anywhere "out"}] (skip/rules ["out" "/etc" "out/"])))))
+    (is (= [{:anywhere "out"}] (folders/rules ["out" "/etc" "out/"])))))
 
-(deftest folders-to-skip
-  (are [rel skipped?] (= skipped? (skip/skip? (skip/rules ["node_modules" ".clj-kondo/.cache" "./out"]) rel))
+(deftest matching-folders
+  (are [rel matches?] (= matches? (folders/matches? (folders/rules ["node_modules" ".clj-kondo/.cache" "./out"]) rel))
     "node_modules"            true
     "web/node_modules"        true
     "node_modules_old"        false
@@ -35,4 +35,4 @@
     "app/out"                 false))
 
 (deftest the-folders-skipped-always-are-rules
-  (is (= (count skip/always-skipped) (count (skip/rules skip/always-skipped)))))
+  (is (= (count folders/always-skipped) (count folders/skipped))))

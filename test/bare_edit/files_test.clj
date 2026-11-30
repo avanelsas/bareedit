@@ -3,12 +3,8 @@
   (:require [bare-edit.files :as files]
             [babashka.fs :as fs]
             [babashka.process :as process]
-            [bare-edit.skip :as skip]
+            [bare-edit.folders :as folders]
             [clojure.test :refer [deftest is testing]]))
-
-(def ^:private skip
-  "The rules of the folders skipped when the settings name none."
-  (skip/rules skip/always-skipped))
 
 (defn- project
   "A new temporary folder holding `files`, a map from project-relative path to text."
@@ -28,33 +24,43 @@
         (fs/set-last-modified-time (fs/path root "a.clj") (java.nio.file.attribute.FileTime/fromMillis 0))
         (is (= before (files/version (fs/path root "a.clj"))))))))
 
-(deftest listing-skips-generated-folders
+(deftest listing-outside-git
   (let [root (project {"src/a.clj" "" "README.md" "" "node_modules/x/index.js" ""
                        "target/out.jar" "" ".shadow-cljs/cache" "" ".clj-kondo/config.edn" ""
-                       ".clj-kondo/.cache/v1/a.transit.json" "" "out/main.js" ""})]
-    (testing "the default folders are skipped, and hidden files are listed"
-      (is (= [".clj-kondo/config.edn" "README.md" "out/main.js" "src/a.clj"] (:paths (files/listing root skip)))))
-    (testing "a folder named in the settings is skipped too"
-      (is (= [".clj-kondo/config.edn" "README.md" "src/a.clj"] (:paths (files/listing root (conj skip {:anywhere "out"}))))))))
+                       ".clj-kondo/.cache/v1/a.transit.json" ""})]
+    (testing "the folders tools generate are skipped, and hidden files are listed"
+      (is (= [".clj-kondo/config.edn" "README.md" "src/a.clj"] (:paths (files/listing root [])))))))
 
 (deftest a-folder-that-cannot-be-read-is-left-out
   (let [root   (project {"src/a.clj" "" "locked/b.clj" ""})
         locked (fs/path root "locked")]
     (fs/set-posix-file-permissions locked "---------")
     (try
-      (is (= {:paths ["src/a.clj"] :unreadable ["locked"]} (files/listing root skip)))
+      (is (= {:paths ["src/a.clj"] :unreadable ["locked"]} (files/listing root [])))
       (finally (fs/set-posix-file-permissions locked "rwxr-xr-x")))))
 
 (deftest listing-in-git
-  (let [root (project {"src/a.clj" "" "drafts/post.md" "" ".gitignore" "drafts/\n"})]
+  (let [root (project {"src/a.clj" "" "src/b.cljs" "" "out/main.js" "" ".gitignore" "out/\n"})]
     (process/shell {:dir (str root) :out :string :err :string} "git" "init" "-q")
     (process/shell {:dir (str root) :out :string :err :string} "git" "add" "src/a.clj")
     (spit (str (fs/path root "src" "wéird name.clj")) "")
-    (testing "the files git ignores are listed, and git's own folder is not, with odd names intact"
-      (is (= [".gitignore" "drafts/post.md" "src/a.clj" "src/wéird name.clj"] (:paths (files/listing root skip)))))
+    (testing "tracked plus untracked files that are not ignored, with odd names intact"
+      (is (= [".gitignore" "src/a.clj" "src/b.cljs" "src/wéird name.clj"] (:paths (files/listing root [])))))
     (testing "a tracked file deleted on disk is dropped"
       (fs/delete (fs/path root "src" "a.clj"))
-      (is (not-any? #{"src/a.clj"} (:paths (files/listing root skip)))))))
+      (is (not-any? #{"src/a.clj"} (:paths (files/listing root [])))))))
+
+(deftest ignored-folders-that-are-shown
+  (let [root (project {"README.md" "" "drafts/post.md" "" "drafts/node_modules/x.js" ""
+                       "blog/drafts/old.md" "" "out/main.js" "" ".gitignore" "drafts/\nout/\n"})
+        listing #(:paths (files/listing root (folders/rules %)))]
+    (process/shell {:dir (str root) :out :string :err :string} "git" "init" "-q")
+    (testing "a folder git ignores is left out unless the settings show it"
+      (is (= [".gitignore" "README.md"] (listing []))))
+    (testing "a shown folder is listed wherever it is, without the folders tools generate"
+      (is (= [".gitignore" "README.md" "blog/drafts/old.md" "drafts/post.md"] (listing ["drafts"]))))
+    (testing "a folder shown from the root is listed only there"
+      (is (= [".gitignore" "README.md" "drafts/post.md"] (listing ["./drafts"]))))))
 
 (deftest read-and-save
   (let [root (project {"src/a.clj" "(ns a)"})
@@ -130,7 +136,7 @@
   (let [root (project {"a.clj" "(ns a)" "b.txt" "b"})]
     (fs/write-bytes (fs/path root "logo.png") (byte-array [-119 80 0 1]))
     (testing "binary files are left out"
-      (is (= [["a.clj" "(ns a)"] ["b.txt" "b"]] (vec (files/texts root skip)))))))
+      (is (= [["a.clj" "(ns a)"] ["b.txt" "b"]] (vec (files/texts root [])))))))
 
 (deftest what-changed-since-the-last-commit
   (let [root (project {"src/a.clj" "(ns a)\n(defn f [] 1)\n" "src/b.clj" "(ns b)\n"})

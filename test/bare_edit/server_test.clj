@@ -1,10 +1,10 @@
 (ns bare-edit.server-test
   "Tests the real server over HTTP and a WebSocket, driven as the browser would."
-  (:require [bare-edit.config :as config]
-            [bare-edit.protocol :as p]
+  (:require [bare-edit.protocol :as p]
             [bare-edit.search :as search]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
+            [babashka.process :as process]
             [babashka.http-client :as http]
             [babashka.http-client.websocket :as ws]
             [clojure.string :as str]
@@ -63,15 +63,9 @@
           (is (= (:model p/default-assistant) (get-in r [:assistant :model])))
           (is (boolean? (get-in r [:assistant :has-key])))))
       (spit (:config-file *srv*) "{:theme {:preset \"ocean\" :font-size \"big\"}}")
-      (testing "once checked, a changed file reaches the open page as an event, before the reply"
-        (let [e (ask c (p/request :check-settings 1 {}))]
-          (is (= :settings (:event e)))
-          (is (= {:preset "ocean"} (:config e)))
-          (is (re-find #"Ignored :theme :font-size" (first (:problems e)))))
-        (is (= {:id 1 :status :ok}
-               (some-> (.poll ^java.util.concurrent.BlockingQueue (:inbox c) 3 java.util.concurrent.TimeUnit/SECONDS)
-                       p/decode))))
-      (is (= {:preset "ocean"} (:config (ask c (p/request :config 1 {}))))))
+      (let [r (ask c (p/request :config 1 {}))]
+        (is (= {:preset "ocean"} (:config r)))
+        (is (re-find #"Ignored :theme :font-size" (first (:problems r))))))
     (testing "the project's name is its folder's"
       (is (= (str (fs/file-name (:root *srv*))) (:name (ask c (p/request :project 1 {}))))))
     (testing "a malformed request with an id gets an :error reply"
@@ -118,7 +112,7 @@
 
 (deftest searching-the-project
   (let [root (fs/create-temp-dir)
-        ask  (fn [q] (server/handle {:root (str root) :settings (atom (config/check nil))}
+        ask  (fn [q] (server/handle {:root (str root)}
                                        (p/request :search 1 {:query (merge search/blank-query q)})))]
     (spit (str (fs/path root "a.clj")) "(ns a)\n(defn f [])")
     (is (= {:id 1 :status :ok :matches [{:path "a.clj" :line 2 :text "(defn f [])"}] :more false}
@@ -128,7 +122,7 @@
 
 (deftest the-settings-file
   (let [file (str (fs/path (fs/create-temp-dir) "new" "folder" "config.edn"))
-        ctx  {:config-file file :settings (atom (config/check nil)) :broadcast! (fn [_])}
+        ctx  {:config-file file}
         ask  (fn [op args] (server/handle ctx (p/request op 1 args)))]
     (testing "with no file, a file still to create"
       (is (= {:id 1 :status :ok :text "" :version :absent} (ask :read-settings {}))))
@@ -141,38 +135,23 @@
       (is (= :conflict (:status (ask :save-settings {:text "{:theme {}}" :version :absent}))))
       (is (= "{}" (slurp file))))))
 
-(deftest settings-are-held
+(deftest the-file-list-follows-the-settings-file
   (let [root (fs/create-temp-dir)
         file (str (fs/path (fs/create-temp-dir) "config.edn"))
-        told (atom [])
-        ctx  {:root (str root) :config-file file :settings (atom (config/check nil))
-              :broadcast! #(swap! told conj %)}
-        ask  (fn [op args] (server/handle ctx (p/request op 1 args)))
+        ask  (fn [op args] (server/handle {:root (str root) :config-file file} (p/request op 1 args)))
         paths #(:paths (ask :paths {}))]
-    (fs/create-dirs (fs/path root "out"))
-    (spit (str (fs/path root "out" "a.js")) "")
-    (spit (str (fs/path root "b.clj")) "")
-    (is (= ["b.clj" "out/a.js"] (paths)))
-    (testing "a change made in another editor applies only once the file is checked"
-      (spit file "{:files {:skip [\"out\"]}}")
-      (is (= ["b.clj" "out/a.js"] (paths)))
-      (is (= {:config {:preset "default"} :problems []} (select-keys (ask :config {}) [:config :problems]))
-          "asking for the settings does not read the file")
-      (is (= [] @told))
-      (is (= :ok (:status (ask :check-settings {}))))
-      (is (= ["b.clj"] (paths))))
-    (testing "every page is told about the change, with the settings it needs"
-      (is (= [:settings] (map :event @told)))
-      (is (= {:preset "default"} (:config (first @told))))
-      (is (boolean? (get-in (first @told) [:assistant :has-key]))))
-    (testing "a check that finds the file unchanged tells no page"
-      (ask :check-settings {})
-      (is (= 1 (count @told))))
-    (testing "a save in the editor applies at once, and every page is told"
+    (fs/create-dirs (fs/path root "drafts"))
+    (spit (str (fs/path root "drafts" "post.md")) "")
+    (spit (str (fs/path root ".gitignore")) "drafts/\n")
+    (process/shell {:dir (str root) :out :string :err :string} "git" "init" "-q")
+    (is (= [".gitignore"] (paths)))
+    (testing "a folder the file shows is listed by the next request, with no save in the editor"
+      (spit file "{:files {:show [\"drafts\"]}}")
+      (is (= [".gitignore" "drafts/post.md"] (paths))))
+    (testing "a save in the editor applies to the next request too"
       (let [{:keys [version]} (ask :read-settings {})]
         (is (= :ok (:status (ask :save-settings {:text "{}" :version version}))))
-        (is (= ["b.clj" "out/a.js"] (paths)))
-        (is (= 2 (count @told)))))))
+        (is (= [".gitignore"] (paths)))))))
 
 (deftest pages-are-counted
   (let [after (fn [& events] (reduce server/pages-after {:open #{} :closes 0} events))]

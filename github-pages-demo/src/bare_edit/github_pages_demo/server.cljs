@@ -20,8 +20,7 @@
 (defmulti reply
   "The reply to the well-formed request `req`, from `snapshot`, dispatched on the request's `:op`.
   `:project` names the project as read-only, and `:config` gives the default look, and the
-  assistant's default settings with no key, so the demo never calls the model, and
-  `:check-settings` finds them unchanged. `:paths`
+  assistant's default settings with no key, so the demo never calls the model. `:paths`
   lists the files, `:read` gives each file, see [[bare-edit.protocol/unless-known]], and
   `:search` searches them, see [[bare-edit.search/search]]. A path that is not in the
   snapshot is `:absent`. All three answer `:error` with the snapshot's `:problem` when it
@@ -36,9 +35,6 @@
 
 (defmethod reply :config [_snapshot {:keys [id]}]
   (p/reply id :ok {:config p/default-config :assistant (assoc p/default-assistant :has-key false) :problems []}))
-
-(defmethod reply :check-settings [_snapshot {:keys [id]}]
-  (p/reply id :ok {}))
 
 (defmethod reply :paths [{:keys [files problem]} {:keys [id]}]
   (if problem

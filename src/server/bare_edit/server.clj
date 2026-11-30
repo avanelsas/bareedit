@@ -11,10 +11,10 @@
             [bare-edit.assistants :as assistants]
             [bare-edit.config :as config]
             [bare-edit.files :as files]
+            [bare-edit.folders :as folders]
             [bare-edit.nrepl :as nrepl]
             [bare-edit.paths :as paths]
             [bare-edit.protocol :as p]
-            [bare-edit.skip :as skip]
             [bare-edit.repl :as repl]
             [bare-edit.search :as search]
             [babashka.fs :as fs]
@@ -28,8 +28,8 @@
 (defmulti handle
   "The reply to `req`, a well-formed request, dispatched on its `:op`.
   `ctx` holds the canonical project `:root` and the startup options, with the settings file
-  at `:config-file`, its checked value in the atom `:settings`, and `:broadcast!`, which
-  sends a message to every open page. An operation without a method is answered
+  at `:config-file`. Each request reads that file anew, see [[settings-now]], so it applies the
+  settings as they are when it runs. An operation without a method is answered
   `:unavailable`."
   (fn [_ctx req] (:op req)))
 
@@ -48,30 +48,17 @@
   (let [k ((or (:getenv ctx) #(System/getenv %)) (:key-env settings))]
     (when-not (str/blank? k) k)))
 
-(defn- settings-for-page
-  "The checked settings `held` as a page receives them, for the server context `ctx`.
-  Returns `{:config :assistant :problems}`: the look, the assistant's settings with
-  `:has-key`, whether the key is set, but never the key, and each problem as a sentence."
-  [ctx {:keys [config assistant problems]}]
-  {:config    config
-   :assistant (assoc assistant :has-key (some? (api-key ctx assistant)))
-   :problems  (mapv config/problem-text problems)})
+(defn- settings-now
+  "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now.
+  See [[config/check]]."
+  [{:keys [config-file]}]
+  (config/check (config/read-file config-file)))
 
-(defn- hold-settings!
-  "Holds `checked`, the checked settings, in the atom `:settings` of `ctx`.
-  When they differ from those held before, every open page is told through `:broadcast!` in
-  `ctx`, with a `:settings` event that carries them, see [[settings-for-page]]."
-  [{:keys [settings broadcast!] :as ctx} checked]
-  (let [[before after] (reset-vals! settings checked)]
-    (when (not= before after)
-      (broadcast! (p/event :settings (settings-for-page ctx after))))))
-
-(defmethod handle :config [{:keys [settings] :as ctx} {:keys [id]}]
-  (p/reply id :ok (settings-for-page ctx @settings)))
-
-(defmethod handle :check-settings [{:keys [config-file] :as ctx} {:keys [id]}]
-  (hold-settings! ctx (config/check (config/read-file config-file)))
-  (p/reply id :ok {}))
+(defmethod handle :config [ctx {:keys [id]}]
+  (let [{:keys [config assistant problems]} (settings-now ctx)]
+    (p/reply id :ok {:config    config
+                     :assistant (assoc assistant :has-key (some? (api-key ctx assistant)))
+                     :problems  (mapv config/problem-text problems)})))
 
 (defn- settings-place
   "The folder and the name of the settings file `config-file`, as `[folder name]`."
@@ -83,13 +70,12 @@
                     (apply files/read-file (settings-place config-file))
                     {:text "" :version :absent})))
 
-(defmethod handle :save-settings [{:keys [config-file] :as ctx} {:keys [id text version]}]
+(defmethod handle :save-settings [{:keys [config-file]} {:keys [id text version]}]
   (let [[folder nm] (settings-place config-file)]
     (fs/create-dirs folder)
     (let [{:keys [conflict] new-version :version} (files/save! folder nm text version)]
       (if new-version
-        (do (hold-settings! ctx (config/check text))
-            (p/reply id :ok {:version new-version}))
+        (p/reply id :ok {:version new-version})
         (p/failure id :conflict (str "The settings file changed on disk since it was loaded."
                                      (when (= :absent conflict) " It no longer exists.")))))))
 
@@ -106,15 +92,14 @@
 (defmethod handle :project [{:keys [root]} {:keys [id]}]
   (p/reply id :ok {:name (str (fs/file-name root))}))
 
-(defn- skipped
-  "The rules of the folders whose files are never listed, see [[skip/rule]].
-  They are those of [[skip/always-skipped]] and of the folders the checked settings `held`
-  name under `:files :skip`."
-  [held]
-  (skip/rules (into skip/always-skipped (:skip (:files held)))))
+(defn- shown
+  "The rules of the folders git ignores that the checked settings `checked` show.
+  They are named under `:files :show`, see [[folders/rule]]."
+  [checked]
+  (folders/rules (:show (:files checked))))
 
-(defmethod handle :paths [{:keys [root settings]} {:keys [id]}]
-  (p/reply id :ok (select-keys (files/listing root (skipped @settings)) [:paths :unreadable])))
+(defmethod handle :paths [{:keys [root] :as ctx} {:keys [id]}]
+  (p/reply id :ok (select-keys (files/listing root (shown (settings-now ctx))) [:paths :unreadable])))
 
 (defmethod handle :read [{:keys [root]} {:keys [id known] rels :paths}]
   (if-let [bad (outside root rels)]
@@ -131,15 +116,15 @@
         (p/failure id :conflict (str path " changed on disk since it was loaded."
                                      (when (= :absent conflict) " It no longer exists.")))))))
 
-(defmethod handle :git/changes [{:keys [root settings]} {:keys [id]}]
-  (let [never-send (:never-send (:assistant @settings))
+(defmethod handle :git/changes [{:keys [root] :as ctx} {:keys [id]}]
+  (let [never-send (:never-send (:assistant (settings-now ctx)))
         {:keys [unavailable] :as found} (files/changes root #(privacy/never-send never-send %))]
     (if unavailable
       (p/failure id :unavailable unavailable)
       (p/reply id :ok found))))
 
-(defmethod handle :search [{:keys [root settings]} {:keys [id query]}]
-  (let [{:keys [problem] :as answer} (search/search query (files/texts root (skipped @settings)))]
+(defmethod handle :search [{:keys [root] :as ctx} {:keys [id query]}]
+  (let [{:keys [problem] :as answer} (search/search query (files/texts root (shown (settings-now ctx))))]
     (if problem
       (p/failure id :error problem)
       (p/reply id :ok answer))))
@@ -243,8 +228,8 @@
                                 (reply! (call-reply id built r)))}))))
 
 (defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
-  (let [held @(:settings ctx)
-        settings (:assistant held)
+  (let [checked (settings-now ctx)
+        settings (:assistant checked)
         key (api-key ctx settings)
         data @assistant-data
         never-send (:never-send settings)
@@ -258,7 +243,7 @@
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
       (let [read-text (context/reader root (:buffers parts))
-            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root (skipped held))))
+            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root (shown checked))))
                      :cache index-cache}
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project
@@ -350,8 +335,7 @@
 
 (defn- page-response
   "The response for the page, `index.html` with the look and feel of the file `config-file`.
-  The file is read, so the page shows its newest look, but what the server holds is left
-  as it is. See [[page-with-config]]. It is never cached, so a changed look loads."
+  See [[page-with-config]]. It is never cached, so a changed look loads."
   [config-file]
   {:status 200
    :headers {"Content-Type" (get content-types "html") "Cache-Control" "no-store"}
@@ -427,28 +411,23 @@
   the client for the project's nREPLs, `:assistant-data`, the data requests to the model
   are built from, `:url`, and `:stop`, a function that stops the server and closes the
   REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests, replace the
-  model's API address and the reading of the environment. `:broadcast!` sends a message to
-  every open page. Five entries are places, not values: `:settings`, an atom of the checked
-  settings, see [[hold-settings!]], `:pages`, an atom of the open pages that each
-  connection changes as it opens and closes, `:assistant-calls`, an atom of the running calls to the model by channel and
+  model's API address and the reading of the environment. Four entries are places, not
+  values: `:pages`, an atom of the open pages that each connection changes as it opens and
+  closes, `:assistant-calls`, an atom of the running calls to the model by channel and
   id, `:index-cache`, an atom of the readings of the project's code, kept until a file's
   text changes, and `:stopping`, a promise delivered once the last page has closed and
   none opened in the wait."
   [{:keys [root] :as opts}]
-  (let [config-file (or (:config-file opts) config/default-file)
-        ctx    (promise)
+  (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         port   (hk/server-port server)
         token  (new-token)
         root   (str (fs/canonicalize root))
-        client (nrepl/client root (:build opts))
-        pages  (atom {:open #{} :closes 0})]
+        client (nrepl/client root (:build opts))]
     (deliver ctx (assoc opts :root root :port port :token token :repl client
-                            :config-file config-file
-                            :settings (atom (config/check (config/read-file config-file)))
-                            :broadcast! (fn [msg] (doseq [ch (:open @pages)] (hk/send! ch (p/encode msg))))
+                            :config-file (or (:config-file opts) config/default-file)
                             :close-wait-ms (or (:close-wait-ms opts) p/close-wait-ms)
-                            :pages pages
+                            :pages (atom {:open #{} :closes 0})
                             :assistant-calls (atom {})
                             :assistant-data (delay (request/load-data))
                             :index-cache (index/new-cache)

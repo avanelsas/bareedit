@@ -3,7 +3,6 @@
   It names every setting with the value the preset gives it, as comments, so the reader sees
   the whole file and saving it unchanged gives the same look as no file."
   (:require [bare-edit.protocol :as p]
-            [bare-edit.skip :as skip]
             [baredom.components.x-theme.model :as theme]
             [clojure.string :as str]))
 
@@ -67,20 +66,13 @@
     (concat (block light-open (:light syntax) "}")
             (block dark-open (:dark syntax) "}}"))))
 
-(defn- skip-lines
-  "The lines of the settings file that show the skipped folders, as comments.
-  The folders skipped always are named in the text, and the setting is shown empty, since
-  the folders it names are added to them."
+(defn- show-lines
+  "The lines of the settings file that explain the folders git ignores to show, as comments."
   []
-  (concat
-   [" ;; The folders whose files the file list never shows. These are skipped always,"
-    " ;; since tools generate what they hold:"]
-   (wrapped " ;;" " ;;" 80 skip/always-skipped)
-   [" ;; Name more under :skip. A name or path matches wherever it is in the project,"
-    " ;; such as \"out\" or \"resources/public/js\". One that starts with ./ matches only"
-    " ;; at the root, such as \"./out\". Every other file is shown, hidden ones and those"
-    " ;; git ignores too."
-    (str " ;; :files {:skip " (pr-str (:skip p/default-files)) "}")]))
+  [" ;; In a git repository, the file list leaves out what .gitignore ignores. Name an"
+   " ;; ignored folder under :show to list its files anyway, such as \"drafts\", which"
+   " ;; matches wherever it is, or \"./drafts\", which matches only at the root."
+   (str " ;; :files {:show " (pr-str (:show p/default-files)) "}")])
 
 (def ^:private assistant-keys
   "The settings of the assistant, in the order the settings file shows them."
@@ -143,7 +135,7 @@
        (map #(str "  ;; " %) (colour-lines syntax))
        ["  }"
         ""]
-       (skip-lines)
+       (show-lines)
        [""]
        (assistant-lines)
        ["}"

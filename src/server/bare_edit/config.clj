@@ -8,7 +8,7 @@
   key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
   (:require [bare-edit.protocol :as p]
-            [bare-edit.skip :as skip]
+            [bare-edit.folders :as folders]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -70,10 +70,10 @@
                                 :must   "a number of pixels, such as 14"}
                   :syntax      {:keys {:light mode-colours
                                        :dark  mode-colours}}}}
-   :files {:keys {:skip {:valid? vector?
-                         :must   "a vector of folders, such as [\"out\" \"./resources/public/js\"]"
-                         :each   {:valid? #(some? (skip/rule %))
-                                  :must   "a folder in the project, such as \"out\" or \"./resources/public/js\""}}}}
+   :files {:keys {:show {:valid? vector?
+                         :must   "a vector of folders, such as [\"drafts\" \"./notes\"]"
+                         :each   {:valid? #(some? (folders/rule %))
+                                  :must   "a folder in the project, such as \"drafts\" or \"./notes\""}}}}
    :assistant {:keys {:model      {:valid? #(and (string? %) (not (str/blank? %)))
                                    :must   "a model name, such as \"claude-opus-5-5\""}
                       :key-env    {:valid? #(and (string? %) (re-matches #"[A-Za-z_][A-Za-z0-9_]*" %))
@@ -142,7 +142,7 @@
   Returns `{:config config :files files :assistant assistant :problems problems}`. `config`
   is the `:theme` the file gives, checked against [[rules]], over the `:preset` of
   [[bare-edit.protocol/default-config]]. `files` is the `:files` map the file gives,
-  checked, over [[bare-edit.protocol/default-files]], so its `:skip` holds only the
+  checked, over [[bare-edit.protocol/default-files]], so its `:show` holds only the
   folders the file names. `assistant` is the `:assistant` map the file
   gives, checked, over [[bare-edit.protocol/default-assistant]]. Prices for a model are
   added to the default ones.
