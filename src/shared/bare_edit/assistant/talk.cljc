@@ -29,7 +29,7 @@
 (def empty-session
   "A session with no facts yet: every key of a session, each with an empty list."
   {:changes [] :reads [] :talk [] :notes [] :calls [] :replies []
-   :suggestions [] :decisions [] :reviews []})
+   :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost [] :evaluations [] :runs []})
 
 (def ^:private fact-keys
   "The keys of a session that hold facts, taken from [[empty-session]]."
@@ -44,6 +44,36 @@
   "The current version of the document in `session`: that of its latest change, or 0."
   [session]
   (or (:version (peek (:changes session))) 0))
+
+(def ^:private changes-by-file
+  "The changes of a session by the file they name, by the list of changes they come from.
+  A list of changes is a value, so each is grouped once, however many suggestions ask."
+  #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
+
+(def result-limit
+  "How many characters of a result's value, output and error are sent, each at most."
+  4000)
+
+(defn cut
+  "The text `text`, cut to [[result-limit]] characters, with a mark where it was cut."
+  [text]
+  (let [t (str text)]
+    (if (> (count t) result-limit)
+      (str (subs t 0 result-limit) " … (cut)")
+      t)))
+
+(defn changes-of
+  "The changes of the file `file` in `session`, in order.
+  A change names the file it was made in as `:file`, so suggestions in one file follow
+  only its changes. The session's document is `:document`."
+  [session file]
+  (let [changes (:changes session)
+        by-file (or (.get ^java.util.Map changes-by-file changes)
+                    (let [g (group-by :file changes)]
+                      #?(:cljs (.set changes-by-file changes g)
+                         :clj  (.put ^java.util.Map changes-by-file changes g))
+                      g))]
+    (or (get by-file file) [])))
 
 (defn reply-of
   "The reply of the call with the id `call-id` in `session`, or `nil` while it runs.
@@ -94,7 +124,11 @@
    :exit-check {:sends-talk? true  :source :exit-check :points? true
                 :waiting {:pane "Checking the chat before you go …" :bar "checking"}}
    :skeleton   {:sends-talk? false :source :skeleton   :points? true
-                :waiting {:pane "Reading the files …"               :bar "reading"}}})
+                :waiting {:pane "Reading the files …"               :bar "reading"}}
+   :review-changes {:sends-talk? false :source :review :points? true
+                    :waiting {:pane "Reviewing the changes …"       :bar "reviewing"}}
+   :what-next  {:sends-talk? false :source :what-next :points? true
+                :waiting {:pane "Checking the plan …"               :bar "checking"}}})
 
 (defn points?
   "Whether a call of the role `role` answers with points, see [[roles]]."
@@ -125,12 +159,12 @@
   #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
 
 (defn anchor-of
-  "Where the suggestion `s` is in the current document of `session`, following new changes.
+  "Where the suggestion `s` is in its file now, in `session`, following new changes.
   The answer is the one [[bare-edit.assistant.anchors/anchor-now]] gives, but only the
   changes not seen yet are followed. An answer kept from earlier is used only when the changes it saw still begin the
   session's changes, so a different list of changes is followed from the start."
   [session s]
-  (let [changes (vec (:changes session))
+  (let [changes (changes-of session (:file s))
         n (count changes)
         [seen-n seen-last answer] (.get ^java.util.Map anchors-seen s)
         known? (and seen-n (pos? seen-n) (<= seen-n n) (identical? seen-last (nth changes (dec seen-n))))
@@ -147,11 +181,17 @@
   "The status of the suggestion `s` in `session`, see [[bare-edit.assistant.anchors/status]].
   The points that can conflict with `s` are those its call made before it. They are known
   as soon as `s` arrives, before the review it belongs to has ended. Where it is now comes
-  from [[anchor-of]], which follows only the changes it has not seen."
+  from [[anchor-of]], which follows only the changes it has not seen. A suggestion the
+  session lost, in `:lost`, could not be followed, so it is stale, and has no place. An
+  experiment, operation `:run`, has no place in the text: it is pending until answered."
   [session s]
   (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
-        decision (decision-of session (:id s))]
-    (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier)))
+        decision (decision-of session (:id s))
+        lost (first (filter #(= (:id s) (:suggestion %)) (:lost session)))]
+    (cond
+      (= :run (:op s))      (if decision {:status (:decision decision)} {:status :pending})
+      (and lost (not decision)) {:status :stale :by :disk :version (:version lost) :lost true}
+      :else                 (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
 
 (defn pending
   "The pending suggestions of `session`, each as `{:suggestion s :range r}`.

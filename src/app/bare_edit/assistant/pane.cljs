@@ -4,8 +4,11 @@
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:assistant-pane` of the page state."
   (:require [bare-edit.assistant.notes :as notes]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
+            [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.talk :as talk]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.editor :as editor]
             [clojure.string :as str]))
 
@@ -70,11 +73,12 @@
                           review (first (filter #(= (:id call) (:call %)) (:reviews a)))]
                     :when (not (:error reply))]
                 {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
-                 :scope (:scope call) :files (:files call)
+                 :scope (:scope call) :files (:files call) :lens (:lens call) :about (let [so (:scope-of call)]
+                                             (if (:changes so) "changes since the last commit" (threads/about-text so)))
                  :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:id call))
                  :checks (when (and review (not= :changes (:scope call)))
-                           (documents/readiness (:kind a) (:checks review)))
+                           (documents/readiness (assistants/document (:kind a)) (:checks review)))
                  :running? (nil? reply) :stopped? (boolean (:stopped reply))
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
@@ -99,8 +103,14 @@
   4)
 
 (def ^:private op-words
-  "The words before the section's name in a suggestion line, by operation."
-  {:add "Add to" :replace "Replace in" :delete "Delete in"})
+  "The words before the section's name, or the file's, in a suggestion line, by operation."
+  {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Run, about"})
+
+(def ^:private warning-words
+  "How an experiment's warning reads, by its keyword.
+  See [[bare-edit.assistant.steps/warnings]]."
+  {:bang "call a function with side effects (!)" :write "write a file" :shell "run a program"
+   :delete "delete something" :def "define something"})
 
 (def ^:private status-words
   "What a suggestion line shows on its right for each status other than pending."
@@ -126,11 +136,12 @@
 
 (defn suggestion-view
   "The line of the suggestion `s` in the session `a`, with the whole change under it.
+  It names the section the change is in, or in code the file.
   An add shows its new text, a replace the old text struck through and then the new text,
   and a delete the old text struck through. Long text is folded unless `unfolded?`. A
   click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
   `[:assistant-unfold id]`."
-  [a {:keys [id op section find text] :as s} unfolded? dispatch]
+  [a {:keys [id op section file find text] :as s} unfolded? dispatch]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (folded-text "old" find unfolded?)
         [new new-cut?] (folded-text "new" text unfolded?)]
@@ -138,11 +149,20 @@
      [:div {:class "suggestion-head"}
       [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
        (str "#" id)]
-      [:span (str (op-words op) " " section)]
+      [:span (str (op-words op) " " (or section file))]
       [:span {:class "fill"}]
-      [:span {:class "answer"} (if (= :pending status) "(yes/no)" (status-words status))]]
+      [:span {:class "answer"} (cond
+                                 (and (= :point op) (= :pending status)) "(advice or no)"
+                                 (and (= :run op) (= :pending status))   "(run? yes/no)"
+                                 (and (= :run op) (= :accepted status))  "ran"
+                                 (and (= :point op) (= :stale status))   "changed"
+                                 (and (= :point op) (= :rejected status)) "dismissed"
+                                 (= :pending status)                     "(yes/no)"
+                                 :else                                   (status-words status))]]
      (when (#{:replace :delete} op) old)
-     (when (#{:add :replace} op) new)
+     (when (#{:add :replace :run} op) new)
+     (when (and (= :run op) (seq (:warnings s)))
+       [:div {:class "warnings"} (str "It may " (str/join ", " (map warning-words (:warnings s))) ".")])
      (when (or old-cut? new-cut? unfolded?)
        [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
         (if unfolded? "Show less" "Show all")])]))
@@ -164,11 +184,14 @@
 
 (defn- points-head
   "The header words of the points row `r`: what it is, on the left, and how many, on the right."
-  [{:keys [recipe scope since ids files]}]
+  [{:keys [recipe scope since ids files lens about]}]
   (let [n (count ids)]
-    (case recipe
+    (case (if lens :code-review recipe)
+      :code-review [(str "REVIEW · " (:title (lenses/lens lens)) " · " about)
+                    (str n (if (= 1 n) " point" " points"))]
       :exit-check ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
       :skeleton   [(str "SKELETON · from " (str/join ", " files)) (str n (if (= 1 n) " section" " sections"))]
+      :what-next  ["WHAT NEXT" (if (zero? n) "no step to mark done" "a step to mark done")]
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
 
@@ -216,7 +239,27 @@
        (readiness-view checks))
      (when (and latest? (not running?) (seq pending))
        [:div {:class "points-foot"}
-        (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending)))])]))
+        (if (:lens r)
+          (str "advice and a number, such as advice " (first pending) " · no all · or no and numbers")
+          (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending))))])]))
+
+(defn- asks-view
+  "The entries of the lens with the key `k`, each its name and what it asks of the code.
+  They are the entries the prompt lists, see [[bare-edit.assistant.lenses/lenses]]."
+  [k]
+  [:div {:class "asks"}
+   (for [{:keys [name asks]} (:asks (lenses/lens k))]
+     [:div {:class "ask"} [:span {:class "ask-name"} name] [:span {:class "ask-text"} (str " " asks ".")]])])
+
+(defn- lenses-view
+  "The lenses, each with what is typed to review through it, then what the lens `k` asks."
+  [k]
+  [:div {:class "lenses"}
+   (for [{:keys [lens word title]} lenses/lenses]
+     [:div {:class "lens"}
+      (str (if (= lens lenses/default-lens) "review" (str "review " word)) " · " title)])
+   [:div {:class "muted"} (str (:title (lenses/lens k)) ":")]
+   (asks-view k)])
 
 (defn- row-view
   "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` ids.
@@ -241,7 +284,15 @@
               (when (= :accepted (:kind n)) "✓ ")
               (notes/text n)
               (when (= :request (:kind n))
-                (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)]) dispatch))])
+                (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)]) dispatch))
+              (when (= :reviewing (:kind n))
+                (let [open? (contains? unfolded [:asks (:t n)])]
+                  [:div
+                   (when open? (asks-view (:lens n)))
+                   [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:asks (:t n)]]))}
+                    (if open? "Show less" "Show what each asks")]]))
+              (when (= :lenses (:kind n))
+                (lenses-view (:lens n)))])
     :points (points-view a unfolded dispatch r)
     :cut   [:div {:class "cut"} "Turns above this line are no longer sent to the LLM."]))
 
@@ -276,9 +327,11 @@
 (defn awaiting
   "What the session `a` waits for the developer to answer, as data, or `nil`.
   In this order: the question at exit, `{:kind :exit :count n}` with the number of open
-  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`;
+  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`,
+  or in code its `:file` in place of `:section`;
   or the open points of the latest review or exit check that has ended,
-  `{:kind :points :ids}`. It is what a typed answer would answer now, see
+  `{:kind :points :ids}`, or `{:kind :code-points :ids}` when they are points of a review of
+  code, which have no edit. It is what a typed answer would answer now, see
   [[bare-edit.assistant.talk/input-context]]."
   [a]
   (let [{:keys [latest exit-question?]} (talk/input-context a)
@@ -290,17 +343,24 @@
       exit-question?     {:kind :exit :count (count pending)}
       latest             (merge {:kind :suggestion}
                                 (select-keys (first (filter #(= latest (:id %)) (:suggestions a)))
-                                             [:id :op :section]))
-      (seq open-points)  {:kind :points :ids (vec open-points)})))
+                                             [:id :op :section :file]))
+      (seq open-points)  {:kind (if (every? #(= :point (:op (first (filter (fn [s] (= % (:id s))) (:suggestions a)))))
+                                           open-points)
+                                   :code-points
+                                   :points)
+                          :ids (vec open-points)})))
 
 (defn awaiting-text
   "The words of what the pane waits for, `waiting`, see [[awaiting]]."
-  [{:keys [kind id op section ids] n :count}]
+  [{:keys [kind id op section file ids] n :count}]
   (case kind
-    :suggestion (str "#" id " " (op-words op) " " section ": type yes or no")
+    :suggestion (str "#" id " " (op-words op) " " (or section file) ": type yes or no")
     :points     (str (count ids) (if (= 1 (count ids)) " point is" " points are")
                      " open: type yes all, no all, or yes and their numbers, such as yes "
                      (str/join " " (take 2 ids)))
+    :code-points (str (count ids) (if (= 1 (count ids)) " point is" " points are")
+                      " open: type advice and a number for help, such as advice " (first ids)
+                      ", or no all to dismiss them")
     :exit       (str n (if (= 1 n) " suggestion is" " suggestions are")
                      " open: type discard to exit anyway, or answer them first")))
 
@@ -309,6 +369,7 @@
   {nil         "Type to talk"
    :suggestion "yes or no, or type to talk"
    :points     "yes all, no all, or yes and numbers"
+   :code-points "advice and a number, or no all"
    :exit       "discard, or an answer"})
 
 (defn pane-view
@@ -360,7 +421,9 @@
 
 (defn bar-view
   "The bar under the pane for the state `s`, the same when the pane is open or minimized.
-  On the left the document's path opens its tab, and a spinner shows while a call runs.
+  On the left the assistant's name, with the level of the current thread for an assistant
+  whose chat climbs levels, and the document's path, or the file of the current thread,
+  which opens its tab. A spinner shows while a call runs.
   On the right the pending count lists the
   pending suggestions, the cost line says what the session used, see [[cost-text]], and
   the button minimizes or restores the pane. Its controls call
@@ -368,9 +431,13 @@
   [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
-     [:span {:class "title"} (get-in documents/kinds [(:kind a) :assistant-title])]
-     [:span {:class "path" :title "Show the document" :on-click (fn [_] (dispatch [:assistant-document]))}
-      (:path a)]
+     [:span {:class "title"}
+      (str (get-in assistants/assistants [(:kind a) :title])
+           (when (assistants/levels? (:kind a))
+             (str " · " (:title (threads/level-info (threads/level a (:id (threads/current a))))))))]
+     (when-let [path (or (:path a) (:path (:scope (threads/current a))))]
+       [:span {:class "path" :title "Show the file" :on-click (fn [_] (dispatch [:assistant-document]))}
+        path])
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
         (get-in talk/roles [(:recipe call) :waiting :bar])])

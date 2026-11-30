@@ -1,7 +1,10 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.threads :as threads]
             [bare-edit.documents :as documents]
+            [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -138,3 +141,99 @@
         (is (str/includes? (review kind) "Give no verdict of your own.") (str kind))))
     (testing "every file a recipe names is there"
       (is (every? string? (vals (:prompts data)))))))
+
+(deftest a-coding-talk-call
+  (let [parts {:talk [] :result nil :plan-step nil :text "How should this merge?"
+               :level "Shape"
+               :focus {:path "src/a.clj" :lines [3 5] :name "merge-settings" :text "(defn merge-settings [a b])"}
+               :source {:path "src/a.clj" :text "(ns a)"}
+               :deps [{:path "deps.edn" :text "{}"}]
+               :signatures "app.paths/inside? [root rel]\n  Whether it is inside."
+               :evaluations [{:repl :clj :path "src/a.clj" :status :error :older true
+                              :form "(f nil)" :value "" :out "" :err "NPE" :message "threw"}]
+               :spec nil :files []}
+        {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
+        text (str/join "\n" (map :text (:content message)))]
+    (testing "below Code the reply holds text and maybe an experiment, never an edit"
+      (is (= ["text" "experiment"] (get-in body [:output_config :format :schema :required])))
+      (is (nil? (get-in body [:output_config :format :schema :properties :suggestion]))))
+    (testing "at Code the reply may hold one edit, with no section"
+      (let [schema (get-in (request/build :coding :talk (assoc parts :level "Code") p/default-assistant data)
+                           [:body :output_config :format :schema])]
+        (is (= ["text" "suggestion"] (:required schema)))
+        (is (= ["op" "find" "text"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
+    (testing "the message holds the dependencies, the file, the form asked about and the level"
+      (is (str/includes? text "<file path=\"deps.edn\">"))
+      (is (str/includes? text "<source path=\"src/a.clj\">"))
+      (is (str/includes? text "<signatures of what the source uses from the project>\napp.paths/inside? [root rel]"))
+      (is (str/includes? text "<evaluation repl=\"clj\" path=\"src/a.clj\" status=\"error\" older=\"true\">\n(f nil)\nvalue: \nout: \nerr: NPE"))
+      (testing "an evaluation whose file could not be compared says so, and a current one says nothing"
+        (let [worded (fn [older] (:text (some #(when (str/includes? (:text %) "<evaluation") %)
+                                                 (:content (:message (request/build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
+                                                                                    p/default-assistant data))))))]
+          (is (str/includes? (worded :unknown) "older=\"unknown\""))
+          (is (not (str/includes? (worded false) "older")))))
+      (is (str/includes? text "<asked-about path=\"src/a.clj\" lines=\"3-5\" name=\"merge-settings\">"))
+      (is (str/includes? text "Answer at the level Shape. Never above it."))
+      (is (not (str/includes? text "<spec"))))
+    (testing "its prompt lists the levels from their data, so the model reads the one definition"
+      (is (str/includes? (get-in body [:system 0 :text]) (threads/levels-text)))
+      (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))))
+
+(deftest a-review-of-code-looks-through-its-lens
+  (let [parts {:lens "bugs" :deps [] :spec nil :plan-step nil :signatures nil :callers nil :files []
+               :source {:path "src/a.clj" :text "(ns a)"}
+               :focus {:path "src/a.clj" :lines [3 5] :name "f" :text "(defn f [x] x)"}}
+        {:keys [body message]} (request/build :coding :review parts p/default-assistant data)
+        system (get-in body [:system 0 :text])]
+    (testing "the prompt is the lens's, then the rules every review shares"
+      (is (str/starts-with? system "You review code for whether it works."))
+      (is (str/includes? system "# Your answer")))
+    (testing "the default lens is the Clojure principles"
+      (let [principles (request/build :coding :review (assoc parts :lens "principles") p/default-assistant data)
+            system (get-in principles [:body :system 0 :text])]
+        (is (str/starts-with? system "You review code against the design principles of the Clojure language."))
+        (testing "with the lens's entries, from its data"
+          (is (str/includes? system (lenses/asks-text (lenses/lens :principles))))
+          (is (not (str/includes? system "{{ASKS}}"))))
+        (testing "and a point names one of them"
+          (is (= (lenses/names (lenses/lens :principles))
+                 (get-in principles [:body :output_config :format :schema :properties :points :items :properties :why :enum]))))))
+    (testing "its points carry a place and no edit"
+      (is (= ["why" "point" "find"]
+             (get-in body [:output_config :format :schema :properties :points :items :required]))))
+    (testing "the message asks for the review"
+      (is (= "Review the asked-about code." (:text (last (:content message))))))))
+
+(deftest a-plan-has-its-own-prompts
+  (let [talk (request/build :plan :talk (assoc talk-parts :document "# Plan\n") p/default-assistant data)
+        review (request/build :plan :review {:scope "whole" :read {:files []} :files [] :document "# Plan\n" :diff nil}
+                              p/default-assistant data)]
+    (testing "the chat plans the build, and names the plan's sections"
+      (is (str/starts-with? (get-in talk [:body :system 0 :text]) "You help a developer plan how to build from their spec."))
+      (is (str/includes? (get-in talk [:body :system 0 :text]) "What is the smallest thing that runs end to end?")))
+    (testing "the step the prompt shows is the one the reader reads, with no marker left"
+      (is (str/includes? (get-in talk [:body :system 0 :text]) (plan/step-text plan/example-step)))
+      (is (not (str/includes? (get-in talk [:body :system 0 :text]) "{{"))))
+    (testing "a suggestion can name only a plan's sections, and a review only its checks"
+      (is (= (documents/headings :plan)
+             (get-in talk [:body :output_config :format :schema :properties :suggestion :anyOf 0 :properties :section :enum])))
+      (is (= (documents/checks :plan)
+             (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
+
+(deftest a-what-next-call
+  (let [{:keys [body]} (request/build :coding :what-next
+                                      {:deps [] :acceptance nil :outline "a\n  f [x]" :plan {:path "docs/plan.md" :text "# Plan"}
+                                       :plan-step {:path "docs/plan.md" :text "- **1. A** (doing)"}
+                                       :files []}
+                                      p/default-assistant data)
+        schema (get-in body [:output_config :format :schema])]
+    (testing "it asks what to implement next, with the plan and the outline"
+      (is (str/starts-with? (get-in body [:system 0 :text]) "You help a developer who writes the code decide what to implement next."))
+      (is (str/includes? (str (:messages body)) "<plan path=\\\"docs/plan.md\\\">"))
+      (is (str/includes? (str (:messages body)) "What should I implement next?")))
+    (testing "the editor names the current step, so the model judges only that one"
+      (is (str/includes? (str (:messages body)) "<current-step-of-the-plan path=\\\"docs/plan.md\\\">")))
+    (testing "the reply names a done step and the next one by number, or null"
+      (is (= ["done" "next" "text"] (:required schema))))))
+

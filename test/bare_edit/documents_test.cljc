@@ -5,10 +5,9 @@
             [clojure.test :refer [deftest is testing]]))
 
 (deftest every-kind
-  (doseq [[kind {:keys [title assistant-title a-noun default-path opening]}] documents/kinds]
+  (doseq [[kind {:keys [title a-noun default-path]}] documents/kinds]
     (testing (str kind " has what differs by kind")
-      (is (every? string? [title assistant-title a-noun default-path]))
-      (is (keyword? opening)))
+      (is (every? string? [title a-noun default-path])))
     (testing (str kind ": every section has a heading, what it holds, and a list of questions")
       (is (every? #(and (string? (:heading %)) (string? (:holds %)) (vector? (:asks %)))
                   (documents/template kind))))
@@ -31,16 +30,9 @@
       (is (str/includes? text "What would make it fail?")))))
 
 (deftest the-words-of-a-kind
-  (testing "the commands name the assistant"
-    (is (= "Start spec assistant" (documents/start-title :spec)))
-    (is (= "Exit exploration assistant" (documents/exit-title :exploration))))
   (testing "a Markdown file Start did not continue is named, with why"
     (is (= "notes/idea.md is not a spec. Its sections differ, so a new one starts."
-           (documents/passed-over-text :spec "notes/idea.md"))))
-  (testing "an open session names the command that ends it"
-    (is (= "There is an exploration open. Run Exit exploration assistant first." (documents/open-text :exploration))))
-  (testing "with nothing open, the commands that start a session are named"
-    (is (= "Nothing is open. Run Start exploration assistant or Start spec assistant first." (documents/nothing-open-text)))))
+           (documents/passed-over-text :spec "notes/idea.md")))))
 
 (deftest telling-a-kind-by-its-headings
   (is (documents/of-kind? :exploration (documents/markdown :exploration)))

@@ -201,9 +201,9 @@
   view the find bar's query to mark, see [[bare-edit.steps/find-query]], when it differs
   from the one the view marks. The marks are all the editor takes from that copy: each
   find command gets its query in its effect. The same goes for the suggestions of the
-  exploration session in its document, see [[bare-edit.assistant.session/marks]]: the
-  view is given them when they differ from those it shows, and every other buffer shows
-  none."
+  assistant's session in the file of the active tab, see
+  [[bare-edit.assistant.session/marks]]: the view is given them when they differ from
+  those it shows."
   [s]
   (let [{^js v :view shown :shown} @editor-view
         id (:active s)
@@ -220,7 +220,9 @@
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))
           (.dispatch v #js {:effects (editor/find-effect q)})))
-      (let [marks (if (= id (session/buffer-id s)) (session/marks (:assistant s)) [])]
+      (let [marks (if-let [a (:assistant s)]
+                    (session/marks a (if (= id (session/buffer-id s)) :document (get-in s [:buffers id :path])))
+                    [])]
         (when (not= marks (editor/suggestions-of (.-state v)))
           (.dispatch v #js {:effects (editor/suggestions-effect marks)}))))))
 

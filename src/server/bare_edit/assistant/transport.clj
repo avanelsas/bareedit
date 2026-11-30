@@ -5,7 +5,8 @@
   (:require [bare-edit.assistant.stream :as stream]
             [babashka.http-client :as http]
             [cheshire.core :as json]
-            [clojure.java.io :as io])
+            [clojure.java.io :as io]
+            [clojure.string :as str])
   (:import [java.io Closeable]))
 
 (def api-url
@@ -31,13 +32,27 @@
 
 (defn problem-text
   "The sentence for a call that failed with the HTTP `status`.
-  A `status` of `nil` means there was no answer at all."
-  [status]
-  (cond
-    (nil? status)   "Could not reach the API."
-    (= 401 status)  "The API key was not accepted."
-    (busy? status)  "The service is busy. Try again in a moment."
-    :else           (str "The API answered with status " status ".")))
+  A `status` of `nil` means there was no answer at all. `detail`, when given, is what the
+  API said was wrong, see [[api-message]], and ends the sentence for a status the editor
+  has no words of its own for."
+  ([status] (problem-text status nil))
+  ([status detail]
+   (cond
+     (nil? status)   "Could not reach the API."
+     (= 401 status)  "The API key was not accepted."
+     (busy? status)  "The service is busy. Try again in a moment."
+     detail          (str "The API answered with status " status ": " detail)
+     :else           (str "The API answered with status " status "."))))
+
+(defn api-message
+  "What the API said was wrong, from the body `text` of an answer that is not 200, or `nil`.
+  The API answers an error with `{\"error\": {\"type\": ..., \"message\": ...}}`. A body that
+  is not that, such as plain text, gives `nil`."
+  [text]
+  (let [msg (try (get-in (json/parse-string (str text) true) [:error :message])
+                 (catch Exception _ nil))]
+    (when (and (string? msg) (not (str/blank? msg)))
+      (str/trim msg))))
 
 (defn- post!
   "Posts `body` with the API key `key` to `url`, and returns the response.
@@ -132,8 +147,12 @@
                 (recur (rest waits)))
 
             :else
-            (do (when-let [b (:body resp)] (.close ^Closeable b))
-                (on-done (cond-> {:error (second step)} (:cause resp) (assoc :cause (:cause resp)))))))))
+            ;; the API says in the body why it refused, so that is read before it is closed
+            (let [detail (when-let [b (:body resp)]
+                           (with-open [^Closeable b b]
+                             (api-message (try (slurp b) (catch Exception _ nil)))))]
+              (on-done (cond-> {:error (problem-text (:status resp) detail)}
+                         (:cause resp) (assoc :cause (:cause resp)))))))))
     (fn stop! []
       (reset! stopped true)
       (some-> ^Closeable @open (.close)))))

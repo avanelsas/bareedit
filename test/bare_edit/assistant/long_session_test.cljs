@@ -16,18 +16,18 @@
             :replies [{:t 1 :call 1 :content [] :usage {} :stop-reason "end_turn"}]
             :talk [{:t 2 :role :assistant :call 1 :move :ask :text "x" :suggestion n-sugg}]
             :suggestions (vec (for [i (range n-sugg)]
-                                {:t (+ 3 i) :id (inc i) :call 1 :source :move :section "A" :op :replace
+                                {:t (+ 3 i) :id (inc i) :call 1 :source :move :section "A" :file :document :op :replace
                                  :find "x" :text "y" :version 0 :at [(* i 100) (+ 5 (* i 100))]}))
             :changes (vec (for [v (range 1 (inc n-changes))]
-                            {:t (+ 100 v) :version v :by :developer
+                            {:t (+ 100 v) :file :document :version v :by :developer
                              :edits [[(+ doc-length v) (+ doc-length v) "x"]]}))})))
 
 (deftest a-keystroke-in-a-long-session
   (let [a0 (long-session 30 5000)
-        typed (fn [a v] (update a :changes conj {:t (+ 100 v) :version v :by :developer
+        typed (fn [a v] (update a :changes conj {:t (+ 100 v) :file :document :version v :by :developer
                                                  :edits [[(+ 4000 v) (+ 4000 v) "x"]]}))
         render (fn [a] (doall (talk/pending a))
-                 (session/marks a)
+                 (session/marks a :document)
                  (pane/awaiting a)
                  (doall (map (fn [s] (talk/suggestion-status a s)) (:suggestions a))))
         _ (render a0)
@@ -39,7 +39,7 @@
 (deftest a-render-in-a-long-session
   (let [a (long-session 30 5000)
         render #(do (doall (talk/pending a))
-                    (session/marks a)
+                    (session/marks a :document)
                     (pane/awaiting a)
                     (doall (map (fn [s] (talk/suggestion-status a s)) (:suggestions a))))
         _ (render)

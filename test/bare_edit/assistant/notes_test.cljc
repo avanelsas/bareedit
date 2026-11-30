@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.notes-test
   "Tests the words of the notes in the assistant pane."
   (:require [bare-edit.assistant.notes :as notes]
+            [clojure.string :as str]
             [clojure.test :refer [are deftest is]]))
 
 (deftest the-words-of-a-note
@@ -17,7 +18,7 @@
     {:kind :not-answered :id 9 :reason :stale :by :disk}         "#9 is stale: the file changed on disk."
     {:kind :not-answered :id 9 :reason :stale :by [7]}           "#9 is stale: accepting #7 changed this text."
     {:kind :not-answered :id 9 :reason :conflicting :with 8}     "#9 conflicts with #8. Answer that one first."
-    {:kind :not-answered :id 9 :reason :unplaced}                "#9 could not be placed in the document."
+    {:kind :not-answered :id 9 :reason :unplaced}                "#9 could not be placed."
     {:kind :unplaced :section "Assumptions" :find "My notes" :reason :not-found :count 2}
     "Could not place a suggestion for Assumptions: \"My notes\" occurs 2 times."
     {:kind :unplaced :section "Nowhere" :reason :no-section :count 0}
@@ -49,3 +50,10 @@
     :no-file      :problem
     :accepted     :info
     :privacy      :info))
+
+(deftest a-review-says-what-it-checks-against
+  (is (= "Reviewing merge-settings in src/a.clj against common bugs: inputs not handled, off by one, laziness, side effects in swap!, equality, exceptions, resources and shared state."
+         (notes/text {:kind :reviewing :lens :bugs :name "merge-settings" :path "src/a.clj"})))
+  (is (str/starts-with? (notes/text {:kind :reviewing :lens :principles :path "src/a.clj"})
+                        "Reviewing src/a.clj against the Clojure principles: simplicity, ")))
+

@@ -122,3 +122,28 @@
     (fs/write-bytes (fs/path root "logo.png") (byte-array [-119 80 0 1]))
     (testing "binary files are left out"
       (is (= [["a.clj" "(ns a)"] ["b.txt" "b"]] (vec (files/texts root)))))))
+
+(deftest what-changed-since-the-last-commit
+  (let [root (project {"src/a.clj" "(ns a)\n(defn f [] 1)\n" "src/b.clj" "(ns b)\n"})
+        git (fn [& args] (apply process/shell {:dir root :out :string :err :string} "git" args))]
+    (testing "outside a git repository, and before a first commit, there is nothing to compare with"
+      (is (:unavailable (files/changes root (constantly false))))
+      (git "init" "-q")
+      (is (:unavailable (files/changes root (constantly false)))))
+    (git "add" ".")
+    (git "-c" "user.email=t@example.com" "-c" "user.name=t" "commit" "-q" "-m" "first")
+    (testing "with nothing changed, there are no paths"
+      (is (= [] (:paths (files/changes root (constantly false))))))
+    (spit (str (fs/path root "src/a.clj")) "(ns a)\n(defn f [] 2)\n")
+    (spit (str (fs/path root "src/c.clj")) "(ns c)\n")
+    (spit (str (fs/path root ".env")) "KEY=1\n")
+    (let [{:keys [paths diff texts]} (files/changes root #(= ".env" %))]
+      (testing "a changed file and a new one, with the diff and their texts"
+        (is (= ["src/a.clj" "src/c.clj"] paths))
+        (is (re-find #"-\(defn f \[\] 1\)" diff))
+        (is (re-find #"New file: src/c.clj" diff))
+        (is (= "(ns c)\n" (get texts "src/c.clj"))))
+      (testing "a file to skip is left out of all three"
+        (is (not (re-find #"\.env" diff)))
+        (is (not (contains? texts ".env")))))))
+

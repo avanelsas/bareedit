@@ -181,3 +181,11 @@
     {:failure :build-not-running :build :nope}     :no-runtime  #":nope named with --build"
     {:failure :several-builds :builds [:a :b]}     :unavailable #":a, :b.*--build"
     {:failure :cljs-interrupt}                     :unavailable #"cannot be interrupted"))
+
+(deftest an-evaluation-with-print-limits
+  (let [msg (repl/eval-message {:code "(range)" :ns "x" :path "a.clj" :line 1 :limits {:length 50 :level 6}} :clj)]
+    (is (= {"right-margin" 80 "length" 50 "level" 6} (get msg "nrepl.middleware.print/options"))))
+  (testing "without limits, values print as before"
+    (is (= {"right-margin" 80} (get (repl/eval-message {:code "1" :ns "x" :path "a.clj" :line 1} :clj)
+                                    "nrepl.middleware.print/options")))))
+

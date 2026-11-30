@@ -1,7 +1,9 @@
 ;; The shape of each reply, as JSON schema written in EDN.
-;; :ref/edit and :ref/point stand for the shapes of the same name below. :ref/headings
+;; :ref/edit, :ref/point, :ref/code-edit and :ref/experiment stand for the shapes of the same
+;; name below. :ref/headings
 ;; stands for the section headings of the template of the call's kind of document, and
-;; :ref/checks for its readiness checks.
+;; :ref/checks for its readiness checks. :ref/whys stands for the names of the entries of
+;; the lens of a review of code.
 {:edit   {:type "object" :additionalProperties false
           :required ["section" "op" "find" "text"]
           :properties {:section {:type "string" :enum :ref/headings}
@@ -28,6 +30,55 @@
           :required ["points" "checks"]
           :properties {:points {:type "array" :items :ref/point}
                        :checks {:type "array" :items :ref/check}}}
+ :experiment   {:type "object" :additionalProperties false
+                :required ["code" "why"]
+                :properties {:code {:type "string"}
+                             :why  {:type "string"}}}
+ :coding-reply {:type "object" :additionalProperties false
+                :required ["text" "experiment"]
+                :properties {:text       {:type "string"}
+                             :experiment {:anyOf [:ref/experiment {:type "null"}]}}}
+ :code-edit    {:type "object" :additionalProperties false
+                :required ["op" "find" "text"]
+                :properties {:op   {:type "string" :enum ["add" "replace" "delete"]}
+                             :find {:type "string"}
+                             :text {:type "string"}}}
+ :code-point   {:type "object" :additionalProperties false
+                :required ["why" "point" "find"]
+                :properties {:why   {:type "string" :enum :ref/whys}
+                             :point {:type "string"}
+                             :find  {:type "string"}}}
+ :code-change-point {:type "object" :additionalProperties false
+                     :required ["why" "point" "path" "find"]
+                     :properties {:why   {:type "string" :enum :ref/whys}
+                                  :point {:type "string"}
+                                  :path  {:type "string"}
+                                  :find  {:type "string"}}}
+ :coding-review-changes {:type "object" :additionalProperties false
+                         :required ["points" "text"]
+                         :properties {:points {:type "array" :items :ref/code-change-point}
+                                      :text   {:type "string"}}}
+ :coding-review {:type "object" :additionalProperties false
+                 :required ["points" "text"]
+                 :properties {:points {:type "array" :items :ref/code-point}
+                              :text   {:type "string"}}}
+ :coding-code-reply {:type "object" :additionalProperties false
+                     :required ["text" "suggestion"]
+                     :properties {:text       {:type "string"}
+                                  :suggestion {:anyOf [:ref/code-edit :ref/experiment {:type "null"}]}}}
+ :what-next {:type "object" :additionalProperties false
+             :required ["done" "next" "text"]
+             :properties {:done {:anyOf [{:type "object" :additionalProperties false
+                                          :required ["step" "reason"]
+                                          :properties {:step   {:type "integer"}
+                                                       :reason {:type "string"}}}
+                                         {:type "null"}]}
+                          :next {:anyOf [{:type "object" :additionalProperties false
+                                          :required ["step" "why"]
+                                          :properties {:step {:type "integer"}
+                                                       :why  {:type "string"}}}
+                                         {:type "null"}]}
+                          :text {:type "string"}}}
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}

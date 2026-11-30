@@ -16,7 +16,7 @@
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
   (:require [bare-edit.assistant.session :as session]
-            [bare-edit.documents :as documents]
+            [bare-edit.assistants :as assistants]
             [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
@@ -180,15 +180,15 @@
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
   The buffers keep their text, their unsaved changes and their undo history. When `to`
   is in another language, such as `.md` renamed to `.clj`, their editor states change to
-  it, see [[bare-edit.model/language-of]]. When `from` is the document of the exploration
-  session, the session follows it to `to`, since it is still the same document."
+  it, see [[bare-edit.model/language-of]]. What the rename means to the assistant's
+  session, the session decides, see [[bare-edit.assistant.session/renamed]]."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
                            (and (:state b) (not= language (model/language-of from)))
                            (update :state editor/with-language language)))]
-    (cond-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
-      (= from (get-in s [:assistant :path])) (assoc-in [:assistant :path] to))))
+    (-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
+        (session/renamed from to))))
 
 (defn busy?
   "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.
@@ -222,8 +222,9 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :new-document :document kind :path path}` asks for the path of a new document
-    of the assistant, of the kind `kind`, see [[bare-edit.documents/kinds]].
+  - `{:kind :new-document :assistant assistant :path path}` asks for the path of a new
+    document of the assistant `assistant`, of the kind it is bound to, see
+    [[bare-edit.assistants/assistants]].
 
   A question of the same kind about the same buffer is replaced where it stands, so a file
   that changes twice is asked about once, with its latest text. Asking closes an open
@@ -285,8 +286,9 @@
   "Returns the state `s` with `entry` at the top of the results column.
   An entry records what happened, as a map with an `:id` and a `:kind`:
 
-  - `:eval` is an evaluation, with the `:path` and `:line` of its code, its `:form`, and the
-    reply's `:status`, `:out`, `:err`, `:value` and `:message` once it arrives.
+  - `:eval` is an evaluation, with the `:path` and `:line` of its code, its `:form`, the
+    `:text-hash` of the file's text it ran against, and the reply's `:status`, `:out`,
+    `:err`, `:value` and `:message` once it arrives.
   - `:doc` is a docs lookup of `:sym`, with the reply's `:info`.
   - `:out` is output that belongs to no evaluation, in `:out`.
 
@@ -317,7 +319,7 @@
     (assoc-in s [:repl kind] {:status status :message message})
     s))
 
-(defn- send-with-entry
+(defn send-with-entry
   "Returns the result `r` with a request for `op` with `args` to send, and `entry` for it.
   The entry gets the request's id and the status `:running`, see [[add-entry]], and the
   column shows. An evaluation marks its REPL `:running` too, see [[record-repl]]. Without a
@@ -357,7 +359,7 @@
   (let [{:keys [path state] :as b} (active-buffer s)]
     (if-let [{:keys [code line]} (some-> b :state form-at)]
       (send-with-entry r :eval {:path path :ns (model/ns-of (editor/text state)) :line line :code code}
-                       {:kind :eval :path path :line line :form code})
+                       {:kind :eval :path path :line line :form code :text-hash (hash (editor/text state))})
       r)))
 
 (defn newest-running
@@ -475,8 +477,8 @@
   [[bare-edit.editor/command?]].
   [[bare-edit.keys/key-index]] reads this list, the command palette shows it, and
   [[run-command]] runs its entries. The commands that start and end each assistant are made
-  from [[bare-edit.documents/kinds]], one pair per kind, holding the kind as `:start` or
-  `:exit`."
+  from [[bare-edit.assistants/assistants]], one pair per assistant, holding the assistant as
+  `:start` or `:exit`."
   (vec (concat
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
     {:id :new-file          :group :file      :label "New file"}
@@ -512,13 +514,15 @@
     {:id :kill              :group :structure :label "Kill to end of form"     :keys "Ctrl-k"          :scope :editor :clojure true}
     {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
     {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}]
-   (for [kind (keys documents/kinds)]
-     {:id (keyword (str "start-" (name kind))) :start kind :group :explore :label (documents/start-title kind)})
-   [{:id :suggest-next-step    :group :explore :label "Suggest next step"}
+   (for [a (keys assistants/assistants)]
+     {:id (keyword (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
+   [{:id :review-this          :group :explore :label "Review this"}
+    {:id :what-next            :group :explore :label "What next"}
+    {:id :suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :review-changes       :group :explore :label "Review changes"}
     {:id :review-document      :group :explore :label "Review whole document"}]
-   (for [kind (keys documents/kinds)]
-     {:id (keyword (str "exit-" (name kind))) :exit kind :group :explore :label (documents/exit-title kind)})
+   (for [a (keys assistants/assistants)]
+     {:id (keyword (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
    [{:id :open-settings     :group :settings  :label "Open settings"}
     {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
     {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
@@ -613,7 +617,7 @@
   It gets a results entry, as an evaluation of the whole file."
   [r path text]
   (send-with-entry r :load-file {:path path :text text}
-                   {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")")}))
+                   {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")") :text-hash (hash text)}))
 
 (defmethod run-command :eval-file [r _]
   (project-only r (fn [{s :state :as r}]
@@ -674,8 +678,10 @@
   definition, which opens the definition. A `:completions` reply answers the editor's
   request with the candidates, or with `nil` when it is not `:ok`. A `:config` reply
   stores the look and feel and the assistant's settings, and shows each problem as a warning toast. An `:interrupt` reply shows its message,
-  if any, as a toast. Any other reply that is not `:ok` shows its message as a toast."
-  (fn [_r req _reply] (:op req)))
+  if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
+  request that holds the browser's own key `:reply-as` is dispatched on it instead, so a
+  reply can go where the request was made for, such as a read for the assistant."
+  (fn [_r req _reply] (or (:reply-as req) (:op req))))
 
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))
@@ -753,9 +759,11 @@
 
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
-  It fills in the results entry and records what the reply says about the REPL."
+  It fills in the results entry and records what the reply says about the REPL. What the
+  evaluation means to the assistant's session, the session decides, see
+  [[bare-edit.assistant.session/evaluation-ended]]."
   [r path reply]
-  (-> r (fill-entry reply) (change record-repl path reply)))
+  (-> r (fill-entry reply) (change record-repl path reply) (change session/evaluation-ended reply)))
 
 (defmethod on-reply :eval      [r {:keys [path]} reply] (evaluated r path reply))
 (defmethod on-reply :load-file [r {:keys [path]} reply] (evaluated r path reply))
@@ -1154,7 +1162,7 @@
       (search-project r)
       (refresh-project r))))
 
-(defn- open-at
+(defn open-at
   "Returns the result `r` with `path` in the active tab and the cursor at `line`.
   A file that still loads keeps the line as its buffer's `:goto`, and the cursor moves
   there once it has loaded, see [[loaded-gotos]]."

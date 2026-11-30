@@ -180,10 +180,16 @@
 (defn eval-message
   "The nREPL `eval` message for an `:eval` request to a session of `kind`.
   The request gives the `:code`, `:ns`, `:path` and `:line`. A file without an `ns` form is
-  evaluated in the `:default-ns` of its kind in [[kinds]]."
-  [{:keys [code ns path line]} kind]
-  (merge {"op" "eval" "code" code "ns" (or ns (get-in kinds [kind :default-ns])) "file" path "line" line}
-         print-options))
+  evaluated in the `:default-ns` of its kind in [[kinds]]. Optional `:limits`,
+  `{:length :level}`, cut how much of a value is printed, as `*print-length*` and
+  `*print-level*` do."
+  [{:keys [code ns path line limits]} kind]
+  (cond-> (merge {"op" "eval" "code" code "ns" (or ns (get-in kinds [kind :default-ns])) "file" path "line" line}
+                 print-options)
+    limits (update "nrepl.middleware.print/options" merge
+                   (cond-> {}
+                     (:length limits) (assoc "length" (:length limits))
+                     (:level limits)  (assoc "level" (:level limits))))))
 
 (defn load-file-message
   "The nREPL message that loads a `:load-file` request's `:path` and `:text` in a `kind` session.

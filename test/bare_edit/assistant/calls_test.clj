@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.calls-test
   "Tests the server's calls to the model, from request to events to reply.
   They run against a fake API on this machine."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.index :as index]
+            [bare-edit.assistant.request :as request]
             [bare-edit.protocol :as p]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
@@ -25,13 +26,14 @@
      :reply!          #(swap! sent conj %)
      :assistant-calls (atom {})
      :assistant-data  (delay (request/load-data))
+     :index-cache     (index/new-cache)
      :assistant-url   url
      :getenv          {"ANTHROPIC_API_KEY" key}}))
 
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  (p/request :assistant/call 7 {:kind :exploration :recipe :talk
-                                :parts {:talk [] :result nil :text "Hi" :files ["idea.md"]
+  (p/request :assistant/call 7 {:assistant :exploration :recipe :talk
+                                :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
                                         :document "# Exploration\n" :pending []}}))
 
 (defn- wait-for-reply
@@ -81,10 +83,10 @@
   (is (= {:id 7 :status :error :message "Unknown recipe: :exploration :dance"}
          (server/respond (context (atom []) "http://127.0.0.1:1" "k")
                          (p/encode (assoc talk-request :recipe :dance)))))
-  (testing "a kind of document with no recipes is unknown too"
+  (testing "an assistant with no recipes is unknown too"
     (is (= {:id 7 :status :error :message "Unknown recipe: :poem :talk"}
            (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                           (p/encode (assoc talk-request :kind :poem)))))))
+                           (p/encode (assoc talk-request :assistant :poem)))))))
 
 (deftest the-config-says-whether-there-is-a-key
   (are [key has-key] (= has-key (get-in (server/respond (context (atom []) "http://127.0.0.1:1" key)
@@ -108,7 +110,7 @@
 
 (deftest a-file-outside-the-project
   (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                              (p/encode (assoc-in talk-request [:parts :files] ["../secret"])))]
+                              (p/encode (assoc-in talk-request [:parts :read :files] ["../secret"])))]
     (is (= :error (:status reply)))))
 
 (deftest a-missing-part

@@ -38,6 +38,14 @@
   - `{:answer :rejected :which :stale}` for `no stale`
   - `{:discard true :text t}` for `discard`, which [[in-context]] resolves
   - `{:control :pending}`, `{:control :request}` or `{:control :files}`
+  - `{:control :more :levels true}`, or `:less`, `:new` or `:send`, which [[in-context]]
+    resolves
+  - `{:control :review :scope s :lens w :levels true}` for `review`, then `file` or
+    `changes` as the scope `s`, `:file` or `:changes`, then a word `w` that names a lens,
+    each optional
+  - `{:control :advice :id n :levels true}` for `advice` and one number
+  - `{:control :lenses :lens w :levels true}` for `lenses`, then a word `w` that names a
+    lens, optional
   - `{:control :read :path p}` or `{:control :forget :path p}` for `read` or `forget`
     followed by one path
   - `{:talk t}` for anything else
@@ -72,6 +80,22 @@
       (and (empty? more) (#{"pending" "request" "files"} w))
       {:control (keyword w)}
 
+      (and (empty? more) (#{"more" "less" "new" "send"} w))
+      {:control (keyword w) :levels true :text text}
+
+      (and (= w "review") (<= (count more) 2)
+           (or (empty? more) (not (#{"file" "changes"} (second more)))))
+      (let [[scope lens] (if (#{"file" "changes"} (first more))
+                           [(keyword (first more)) (second more)]
+                           [nil (first more)])]
+        {:control :review :scope scope :lens lens :levels true :text text})
+
+      (and (= w "lenses") (<= (count more) 1))
+      {:control :lenses :lens (first more) :levels true :text text}
+
+      (and (= w "advice") (= 1 (count more)) (ids more))
+      {:control :advice :id (first (ids more)) :levels true :text text}
+
       (and (#{"read" "forget"} w) (= 1 (count more)) (path? path))
       {:control (keyword w) :path path}
 
@@ -80,13 +104,18 @@
 (defn in-context
   "What the parsed line `parsed` means at a moment, given what the moment allows.
   `:latest` is the id of the latest reply's suggestion while it is pending, or `nil`.
-  `:exit-question?` is true while the question at exit is the latest thing in the pane. A
+  `:exit-question?` is true while the question at exit is the latest thing in the pane.
+  `:levels?` is true in an assistant whose chat climbs levels, where `more`, `less` and
+  `new` are controls. Elsewhere they are talk. A
   bare answer becomes an answer for `:latest`, which keeps the typed word as `:said`:
   it answers the latest reply, so it also goes to the model as the next turn. `discard`
   becomes an answer that rejects every pending suggestion and ends the session. When the
   moment does not allow them, both are talk. Anything else is unchanged."
-  [parsed {:keys [latest exit-question?]}]
+  [parsed {:keys [latest exit-question? levels?]}]
   (cond
+    (:levels parsed)  (if levels?
+                        (dissoc parsed :levels :text)
+                        {:talk (:text parsed)})
     (:bare parsed)    (if latest
                         {:answer (:answer parsed) :ids [latest] :said (:text parsed)}
                         {:talk (:text parsed)})

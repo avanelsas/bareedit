@@ -308,9 +308,10 @@
         [[_ req]] (:fx r)]
     (testing "the form at the cursor is sent in the buffer's namespace, with its line"
       (is (= {:op :eval :path "src/a.clj" :ns "a.b" :line 2 :code "(* 2 3)"} (dissoc req :id))))
-    (testing "an entry for it is running at the top of the results"
+    (testing "an entry for it is running at the top of the results, with the hash of the text it ran against"
       (is (= {:id (:id req) :kind :eval :path "src/a.clj" :line 2 :form "(* 2 3)" :status :running}
-             (first (get-in r [:state :results])))))
+             (dissoc (first (get-in r [:state :results])) :text-hash)))
+      (is (number? (:text-hash (first (get-in r [:state :results]))))))
     (testing "its reply fills the entry in, whatever the status"
       (let [r2 (run (:state r) (reply-to r :error {:message "boom" :err "trace"}))]
         (is (= {:status :error :message "boom" :err "trace"}

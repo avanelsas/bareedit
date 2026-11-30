@@ -1,13 +1,14 @@
 (ns bare-edit.fake-assistant
   "Runs BareEdit against a fake model API on this machine, to try the assistant pane.
-  Each kind of document gets its own replies, see [[replies]]: talk calls get the talk
+  Each assistant gets its own replies, see [[replies]]: talk calls get the talk
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away.
   Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
   and an optional folder, the project. Without one, it makes a temporary project with a
   note in it."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.request :as request]
             [bare-edit.server :as server]
             [babashka.fs :as fs]
             [cheshire.core :as json]
@@ -113,46 +114,121 @@
                                   :text "- Cards come from marked parts, not from whole notes."}}]
                  :text "Two sections filled from the exploration."}))
 
+(def coding-talk
+  "The talk replies of the coding assistant, in turn: a question, an experiment, and an edit.
+  The last, at the Code level, replaces the body of merge-settings."
+  [(reply-stream {:text "What should `merge-settings` do when both maps hold the same key: keep the user's value, or the default's?"
+                  :experiment nil})
+   (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat does it do with a key the defaults do not know? This shows it."
+                  :experiment {:code "(merge-settings {:ruler 100 :colour :red})"
+                               :why "Shows whether an unknown key is kept or dropped."}})
+   (reply-stream {:text "Merge nested maps one level down, so a user's partial map keeps the other defaults."
+                  :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}})])
+
+(def coding-review
+  "The reply to every review of code: two points about merge-settings, with no edits."
+  (reply-stream {:points [{:why "Decomplecting" :point "The defaults are read and the user's keys are filtered in one expression. Which of these changes for its own reason?"
+                           :find "(d/defaults)"}
+                          {:why "Names" :point "`known?` says what is known, but not by whom. Would `default-key?` say more?"
+                           :find "d/known?"}]
+                 :text "Two points about the shape of merge-settings."}))
+
+(def coding-review-changes
+  "The reply to every review of changes: one point in src/app/settings.clj, with no edit."
+  (reply-stream {:points [{:why "Transparency" :point "The docstring no longer says unknown keys are dropped. Should it?"
+                           :path "src/app/settings.clj" :find "(filter d/known? (keys user))"}]
+                 :text "One point about the changes."}))
+
+(def coding-what-next
+  "The reply to every What next: step 1 is done, and step 2 comes next."
+  (reply-stream {:done {:step 1 :reason "Acceptance 1 is covered by find-marks and its test find-marks-test."}
+                 :next {:step 2 :why "Cards are made from the marks, so they come next."}
+                 :text "Step 1 looks done."}))
+
+(def plan-talk
+  "The talk replies to a plan, in turn: one that adds to Goal, then one about the first step."
+  [(reply-stream {:move "restate"
+                  :text "So the plan delivers flashcards from the parts of your notes you mark."
+                  :suggestion {:section "Goal" :op "add" :find ""
+                               :text "Flashcards from the marked parts of my Markdown notes, reviewed in the editor."}})
+   (reply-stream {:move "ask"
+                  :text "What is the riskiest part: finding the marks, or turning them into cards?"
+                  :suggestion nil})])
+
+(def plan-skeleton
+  "The reply to a plan's skeleton: a goal and a first step from the spec."
+  (reply-stream {:points [{:why "From the spec" :point "The goal, from the spec's purpose."
+                           :edit {:section "Goal" :op "add" :find ""
+                                  :text "Turn the marked parts of my notes into flashcards."}}
+                          {:why "From the spec" :point "A first step, the riskiest part."
+                           :edit {:section "Steps" :op "add" :find ""
+                                  :text "- **1. Find the marks** (open)\n  Delivers: the marked parts of a note, as values.\n  Covers: Acceptance 1."}}]
+                 :text "A goal and a first step from the spec."}))
+
+(def plan-review
+  "The reply to every review of a plan, with a point and its readiness checks."
+  (reply-stream {:points [{:why "Checks" :point "Step 1 does not say how to check it is done."
+                           :edit {:section "Open questions" :op "add" :find ""
+                                  :text "- How do I check that step 1 is done?"}}]
+                 :checks [{:check "The first step is the riskiest or least known, or a walking skeleton" :holds true}
+                          {:check "Each step says how to check it is done" :holds false}]}))
+
+(def plan-exit-check
+  "The reply to every exit check of a plan: nothing the chat found is missing."
+  (reply-stream {:points [] :text "The plan holds what the chat found."}))
+
 (def replies
-  "The replies by kind of document, then by role.
-  Each kind has a list of talk replies, and one reply for each other role of its recipes."
+  "The replies by assistant, then by role.
+  Each assistant has a list of talk replies, and one reply for each other role of its recipes."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
-                 :skeleton spec-skeleton}})
+                 :skeleton spec-skeleton}
+   :plan        {:talk plan-talk :review plan-review :exit-check plan-exit-check
+                 :skeleton plan-skeleton}
+   :coding      {:talk coding-talk :review coding-review :review-changes coding-review-changes
+                 :what-next coding-what-next}})
 
 (defn- call-of
-  "Which call the request body `body` is, as `[kind role]`, by the recipes of `data`.
-  A recipe's prompt starts with its kind's own file, and the first line of that file
-  is in the request's system prompt."
+  "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
+  A recipe's prompt starts with its assistant's own file, whose first line is in the
+  request's system prompt. A review of code starts with a lens's file instead, so its
+  recipe is told by the rest of its files, whole in the system prompt."
   [data body]
-  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))]
-    (first (for [[kind by-role] (:recipes data)
+  (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))
+        first-line #(first (str/split-lines (get-in data [:prompts %])))
+        lens? #(some (fn [l] (str/includes? system (first-line (:prompt l)))) lenses/lenses)
+        whole? #(str/includes? system (str/trim (get-in data [:prompts %])))]
+    (first (for [[assistant by-role] (:recipes data)
                  [role {:keys [prompt]}] by-role
-                 :when (str/includes? system (first (str/split-lines (get-in data [:prompts (first prompt)]))))]
-             [kind role]))))
+                 :when (if (keyword? (first prompt))
+                         (and (lens?) (every? whole? (rest prompt)))
+                         (str/includes? system (first-line (first prompt))))]
+             [assistant role]))))
 
 (defn- reply-of
-  "The reply stream from `by-kind` for a call of the `kind` and `role`, or `nil`.
-  It is `nil` when `by-kind` has no reply for them. A talk call gets the next talk reply of its kind, counted in the atom `calls`, and the
-  last one again after the last."
-  [by-kind calls [kind role]]
+  "The reply stream from `by-assistant` for a call of the `assistant` and `role`, or `nil`.
+  It is `nil` when `by-assistant` has no reply for them. A talk call gets the next talk
+  reply of its assistant, counted in the atom `calls`, and the last one again after the
+  last."
+  [by-assistant calls [assistant role]]
   (if (= :talk role)
-    (when-let [talk (seq (get-in by-kind [kind :talk]))]
-      (nth talk (min (get (swap! calls update kind (fnil inc -1)) kind) (dec (count talk)))))
-    (get-in by-kind [kind role])))
+    (when-let [talk (seq (get-in by-assistant [assistant :talk]))]
+      (nth talk (min (get (swap! calls update assistant (fnil inc -1)) assistant) (dec (count talk)))))
+    (get-in by-assistant [assistant role])))
 
 (defn- fake-api
-  "Starts the fake API, which answers each call with a reply of `by-kind` for its kind and role.
-  `by-kind` is shaped like [[replies]], see [[reply-of]]. A call with no reply gets an
-  error at once that names it, which the pane shows. Returns `[url stop]`: the address of its messages
-  API and the function that stops it."
-  [by-kind]
+  "Starts the fake API, which answers each call with a reply of `by-assistant`.
+  The reply is the one for the call's assistant and role. `by-assistant` is shaped like
+  [[replies]], see [[reply-of]]. A call with no reply gets an error at once that names it,
+  which the pane shows. Returns `[url stop]`: the address of its messages API and the
+  function that stops it."
+  [by-assistant]
   (let [calls (atom {})
         data (request/load-data)
         server (hk/run-server
                 (fn [req]
                   (let [call (call-of data (slurp (:body req)))
-                        stream (reply-of by-kind calls call)]
+                        stream (reply-of by-assistant calls call)]
                     (if-not stream
                       {:status 500 :headers {"content-type" "application/json"}
                        :body (json/generate-string

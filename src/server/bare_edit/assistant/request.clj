@@ -1,10 +1,14 @@
 (ns bare-edit.assistant.request
   "Building a request to the model from a recipe and the parts of a call, as pure functions.
   What a call holds is data in `resources/assistant/`: the recipes, the reply schemas, the
-  wording of each part, and the system prompts. A recipe is found by the kind of document,
-  then the role of the call. One builder makes every request. It never branches on a
+  wording of each part, and the system prompts. A recipe is found by the assistant, then
+  the role of the call. One builder makes every request. It never branches on a
   kind or a role, so a new kind of call is a new recipe, not new code."
-  (:require [bare-edit.documents :as documents]
+  (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.threads :as threads]
+            [bare-edit.assistants :as assistants]
+            [bare-edit.documents :as documents]
+            [bare-edit.plan :as plan]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -17,40 +21,74 @@
 
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
-  `:recipes` is keyed by the kind of document, then the role of the call. `:prompts` maps
-  each file a recipe's prompt is made of to its text."
+  `:recipes` is keyed by the assistant, then the role of the call. `:prompts` maps
+  each file a recipe's prompt is made of to its text, and each lens's prompt, see
+  [[bare-edit.assistant.lenses/lenses]]."
   []
   (let [recipes (edn/read-string (resource-text "recipes.edn"))]
     {:recipes recipes
      :schemas (edn/read-string (resource-text "schemas.edn"))
      :parts   (edn/read-string (resource-text "parts.edn"))
-     :prompts (into {} (for [by-role (vals recipes)
-                             {:keys [prompt]} (vals by-role)
-                             file prompt]
+     :prompts (into {} (for [file (concat (for [by-role (vals recipes)
+                                                {:keys [prompt]} (vals by-role)
+                                                file prompt
+                                                :when (string? file)]
+                                            file)
+                                          (map :prompt lenses/lenses))]
                          [file (resource-text file)]))}))
+
+(defn prompt-files
+  "The files the system prompt of a call of `recipe` with `parts` is made of, in order.
+  They are the recipe's `:prompt`, where `:ref/lens` stands for the prompt of the lens the
+  `:lens` part names, see [[bare-edit.assistant.lenses/lenses]]."
+  [recipe parts]
+  (for [file (:prompt recipe)]
+    (if (= :ref/lens file)
+      (:prompt (lenses/lens (keyword (:lens parts))))
+      file)))
 
 (defn schema
   "The reply schema named `schema-name` in `schemas`, for a document of the kind `kind`.
   Every reference is filled in: `:ref/headings` becomes the section headings of the
-  kind's template, `:ref/checks` its readiness checks, and any other `:ref/name` the
-  schema of that name."
-  [schemas schema-name kind]
-  (walk/prewalk (fn [x]
-                  (cond
-                    (= x :ref/headings) (documents/headings kind)
-                    (= x :ref/checks) (documents/checks kind)
-                    (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) kind)
-                    :else x))
-                (get schemas schema-name)))
+  kind's template, `:ref/checks` its readiness checks, `:ref/whys` the names of the
+  entries of the lens `lens` of a review of code, see [[bare-edit.assistant.lenses/names]],
+  and any other `:ref/name` the schema of that name."
+  ([schemas schema-name kind] (schema schemas schema-name kind nil))
+  ([schemas schema-name kind lens]
+   (walk/prewalk (fn [x]
+                   (cond
+                     (= x :ref/headings) (documents/headings kind)
+                     (= x :ref/checks) (documents/checks kind)
+                     (= x :ref/whys) (lenses/names lens)
+                     (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) kind lens)
+                     :else x))
+                 (get schemas schema-name))))
+
+(defn schema-name
+  "The name of the reply schema for a call of `recipe` with `parts`.
+  It is the recipe's `:schema`, unless its `:schema-by` names another for the value of a
+  part, as `{:part :level :schemas {\"Code\" :coding-code-reply}}`."
+  [recipe parts]
+  (let [{:keys [part schemas]} (:schema-by recipe)]
+    (or (get schemas (get parts part)) (:schema recipe))))
 
 (defn system-prompt
   "The system prompt `text` for a document of the kind `kind`, its markers filled in.
   `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
-  and `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]]."
-  [text kind]
-  (-> text
-      (str/replace "{{SECTIONS}}" (documents/sections-text kind))
-      (str/replace "{{CHECKS}}" (documents/checks-text kind))))
+  `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]],
+  `{{LEVELS}}` the levels of a coding chat, see [[bare-edit.assistant.threads/levels-text]],
+  `{{STEP}}` how a plan's step is written, see [[bare-edit.plan/example-step]],
+  `{{STATUSES}}` the statuses a step can have, and `{{ASKS}}` the entries of the lens `lens` of a review of code, see
+  [[bare-edit.assistant.lenses/asks-text]]."
+  ([text kind] (system-prompt text kind nil))
+  ([text kind lens]
+   (-> text
+       (str/replace "{{SECTIONS}}" (documents/sections-text kind))
+       (str/replace "{{CHECKS}}" (documents/checks-text kind))
+       (str/replace "{{LEVELS}}" (threads/levels-text))
+       (str/replace "{{STEP}}" (plan/step-text plan/example-step))
+       (str/replace "{{STATUSES}}" (plan/statuses-text))
+       (str/replace "{{ASKS}}" (if lens (lenses/asks-text lens) "")))))
 
 (defn fill
   "The wording `template` with each `{name}` filled in from `values`.
@@ -63,12 +101,29 @@
   [template]
   (not (re-find #"\{[a-z-]+\}" template)))
 
+(defn- evaluation-values
+  "The values an evaluation `e` fills its wording with.
+  Its keywords become names, and its `:older`, `true`, `false` or `:unknown`, becomes the
+  attribute that says so, or nothing."
+  [e]
+  (-> e
+      (update :repl #(name (or % :clj)))
+      (update :status #(name (or % :ok)))
+      (update :older #(case %
+                        true     " older=\"true\""
+                        :unknown " older=\"unknown\""
+                        ""))))
+
 (defn part-text
   "The text of the part `k` with the value `v`, worded by `wording`.
-  Returns `nil` to leave the part out. A part whose wording has nothing to fill in is always there. A `nil` value, and an
-  empty list of files, leave a part out. `:result` is `{:id :status}`, `:files` is a list
-  of `{:path :text}`, and `:pending` is a list of `{:id :op :section :text}`, each worded
-  with `:pending-item`, or `:no-pending` when it is empty."
+  Returns `nil` to leave the part out. A part whose wording has nothing to fill in is
+  always there. A `nil` value, and an empty list of files, leave a part out. `:result` is
+  `{:id :status}`. `:focus` holds its `:lines` as `[from to]`, worded as `3-6`, or `7` for
+  one line. `:files` and `:deps` are lists of `{:path :text}`, each worded with
+  `:file`. `:evaluations` is a list of maps, each worded with `:evaluation`, see
+  [[evaluation-values]]. `:pending` is a list of `{:id :op :section :text}`, each worded with
+  `:pending-item`, or `:no-pending` when it is empty. Any other map fills the names of its
+  wording."
   [wording k v]
   (let [template (get wording k)]
     (cond
@@ -77,14 +132,17 @@
       :else
       (case k
         :result  (fill template (update v :status name))
-        :files   (when (seq v)
-                   (str/join "\n\n" (map #(fill (:file wording) %) v)))
+        :focus   (fill template (update v :lines #(apply threads/lines-text %)))
+        (:files :deps) (when (seq v)
+                         (str/join "\n\n" (map #(fill (:file wording) %) v)))
+        :evaluations   (when (seq v)
+                         (str/join "\n\n" (map #(fill (:evaluation wording) (evaluation-values %)) v)))
         :pending (fill template {:pending (if (seq v)
                                             (str/join "\n" (map #(fill (:pending-item wording)
                                                                        (update % :op name))
                                                                 v))
                                             (:no-pending wording))})
-        (fill template {k v})))))
+        (fill template (if (map? v) v {k v}))))))
 
 (defn newest-message
   "The newest message of a call, from the values in `parts`, worded by `wording`.
@@ -114,15 +172,18 @@
   (cond-> {:type "ephemeral"} (= "1h" ttl) (assoc :ttl "1h")))
 
 (defn build
-  "The request for a call on a document of the kind `kind`, in the role `role`.
-  The recipe is the one `data` holds for that kind and role, and `parts` are the values
-  of the call. `settings` are the assistant's settings, and `data` is what [[load-data]]
+  "The request for a call of the assistant `assistant`, in the role `role`.
+  The recipe is the one `data` holds for that assistant and role, and `parts` are the
+  values of the call. The schema and the prompt are filled from the assistant's kind of
+  document. `settings` are the assistant's settings, and `data` is what [[load-data]]
   gives. Returns
   `{:body :message}`: the body to send, and the newest message as it was sent, which later
   calls send again unchanged. Returns `{:missing [...]}` when `parts` lacks a part the
   recipe names. `:talk` in `parts` holds the earlier messages, exactly as they were sent."
-  [kind role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
-  (let [recipe (get-in recipes [kind role])
+  [assistant role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
+  (let [recipe (get-in recipes [assistant role])
+        document (assistants/document assistant)
+        lens (some-> (:lens parts) keyword lenses/lens)
         wording (:parts data)
         lacking (missing recipe parts wording)]
     (if (seq lacking)
@@ -134,11 +195,11 @@
                 :max_tokens    64000
                 :stream        true
                 :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (:schema recipe) kind)}}
+                                :format {:type "json_schema" :schema (schema schemas (schema-name recipe parts) document lens)}}
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"
-                                 :text (system-prompt (str/join "\n\n" (map #(str/trim (get prompts %)) (:prompt recipe)))
-                                                      kind)
+                                 :text (system-prompt (str/join "\n\n" (map #(str/trim (get prompts %)) (prompt-files recipe parts)))
+                                                      document lens)
                                  :cache_control mark}]
                 :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))

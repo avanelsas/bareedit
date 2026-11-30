@@ -6,6 +6,7 @@
   model may name, and the description of the sections in its prompts are all made from
   the kind's template, so they cannot drift apart."
   (:require [bare-edit.assistant.anchors :as anchors]
+            [bare-edit.plan :as plan]
             [clojure.string :as str]))
 
 (def exploration-template
@@ -50,6 +51,11 @@
     :holds   "Questions the developer still has to answer."
     :asks    []}])
 
+(def acceptance-heading
+  "The heading of the spec's section that says how to check the work is done.
+  What next sends this section, so its name is here once, and [[spec-template]] uses it."
+  "Acceptance")
+
 (def spec-template
   "The sections of a spec, in order.
   Each is `{:heading :holds :asks}`, as in [[exploration-template]]. The questions carry
@@ -83,7 +89,7 @@
    {:heading "Decisions"
     :holds   "Each choice, its reason, and the options rejected."
     :asks    ["What was chosen, and why not the alternatives?"]}
-   {:heading "Acceptance"
+   {:heading acceptance-heading
     :holds   "What \"done\" means, as statements that can be checked."
     :asks    ["How would you check that each part works?"]}
    {:heading "Open questions"
@@ -109,59 +115,71 @@
    "Each Decision has its reason and the options rejected"
    "Open questions is empty, or each one left is marked as an accepted risk"])
 
+(def plan-template
+  "The sections of a plan, in order.
+  Each is `{:heading :holds :asks}`, as in [[exploration-template]]. Steps is one section,
+  each step a list item, so a plan can have as many steps as the work needs, see
+  [[bare-edit.plan/steps]]."
+  [{:heading "Goal"
+    :holds   "What the plan delivers, in a sentence or two, from the spec's Purpose."
+    :asks    ["What does done look like for the whole plan?"]}
+   {:heading plan/steps-heading
+    :holds   (str "The steps in order, each a list item: its number and name in bold, its status in brackets, "
+                  (plan/statuses-text) ", then on lines under it what it delivers, the Acceptance "
+                  "statements it covers, how to check it is done, and its unknowns.")
+    :asks    ["What is the riskiest or least known part?"
+              "What is the smallest thing that runs end to end?"
+              "How would you check that this step is done?"]}
+   {:heading "Risks"
+    :holds   "Unknowns that span steps, and how each will be found out."
+    :asks    ["What could make a later step fail or change?"]}
+   {:heading "Decisions"
+    :holds   "Why the steps are in this order, and the orders rejected."
+    :asks    ["Why this step first?"]}
+   {:heading "Parked"
+    :holds   "Ideas that came up while working, kept for later."
+    :asks    ["Is this in the spec, or a detour?"]}
+   {:heading "Open questions"
+    :holds   "What is still unclear about the plan itself."
+    :asks    ["What is unclear?"]}])
+
+(def plan-checks
+  "The readiness checks of a plan, in order: when each holds, it is ready to build from."
+  ["Every Acceptance statement of the spec is covered by a step"
+   "The first step is the riskiest or least known, or a walking skeleton"
+   "Each step says how to check it is done"
+   "Each unknown belongs to a step or to Risks"
+   "The order of the steps has its reasons in Decisions"])
+
 (def kinds
   "The kinds of document, by kind. Each is a map of:
 
   - `:title`, the level-one heading of a new document
-  - `:assistant-title`, the name of the kind's assistant: the bar's title, and the name in
-    its commands, see [[start-title]] and [[exit-title]]
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
   - `:checks`, its readiness checks in order, each a sentence
-  - `:opening`, the kind of the note a new session opens with
   - `:starts-from`, for a kind whose new document may start from another kind's, that kind
 
-  These are all that differ by kind."
-  {:exploration {:title           "Exploration"
-                 :assistant-title "Exploration assistant"
-                 :a-noun          "an exploration"
-                 :default-path    "docs/exploration.md"
-                 :template        exploration-template
-                 :checks          exploration-checks
-                 :opening         :opening}
-   :spec        {:title           "Spec"
-                 :assistant-title "Spec assistant"
-                 :a-noun          "a spec"
-                 :default-path    "docs/spec.md"
-                 :template        spec-template
-                 :checks          spec-checks
-                 :opening         :spec-opening
-                 :starts-from     :exploration}})
-
-(defn start-title
-  "The label of the command that starts the assistant of the kind `kind`.
-  It is also the title of the question for a new document."
-  [kind]
-  (str "Start " (str/lower-case (get-in kinds [kind :assistant-title]))))
-
-(defn exit-title
-  "The label of the command that ends the assistant of the kind `kind`."
-  [kind]
-  (str "Exit " (str/lower-case (get-in kinds [kind :assistant-title]))))
-
-(defn open-text
-  "The sentence that says a session on a document of the kind `kind` is open already.
-  It names the command that ends it, so the developer knows what to do."
-  [kind]
-  (str "There is " (get-in kinds [kind :a-noun]) " open. Run " (exit-title kind) " first."))
-
-(defn nothing-open-text
-  "The sentence that says no session is open, naming the commands that start one."
-  []
-  (str "Nothing is open. Run "
-       (str/join " or " (map start-title (keys kinds)))
-       " first."))
+  These are all that differ by kind of document. What differs by assistant, its name and
+  its opening note, is in [[bare-edit.assistants/assistants]]."
+  {:exploration {:title        "Exploration"
+                 :a-noun       "an exploration"
+                 :default-path "docs/exploration.md"
+                 :template     exploration-template
+                 :checks       exploration-checks}
+   :spec        {:title        "Spec"
+                 :a-noun       "a spec"
+                 :default-path "docs/spec.md"
+                 :template     spec-template
+                 :checks       spec-checks
+                 :starts-from  :exploration}
+   :plan        {:title        "Plan"
+                 :a-noun       "a plan"
+                 :default-path "docs/plan.md"
+                 :template     plan-template
+                 :checks       plan-checks
+                 :starts-from  :spec}})
 
 (defn passed-over-text
   "The sentence that says why Start did not continue the Markdown file `path`.

@@ -83,6 +83,13 @@
           (is (= 3 @tries))
           (is (= "end_turn" (:stop-reason result))))))))
 
+(deftest what-the-api-said
+  (are [text want] (= want (transport/api-message text))
+    "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\" Bad. \"}}" "Bad."
+    "{\"error\":{\"message\":\"\"}}" nil
+    "plain text" nil
+    nil nil))
+
 (deftest failures-say-why
   (with-api (fn [_] {:status 401 :body "no"})
     (fn [url]
@@ -90,6 +97,17 @@
   (with-api (fn [_] {:status 529 :body "overloaded"})
     (fn [url]
       (is (= {:error "The service is busy. Try again in a moment."} (deref (:done (call url)) 5000 ::timeout)))))
+  (testing "a refused request says what the API said was wrong"
+    (with-api (fn [_] {:status 400
+                       :body (json/generate-string {:type "error"
+                                                    :error {:type "invalid_request_error"
+                                                            :message "prompt is too long: 212000 tokens > 200000 maximum"}})})
+      (fn [url]
+        (is (= {:error "The API answered with status 400: prompt is too long: 212000 tokens > 200000 maximum"}
+               (deref (:done (call url)) 5000 ::timeout)))))
+    (with-api (fn [_] {:status 400 :body "bad"})
+      (fn [url]
+        (is (= {:error "The API answered with status 400."} (deref (:done (call url)) 5000 ::timeout))))))
   (testing "no answer at all says why, in :cause"
     (let [r (deref (:done (call "http://127.0.0.1:1/v1/messages")) 5000 ::timeout)]
       (is (= "Could not reach the API." (:error r)))

@@ -21,6 +21,18 @@ the command's options and the keys may still change.
   the one in the open tab. Started with an exploration in the open tab, it reads the
   exploration and proposes what fills the spec from it. Review whole document ends with a
   checklist and a verdict, for a spec and an exploration alike.
+- **Plan assistant.** Turn a spec into the steps to build it, in the same pane and the same
+  way as a spec. Each step has a number, a name and a status, and says what it delivers,
+  what it covers and how to check it is done. Started with a spec in the open tab, it
+  proposes the plan from it.
+- **Coding assistant.** Ask Claude about the code you write, in the same pane. A question is
+  about the selection or the form at the cursor, and goes with its file, the spec, the
+  plan's current step and the signatures of the project functions it uses. Answers start
+  general and get more specific when you type `more`, and only at the Code level hold an
+  edit to your file. Claude may propose an experiment, which `yes` runs in a scratch
+  namespace. Review this and `review changes` review code through a lens, and `send` shares
+  a failed evaluation. What next proposes marking the plan's current step done, and names
+  the next one. Files that match `:never-send` in the settings are never sent.
 - **Save and load file** (`Mod-Shift-s`). It saves a `.clj` or `.cljc` file and loads it into
   the REPL.
 - **Select next occurrence** (`Mod-d`). Each press adds the next occurrence of the

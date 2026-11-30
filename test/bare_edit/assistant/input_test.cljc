@@ -57,3 +57,22 @@
   (testing "the text is trimmed, and an empty line is nothing"
     (is (= {:talk "challenge this"} (input/interpret "  challenge this \n" {})))
     (is (nil? (input/interpret "   " {})))))
+
+(deftest levels-are-controls-where-the-chat-climbs-them
+  (is (= {:control :more} (input/interpret "more" {:levels? true})))
+  (is (= {:control :new} (input/interpret " New " {:levels? true})))
+  (testing "elsewhere they are talk"
+    (is (= {:talk "less"} (input/interpret "less" {})))))
+
+(deftest review-and-advice-are-controls-of-the-coding-chat
+  (is (= {:control :review :scope nil :lens nil} (input/interpret "review" {:levels? true})))
+  (is (= {:control :review :scope :file :lens "bugs"} (input/interpret "review file bugs" {:levels? true})))
+  (is (= {:control :review :scope nil :lens "bugs"} (input/interpret "Review bugs" {:levels? true})))
+  (is (= {:control :review :scope :changes :lens "bugs"} (input/interpret "review changes bugs" {:levels? true})))
+  (is (= {:control :advice :id 3} (input/interpret "advice 3" {:levels? true})))
+  (is (= {:control :lenses :lens nil} (input/interpret "lenses" {:levels? true})))
+  (is (= {:control :lenses :lens "bugs"} (input/interpret "lenses bugs" {:levels? true})))
+  (testing "a longer line is talk, and so is review elsewhere"
+    (is (= {:talk "review this please now"} (input/interpret "review this please now" {:levels? true})))
+    (is (= {:talk "review"} (input/interpret "review" {})))))
+

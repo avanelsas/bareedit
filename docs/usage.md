@@ -89,11 +89,42 @@ The file's extension decides how it is edited. Clojure files (`.clj`, `.cljs`, `
 
 **Reindent the current form** is in the palette. Enter and Tab indent the way clojure-mode does, following Tonsky's "Better Clojure Formatting".
 
+## The assistants
+
+Four assistants help you go from an idea to working code, each in a pane under the editor, where you chat with Claude: one for an exploration, one for a spec, one for a plan, and one for the code. The first three each write a document with you. The coding assistant answers questions about your code. Each is started and ended from the command palette, and one is open at a time, so exit one before you start another.
+
+**The key.** The assistants call Anthropic's API with your own key, which BareEdit reads from the environment variable `ANTHROPIC_API_KEY` when it starts. Get a key in the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
+
+**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
+
+**Suggestions.** A change Claude proposes is a suggestion. It shows in the pane with its number, and in the file in place: new text in a tinted block, old text struck through. Nothing is written until you accept. A suggestion whose text you edit, or whose file changes on disk, becomes stale, and is shown as such. A point of a review that has no edit marks a place and says something about it.
+
+**What you can type.** These words mean something to the pane. Anything else you type goes to Claude, so "yes, but shorter" is part of the chat.
+
+| Typed | What it does | Where |
+|---|---|---|
+| `yes`, `no` | answers the suggestion of the latest reply, and the chat goes on from there | every assistant |
+| `yes 12 14`, `no 12` | answers those suggestions. `no` on a point of a review of code dismisses it | every assistant |
+| `yes all`, `no all` | answers the points of the latest review, exit check or skeleton | every assistant |
+| `no stale` | rejects every suggestion that an edit has made stale | every assistant |
+| `pending` | lists the suggestions still open | every assistant |
+| `read path`, `forget path`, `files` | lets Claude read a file of the project too, stops it, lists them | every assistant |
+| `request` | shows the last request exactly as it was sent | every assistant |
+| `discard` | right after the question at exit: rejects what is open and exits | every assistant |
+| `more`, `less` | a more specific or a more general answer, see [Levels](#writing-code-with-the-assistant) | coding |
+| `new` | starts a new thread | coding |
+| `review`, `review file`, `review changes` | reviews the code you ask about, its file, or what changed since the last commit | coding |
+| `review bugs`, `lenses` | reviews through one lens, lists the lenses | coding |
+| `advice 3` | asks for help with point 3 of a review | coding |
+| `send` | shares your last failed evaluation | coding |
+
+**What is sent.** Each assistant sends a fixed set of things with every message, listed in its section, and the files you named with `read`, and nothing else of the project. Each call is one snapshot: a file open in a tab is sent as it shows, unsaved edits included, and any other file as it is on disk. Files that match `:never-send` in [Settings](#settings), such as `.env` or `*.pem`, are never sent, also not with `read`.
+
+**The bar** under the pane shows the document's path, when there is one, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back.
+
 ## Exploring an idea
 
-The exploration assistant helps you think an idea through before you build it. You chat with Claude in a pane under the editor, and what you find goes into an exploration document, a Markdown file with fixed sections: the idea as first stated, the problem, who has it, assumptions, alternatives, unknowns, tensions, decisions, parked ideas and open questions. You lead. Claude asks, restates and widens, one question at a time, and challenges the idea when you ask it to, for example with "challenge this".
-
-**The key.** The assistant calls Anthropic's API with your own key, which BareEdit reads from the environment variable `ANTHROPIC_API_KEY` when it starts. Get a key in the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
+The exploration assistant helps you think an idea through before you build it. What you find goes into an exploration document, a Markdown file with fixed sections: the idea as first stated, the problem, who has it, assumptions, alternatives, unknowns, tensions, decisions, parked ideas and open questions. You lead. Claude asks, restates and widens, one question at a time, and challenges the idea when you ask it to, for example with "challenge this".
 
 **The commands**, in the command palette:
 
@@ -102,43 +133,68 @@ The exploration assistant helps you think an idea through before you build it. Y
 - **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with a checklist: each check holds (`✓`) or is open (`○`), and the verdict follows from them. It is information for you. Nothing closes or blocks the document.
 - **Exit exploration assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
 
-**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
-
-**Suggestions.** A suggestion shows in the pane with its number, and in the document in place: new text in a tinted block, old text struck through. Nothing is written to the file until you accept. Answer by typing:
-
-| Typed | What it does |
-|---|---|
-| `yes`, `no` | answers the suggestion of the latest reply, and the chat goes on from there |
-| `yes 12 14`, `no 12` | answers those suggestions |
-| `yes all`, `no all` | answers the points of the latest review, exit check or skeleton |
-| `no stale` | rejects every suggestion that an edit has made stale |
-| `pending` | lists the suggestions still open |
-| `discard` | right after the question at exit: rejects what is open and exits |
-
-A suggestion whose text you edit becomes stale, and is shown as such. Anything else you type goes to Claude, so "yes, but shorter" is part of the chat.
-
-**Files.** Type `read notes/idea.md` to let Claude read a file of the project too, `forget notes/idea.md` to stop, and `files` to list them. A file is read again for every message.
-
-**What is sent.** Each message sends the document, the chat so far and the files you named, and nothing else of the project. Type `request` to see the last request exactly as it was sent.
-
-**The bar** under the pane shows the document's path, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back. The assistant's model, effort and prices are in the settings file, under `:assistant`.
+**What is sent:** the document and the chat so far.
 
 ## Writing a spec
 
-The spec assistant works the same way as the exploration, in the same pane, with the same chat, suggestions, typed answers, files and reviews. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. Claude fills them with you one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
+The spec assistant works as the exploration assistant does, with the same commands. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. Claude fills them with you one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
 
-**The commands**, in the command palette:
-
-- **Start spec assistant** opens the pane. When the open tab holds a spec, it continues that one. Otherwise it asks for the path of a new one, `docs/spec.md` by default, and writes it.
-- **Exit spec assistant** first asks what the chat found that the spec lacks, then closes the pane.
-
-Suggest next step, Review changes and Review whole document work as for an exploration. One session is open at a time, so exit an exploration before you start a spec.
+**The commands** are **Start spec assistant**, `docs/spec.md` by default, and **Exit spec assistant**, with Suggest next step, Review changes and Review whole document.
 
 **From an exploration.** When the open tab holds an exploration as you run Start spec assistant, the new spec starts from it. A note says so, Claude reads the exploration as if you typed `read`, and one call proposes what fills the spec from what the exploration settled: the purpose, the non-goals from parked ideas, failure modes from the unknowns, the decisions and the open questions. These come all at once, under SKELETON, and you answer them with `yes all`, `no all` or by number. When the tab holds neither a spec nor an exploration, the note says the spec starts empty, and the chat begins with the purpose.
 
 If that first call fails or is stopped, ask in the chat, for example "fill the spec from the exploration". Claude still reads it.
 
 **Done** is your call. Review whole document checks that no section is empty, Behaviour has no vague words, each Glossary word has one meaning, Data has example values, each part of Behaviour has an Acceptance statement, each failure mode says what happens then, each decision has its reason and the options rejected, and each open question left is marked as an accepted risk.
+
+**What is sent:** the spec and the chat so far.
+
+## Writing a plan
+
+The plan assistant turns a spec into the steps to build it. It works as the spec assistant does, with the same commands. A plan has these sections: goal, steps, risks, decisions, parked and open questions. Each step is a list item: its number and name in bold, its status in brackets, `open`, `doing` or `done`, then lines under it that say what it delivers, which Acceptance statements it covers, how to check it is done, and its unknowns:
+
+```markdown
+- **2. Save a document** (open)
+  Delivers: a document written to disk, with conflict detection.
+  Covers: Acceptance 2 and 3.
+  Check: save, change the file outside, save again, and see the conflict.
+  Unknowns: how a disk change during a save shows.
+```
+
+A step written another way is not read as a step. The current step is the first one marked `doing`, else the first one marked `open`.
+
+**The commands** are **Start plan assistant**, `docs/plan.md` by default, and **Exit plan assistant**, with Suggest next step, Review changes and Review whole document. When the open tab holds a spec as you start, the plan starts from it, under SKELETON, as a spec does from an exploration.
+
+**Done** is your call. Review whole document checks that every Acceptance statement is covered by a step, the first step is the riskiest or least known or a walking skeleton, each step says how to check it is done, each unknown belongs to a step or to Risks, and the order of the steps has its reasons in Decisions.
+
+**What is sent:** the plan and the chat so far.
+
+## Writing code with the assistant
+
+The coding assistant answers questions about the code you are writing. It has no document of its own. Run **Start coding assistant** to open the pane, and **Exit coding assistant** to close it.
+
+**Where it looks.** The coding assistant reads the spec at `docs/spec.md` and the plan at `docs/plan.md`, and only there. A spec or a plan at another path is not seen.
+
+**What you ask about** is the selection, or else the top-level form at the cursor. Each var gets its own thread, which you keep as long as you ask about it, also after editing it. Type `new` to start a new thread.
+
+**Levels.** A thread starts at Direction and climbs only when you ask. Type `more` for a more specific answer and `less` for a more general one:
+
+| Level | What an answer holds |
+|---|---|
+| Direction | questions, what to consider, which principle is at stake |
+| Data | example values in EDN: what goes in, what comes out, what is invalid |
+| Shape | the steps, which functions in which namespace, their names, signatures and docstrings |
+| Code | the solution |
+
+Only at Code does an answer hold an edit to your file.
+
+**Experiments.** Claude may propose a form to try. `yes` runs it in a scratch namespace, and its result goes with your next message. Below Code, an experiment that defines something is refused, and a note says so. When one of your own evaluations fails, type `send` to share it.
+
+**Review this** reviews the code you ask about, as `review` does. Its points mark places in the code and have no edit. See [What you can type](#the-assistants) for the other scopes and the lenses.
+
+**What next** compares the plan with the code. It reads the spec's Acceptance section and an outline of the project: each namespace with its public functions and its tests. When the current step looks done, it proposes marking it `(done)` in the plan, which `yes` accepts with the plan open in a tab. If you edit that step before you answer, the proposal becomes stale. Then it names the next step and why. Without a plan, it says how to make one.
+
+**What is sent:** the code you ask about and its file, the project's dependency files, the spec, the plan's current step, the signatures of the project functions the code uses, and the chat of the thread. A review also sends up to five places that call the var.
 
 ## Settings
 
@@ -148,6 +204,6 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
 - **`:ui-font-size`** scales the whole interface, keeping each part's size relative to the others. Without it, the browser's default is used, normally 16.
 - **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
-- **`:assistant`** holds the assistant's settings, for explorations and specs alike: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl` and the `:prices` per model for the cost line. Each is shown in the file with its default.
+- **`:assistant`** holds the settings of every assistant: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl`, the `:never-send` file patterns and the `:prices` per model for the cost line. Each is shown in the file with its default.
 - **`:syntax`** overrides the colours `:comment`, `:keyword`, `:string`, `:constant`, `:function`, `:type` and `:tag`, each a CSS colour, under `:light` and `:dark` apart.
 - A wrong value or an unknown key is ignored, and a warning says so. After editing the file in another editor, reload the page (`Mod-r`).

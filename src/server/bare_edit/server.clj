@@ -3,8 +3,12 @@
   It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.context :as context]
+            [bare-edit.assistant.index :as index]
+            [bare-edit.assistant.privacy :as privacy]
+            [bare-edit.assistant.request :as request]
             [bare-edit.assistant.transport :as transport]
+            [bare-edit.assistants :as assistants]
             [bare-edit.config :as config]
             [bare-edit.files :as files]
             [bare-edit.nrepl :as nrepl]
@@ -97,6 +101,13 @@
         (p/failure id :conflict (str path " changed on disk since it was loaded."
                                      (when (= :absent conflict) " It no longer exists.")))))))
 
+(defmethod handle :git/changes [{:keys [root config-file]} {:keys [id]}]
+  (let [never-send (:never-send (:assistant (config/check (config/read-file config-file))))
+        {:keys [unavailable] :as found} (files/changes root #(privacy/never-send never-send %))]
+    (if unavailable
+      (p/failure id :unavailable unavailable)
+      (p/reply id :ok found))))
+
 (defmethod handle :search [{:keys [root]} {:keys [id query]}]
   (let [{:keys [problem] :as answer} (search/search query (files/texts root))]
     (if problem
@@ -124,16 +135,28 @@
 (defn- evaluate
   "Evaluates the request `req` from the connection in `ctx` in the session of its file.
   `->msg` builds the nREPL message from the request and the session kind. A path outside
-  the project, or a file that is not Clojure or ClojureScript code, is refused."
-  [ctx {:keys [id path] :as req} ->msg]
+  the project, or a file that is not Clojure or ClojureScript code, is refused. An optional
+  `:timeout`, in milliseconds, interrupts the evaluation when it runs longer, as the
+  interrupt command does. An evaluation that ended by then is not in flight, and nothing
+  happens."
+  [{:keys [repl channel] :as ctx} {:keys [id path timeout] :as req} ->msg]
   (let [kind (p/kind-for path)]
     (cond
       (outside (:root ctx) [path]) (p/failure id :error (str "Not a file in this project: " path))
       (nil? kind)                  (p/failure id :error (str path " is not a Clojure or ClojureScript file."))
-      :else                        (repl-request! ctx kind id (->msg req kind) (get-in repl/kinds [kind :fold])))))
+      :else                        (do (when (pos-int? timeout)
+                                         (future (Thread/sleep (long timeout))
+                                                 (nrepl/interrupt! repl channel id (fn [_] nil))))
+                                       (repl-request! ctx kind id (->msg req kind) (get-in repl/kinds [kind :fold]))))))
 
 (defmethod handle :eval      [ctx req] (evaluate ctx req repl/eval-message))
 (defmethod handle :load-file [ctx req] (evaluate ctx req repl/load-file-message))
+
+(defmethod handle :scratch-ns [_ctx {:keys [id path text]}]
+  (let [{:keys [problem] :as r} (index/reading path text)]
+    (if (or problem (nil? (:ns r)))
+      (p/failure id :error (str "Could not read the namespace of " path "."))
+      (p/reply id :ok (index/scratch-ns r)))))
 
 (defmethod handle :completions [ctx {:keys [id prefix ns]}]
   ;; the browser asks only for .clj and .cljc files; a .cljs file completes from its words
@@ -158,15 +181,6 @@
 ;; ── The assistant ──────────────────────────────────────────────────────────
 ;; A call to the model answers later, through the connection's `:reply!`, and sends its
 ;; events as they arrive. The running calls are kept by channel and id, to stop them.
-
-(defn- file-parts
-  "The files at the paths `rels` in the project at `root`, as `{:path :text}`.
-  A file that cannot be read says so in its text."
-  [root rels]
-  (vec (for [rel rels]
-         {:path rel
-          :text (try (slurp (str (paths/resolve-in root rel)))
-                     (catch Exception _ "(This file could not be read.)"))})))
 
 (defn- call-reply
   "The reply to the call `id` from the transport's result `r`, and the request `built`.
@@ -198,22 +212,30 @@
                                 (swap! assistant-calls dissoc k)
                                 (reply! (call-reply id built r)))}))))
 
-(defmethod handle :assistant/call [{:keys [root config-file assistant-data] :as ctx} {:keys [id kind recipe parts]}]
+(defmethod handle :assistant/call [{:keys [root config-file assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
   (let [settings (:assistant (config/check (config/read-file config-file)))
         key (api-key ctx settings)
         data @assistant-data
-        bad (outside root (:files parts))]
+        never-send (:never-send settings)
+        [bad why] (context/refused root parts never-send)]
     (if-let [problem (cond
-                       (nil? (get-in data [:recipes kind recipe])) [:error (str "Unknown recipe: " kind " " recipe)]
-                       bad                                     [:error (str "Not a file in this project: " bad)]
+                       (nil? (get-in data [:recipes assistant recipe])) [:error (str "Unknown recipe: " assistant " " recipe)]
+                       (= :outside why)                        [:error (str "Not a file in this project: " bad)]
+                       bad                                     [:error (str bad " is never sent: it matches " why ".")]
                        (nil? key)                              [:unavailable (str "No API key. Set the environment variable "
                                                                                   (:key-env settings)
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
-      (let [built (request/build kind recipe (update parts :files #(file-parts root %)) settings data)]
+      (let [read-text (context/reader root (:buffers parts))
+            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root)))
+                     :cache index-cache}
+            built (request/build assistant recipe
+                                 (context/fill parts assistant read-text never-send project
+                                               (get-in data [:recipes assistant recipe :parts]))
+                                 settings data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
-          (do (start-call! ctx id built key (get-in data [:recipes kind recipe :stream]))
+          (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
               nil))))))
 
 (defmethod handle :assistant/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]
@@ -378,11 +400,12 @@
   the client for the project's nREPLs, `:assistant-data`, the data requests to the model
   are built from, `:url`, and `:stop`, a function that stops the server and closes the
   REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests, replace the
-  model's API address and the reading of the environment. Three entries are places, not
+  model's API address and the reading of the environment. Four entries are places, not
   values: `:pages`, an atom of the open pages that each connection changes as it opens and
   closes, `:assistant-calls`, an atom of the running calls to the model by channel and
-  id, and `:stopping`, a promise delivered once the last page has closed and none opened
-  in the wait."
+  id, `:index-cache`, an atom of the readings of the project's code, kept until a file's
+  text changes, and `:stopping`, a promise delivered once the last page has closed and
+  none opened in the wait."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
@@ -396,6 +419,7 @@
                             :pages (atom {:open #{} :closes 0})
                             :assistant-calls (atom {})
                             :assistant-data (delay (request/load-data))
+                            :index-cache (index/new-cache)
                             :stopping (promise)))
     (assoc @ctx
            :url (str "http://127.0.0.1:" port "/?token=" token)
