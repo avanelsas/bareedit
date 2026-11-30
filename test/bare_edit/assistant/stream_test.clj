@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.stream-test
   "Tests reading the model's streamed reply, on streams recorded from the real API.
   The review's stream was recorded too, with its readiness rewritten as checks when the
-  review schema changed. Its first line, an SSE comment, says so."
+  review schema changed, and each point's `why` relabelled when the labels became fixed.
+  Its first line, an SSE comment, says so."
   (:require [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [cheshire.core :as json]
@@ -15,7 +16,7 @@
 (defn- schema-of
   "The reply schema of the recipe `recipe`."
   [recipe]
-  (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema]) :exploration))
+  (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema]) {:kind :exploration :stage :exploration}))
 
 (defn- api-events
   "The API events in the server-sent event text `text`."

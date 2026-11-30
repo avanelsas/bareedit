@@ -1,8 +1,10 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
   (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.threads :as threads]
+            [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
@@ -12,6 +14,14 @@
 (def ^:private data
   "The recipes, schemas, wording and prompts from the resources."
   (request/load-data))
+
+(defn- role-prompt
+  "The system prompt `system` of a call at the stage `stage`, after its opening.
+  It is `nil` when the prompt does not open with the principles."
+  [stage system]
+  (let [opening (principles/block stage)]
+    (when (str/starts-with? system opening)
+      (str/trim (subs system (count opening))))))
 
 (def ^:private earlier
   "Two earlier messages of the talk, as they were sent and returned."
@@ -187,15 +197,17 @@
         {:keys [body message]} (request/build :coding :review parts p/default-assistant data)
         system (get-in body [:system 0 :text])]
     (testing "the prompt is the lens's, then the rules every review shares"
-      (is (str/starts-with? system "You review code for whether it works."))
+      (is (str/starts-with? (role-prompt :coding system) "You review code for whether it works."))
       (is (str/includes? system "# Your answer")))
     (testing "the default lens is the Clojure principles"
       (let [principles (request/build :coding :review (assoc parts :lens "principles") p/default-assistant data)
             system (get-in principles [:body :system 0 :text])]
-        (is (str/starts-with? system "You review code against the design principles of the Clojure language."))
-        (testing "with the lens's entries, from its data"
+        (is (str/starts-with? (role-prompt :coding system) "You review code against the design principles of Clojure above"))
+        (testing "with the lens's practices, from its data, and each principle once, in the opening"
           (is (str/includes? system (lenses/asks-text (lenses/lens :principles))))
-          (is (not (str/includes? system "{{ASKS}}"))))
+          (is (not (str/includes? system "{{ASKS}}")))
+          (doseq [n (principles/names)]
+            (is (= 1 (count (re-seq (re-pattern (str "- " n ":")) system))) n)))
         (testing "and a point names one of them"
           (is (= (lenses/names (lenses/lens :principles))
                  (get-in principles [:body :output_config :format :schema :properties :points :items :properties :why :enum]))))))
@@ -210,7 +222,7 @@
         review (request/build :plan :review {:scope "whole" :read {:files []} :files [] :document "# Plan\n" :diff nil}
                               p/default-assistant data)]
     (testing "the chat plans the build, and names the plan's sections"
-      (is (str/starts-with? (get-in talk [:body :system 0 :text]) "You help a developer plan how to build from their spec."))
+      (is (str/starts-with? (role-prompt :plan (get-in talk [:body :system 0 :text])) "You help a developer plan how to build from their spec."))
       (is (str/includes? (get-in talk [:body :system 0 :text]) "What is the smallest thing that runs end to end?")))
     (testing "the step the prompt shows is the one the reader reads, with no marker left"
       (is (str/includes? (get-in talk [:body :system 0 :text]) (plan/step-text plan/example-step)))
@@ -229,7 +241,7 @@
                                       p/default-assistant data)
         schema (get-in body [:output_config :format :schema])]
     (testing "it asks what to implement next, with the plan and the outline"
-      (is (str/starts-with? (get-in body [:system 0 :text]) "You help a developer who writes the code decide what to implement next."))
+      (is (str/starts-with? (role-prompt :coding (get-in body [:system 0 :text])) "You help a developer who writes the code decide what to implement next."))
       (is (str/includes? (str (:messages body)) "<plan path=\\\"docs/plan.md\\\">"))
       (is (str/includes? (str (:messages body)) "What should I implement next?")))
     (testing "the editor names the current step, so the model judges only that one"
@@ -237,3 +249,28 @@
     (testing "the reply names a done step and the next one by number, or null"
       (is (= ["done" "next" "text"] (:required schema))))))
 
+(deftest every-prompt-opens-with-the-principles
+  (doseq [[assistant by-role] (:recipes data)
+          role (keys by-role)]
+    (testing (str assistant " " role)
+      (is (= :ref/principles (first (get-in by-role [role :prompt]))))
+      (is (= (principles/block (assistants/stage assistant))
+             (subs (request/prompt-text (get by-role role) {:lens "principles"} (assistants/stage assistant) (:prompts data))
+                   0 (count (principles/block (assistants/stage assistant)))))))))
+
+(deftest no-prompt-file-lists-a-principle
+  (doseq [[file text] (:prompts data)
+          n (principles/names)]
+    (is (not (str/includes? text (str "- " n ":"))) (str file " lists " n))))
+
+(deftest a-review-of-a-document-names-a-principle-or-a-practice
+  (doseq [kind [:exploration :spec :plan]]
+    (let [review (request/build kind :review {:scope "whole" :read {:files []} :files [] :document "# D\n" :diff nil}
+                                p/default-assistant data)
+          system (get-in review [:body :system 0 :text])]
+      (testing (str kind ": a point's why is one of the labels")
+        (is (= (principles/labels kind)
+               (get-in review [:body :output_config :format :schema :properties :points :items :properties :why :enum]))))
+      (testing (str kind ": the prompt lists the stage's practices, with no marker left")
+        (is (str/includes? system (principles/practices-text kind)))
+        (is (not (str/includes? system "{{")))))))

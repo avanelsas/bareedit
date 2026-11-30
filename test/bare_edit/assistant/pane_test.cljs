@@ -301,7 +301,7 @@
                                                                 :stop-reason "end_turn" :sent {}}))]))))))
 
 (deftest a-review-in-the-pane
-  (let [points [(point "Simplicity" "Assumptions" "- A.") (point "Complecting" "Unknowns" "- B.")]
+  (let [points [(point "Simplicity" "Assumptions" "- A.") (point "Decomplecting" "Unknowns" "- B.")]
         h (fn [s] (page/page s (fn [_])))]
     (testing "while it runs, its points show as they come, and the answers wait"
       (let [running (h (reviewed (replied started) (take 1 points) false))]
@@ -312,7 +312,7 @@
           block (with-class done :div "points")]
       (testing "once it has ended, every point shows its label, its sentence and its suggestion"
         (is (str/includes? (text block) "2 points"))
-        (is (= ["SIMPLICITY" "COMPLECTING" "READY?"] (map text (with-class block :div "move"))))
+        (is (= ["SIMPLICITY" "DECOMPLECTING" "READY?"] (map text (with-class block :div "move"))))
         (is (= 2 (count (with-class block :div "suggestion pending")))))
       (testing "the footer names the answers, and the readiness checks end it, with their verdict"
         (is (= "yes all · no all · or by number, such as yes 2 3" (text (with-class block :div "points-foot"))))

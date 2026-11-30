@@ -19,7 +19,7 @@
   "A request body that names the schema of a talk reply, as a built one does."
   {:model "m"
    :output_config {:format {:type "json_schema"
-                            :schema (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) :exploration)}}})
+                            :schema (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) {:kind :exploration :stage :exploration})}}})
 
 (defn- with-api
   "Calls `f` with the address of a fake API, and stops the API after.

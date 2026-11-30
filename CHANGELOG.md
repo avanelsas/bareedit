@@ -9,6 +9,11 @@ the command's options and the keys may still change.
 
 ### Added
 
+- **The design principles of Clojure come first in every assistant.** Each call starts with
+  Simplicity, Decomplecting, Values not places, Composition over inheritance, Transparency,
+  Epochal time, and Data over functions over macros, with what to watch for at that stage.
+  A point of a review names one of them or a practice of the stage, with the same names in
+  every assistant.
 - **Keys for three commands:** Show docs (`Mod-i`), Evaluate file (`Mod-Alt-Enter`) and
   Toggle results column (`Alt-r`).
 - **Folders git ignores can be shown.** Name them under `:files :show` in the settings file,

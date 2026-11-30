@@ -2,7 +2,7 @@
 
 One JSON object in the given schema.
 
-- `points`: one item per point. `point` says it plainly, in one or two sentences. Each point has an `edit` to the document. When the answer is the developer's own thinking, the edit adds the question to "Open questions".
+- `points`: one item per point. `why` is the name of the principle or practice the point is about, exactly as written above. `point` says it plainly, in one or two sentences. Each point has an `edit` to the document. When the answer is the developer's own thinking, the edit adds the question to "Open questions".
 - No two points with overlapping `find` text.
 - Firm tone: name the weak point plainly. No praise.
 - For scope "whole": `checks` has one item for each of the readiness checks above, in their order, with `check` the check's words exactly as listed and `holds` true when it holds. Give no verdict of your own.

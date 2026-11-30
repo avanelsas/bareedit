@@ -56,7 +56,7 @@
 
 (def ^:private review
   "A whole review, as the model sends it."
-  "{\"points\": [{\"why\": \"Complecting\", \"point\": \"x ]\"}, {\"why\": \"Trade-offs\", \"point\": \"y\"}], \"readiness\": null}")
+  "{\"points\": [{\"why\": \"Decomplecting\", \"point\": \"x ]\"}, {\"why\": \"Trade-offs\", \"point\": \"y\"}], \"readiness\": null}")
 
 (deftest partial-review
   (testing "points become items one by one, as each one closes"

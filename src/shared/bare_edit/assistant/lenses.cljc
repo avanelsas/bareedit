@@ -3,10 +3,13 @@
   A review looks through one lens at a time, chosen by the word typed after `review`. A
   lens is a row here: its word, its title, the file that opens its prompt, and what it
   asks, a list of entries each with a name and what it asks of the code. The entries are
-  the one definition of the lens: the prompt lists them, a point of a review must name
-  one of them, and the pane shows them, so what the developer reads is what the model is
-  asked. A new lens is a new row, and a prompt file next to the others."
-  (:require [bare-edit.words :as words]
+  the one definition of the lens: a point of a review must name one of them, and the pane
+  shows them, so what the developer reads is what the model is asked. The prompt lists
+  them too, except the design principles, which every prompt opens with, see
+  [[bare-edit.assistant.principles/block]]. A new lens is a new row, and a prompt file next
+  to the others."
+  (:require [bare-edit.assistant.principles :as principles]
+            [bare-edit.words :as words]
             [clojure.string :as str]))
 
 (def lenses
@@ -18,27 +21,16 @@
   - `:prompt`, the file that opens its prompt, in `resources/assistant/`, where
     `{{ASKS}}` stands for its entries, see [[asks-text]]
   - `:asks`, its entries, each `{:name :asks}`: the name a point gives as its `why`, and
-    what it asks of the code"
+    what it asks of the code. An entry that is a design principle has `:principle` true,
+    and asks what the principle means, see [[bare-edit.assistant.principles/principles]]."
   [{:lens :principles :word "principles" :title "Clojure principles" :against "the Clojure principles"
     :prompt "coding-review-principles.txt"
-    :asks [{:name "Simplicity"
-            :asks "one role for each thing, with nothing braided in for convenience"}
-           {:name "Decomplecting"
-            :asks "things that change for different reasons pulled apart: policy and mechanism, what and when, I/O and transformation, validation and use"}
-           {:name "Values not places"
-            :asks "values passed along, not atoms, mutation or state hidden in closures"}
-           {:name "Composition over inheritance"
-            :asks "small functions and plain maps composed, not hierarchies, records or protocols where a function would do"}
-           {:name "Transparency"
-            :asks "what the code does visible from what it says: its names, its docstrings, and data it can be read from"}
-           {:name "Epochal time"
-            :asks "identity, state and time kept apart: a value at a time, and change as a new value, not a place updated"}
-           {:name "Data over functions over macros"
-            :asks "data where data will do, a function where it will not, and a macro only when nothing else can"}
-           {:name "Idioms"
-            :asks "Clojure written as Clojure is written: seq over (not (empty? x)), some->, destructuring, threading where it reads better, ! on a name with side effects, ? on a predicate"}
-           {:name "Names"
-            :asks "names that say what a thing is, not names that mislead, say too little, or name a place"}]}
+    :asks (into (vec (for [{:keys [name means]} principles/principles]
+                       {:name name :asks means :principle true}))
+                [{:name "Idioms"
+                  :asks "Clojure written as Clojure is written: seq over (not (empty? x)), some->, destructuring, threading where it reads better, ! on a name with side effects, ? on a predicate"}
+                 {:name "Names"
+                  :asks "names that say what a thing is, not names that mislead, say too little, or name a place"}])}
    {:lens :bugs :word "bugs" :title "bugs" :against "common bugs"
     :prompt "coding-review-bugs.txt"
     :asks [{:name "Inputs not handled"
@@ -83,10 +75,12 @@
   (mapv :name (:asks l)))
 
 (defn asks-text
-  "The entries of the lens `l`, described for a prompt, one line each.
-  Each line is a list item: the entry's name, then what it asks of the code."
+  "The entries of the lens `l` that its prompt lists, one line each.
+  Each line is a list item: the entry's name, then what it asks of the code. The design
+  principles are left out, since every prompt opens with them."
   [l]
-  (str/join "\n" (for [{:keys [name asks]} (:asks l)] (str "- " name ": " asks "."))))
+  (str/join "\n" (for [{:keys [name asks principle]} (:asks l) :when (not principle)]
+                   (str "- " name ": " asks "."))))
 
 (defn names-text
   "The names of the entries of the lens `l`, as a phrase, such as `simplicity, ... and names`."

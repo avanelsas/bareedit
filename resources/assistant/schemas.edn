@@ -2,8 +2,9 @@
 ;; :ref/edit, :ref/point, :ref/code-edit and :ref/experiment stand for the shapes of the same
 ;; name below. :ref/headings
 ;; stands for the section headings of the template of the call's kind of document, and
-;; :ref/checks for its readiness checks. :ref/whys stands for the names of the entries of
-;; the lens of a review of code.
+;; :ref/checks for its readiness checks. :ref/labels stands for the names a point of a
+;; review of that kind may give: the design principles and the kind's practices. :ref/whys
+;; stands for the names of the entries of the lens of a review of code.
 {:edit   {:type "object" :additionalProperties false
           :required ["section" "op" "find" "text"]
           :properties {:section {:type "string" :enum :ref/headings}
@@ -15,6 +16,11 @@
           :properties {:why   {:type "string"}
                        :point {:type "string"}
                        :edit  :ref/edit}}
+ :review-point {:type "object" :additionalProperties false
+                :required ["why" "point" "edit"]
+                :properties {:why   {:type "string" :enum :ref/labels}
+                             :point {:type "string"}
+                             :edit  :ref/edit}}
  :reply  {:type "object" :additionalProperties false
           :required ["move" "text" "suggestion"]
           :properties {:move       {:type "string"
@@ -28,7 +34,7 @@
                        :holds {:type "boolean"}}}
  :review {:type "object" :additionalProperties false
           :required ["points" "checks"]
-          :properties {:points {:type "array" :items :ref/point}
+          :properties {:points {:type "array" :items :ref/review-point}
                        :checks {:type "array" :items :ref/check}}}
  :experiment   {:type "object" :additionalProperties false
                 :required ["code" "why"]

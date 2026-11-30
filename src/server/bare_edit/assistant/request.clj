@@ -5,6 +5,7 @@
   the role of the call. One builder makes every request. It never branches on a
   kind or a role, so a new kind of call is a new recipe, not new code."
   (:require [bare-edit.assistant.lenses :as lenses]
+            [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
@@ -37,32 +38,38 @@
                                           (map :prompt lenses/lenses))]
                          [file (resource-text file)]))}))
 
-(defn prompt-files
-  "The files the system prompt of a call of `recipe` with `parts` is made of, in order.
-  They are the recipe's `:prompt`, where `:ref/lens` stands for the prompt of the lens the
-  `:lens` part names, see [[bare-edit.assistant.lenses/lenses]]."
-  [recipe parts]
-  (for [file (:prompt recipe)]
-    (if (= :ref/lens file)
-      (:prompt (lenses/lens (keyword (:lens parts))))
-      file)))
+(defn prompt-text
+  "The system prompt of a call of `recipe` with `parts`, before its markers are filled in.
+  It is made of the entries of the recipe's `:prompt`, in order, each trimmed, joined by a
+  blank line. A file name gives that file's text from `prompts`. `:ref/lens` gives the
+  prompt of the lens the `:lens` part names, see [[bare-edit.assistant.lenses/lenses]].
+  `:ref/principles` gives the design principles at the stage `stage`, see
+  [[bare-edit.assistant.principles/block]]."
+  [recipe parts stage prompts]
+  (str/join "\n\n" (for [entry (:prompt recipe)]
+                      (str/trim (cond (= :ref/principles entry) (principles/block stage)
+                                      (= :ref/lens entry) (get prompts (:prompt (lenses/lens (keyword (:lens parts)))))
+                                      :else (get prompts entry))))))
 
 (defn schema
-  "The reply schema named `schema-name` in `schemas`, for a document of the kind `kind`.
-  Every reference is filled in: `:ref/headings` becomes the section headings of the
-  kind's template, `:ref/checks` its readiness checks, `:ref/whys` the names of the
-  entries of the lens `lens` of a review of code, see [[bare-edit.assistant.lenses/names]],
-  and any other `:ref/name` the schema of that name."
-  ([schemas schema-name kind] (schema schemas schema-name kind nil))
-  ([schemas schema-name kind lens]
-   (walk/prewalk (fn [x]
-                   (cond
-                     (= x :ref/headings) (documents/headings kind)
-                     (= x :ref/checks) (documents/checks kind)
-                     (= x :ref/whys) (lenses/names lens)
-                     (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) kind lens)
-                     :else x))
-                 (get schemas schema-name))))
+  "The reply schema named `schema-name` in `schemas`, for the call `call`.
+  `call` holds the `:kind` of document, the `:stage` of the work and the `:lens` of a
+  review of code, each when the call has one. Every reference is filled in:
+  `:ref/headings` becomes the section headings of the kind's template, `:ref/checks` its
+  readiness checks, `:ref/labels` the names a point of a review at the stage may give, see
+  [[bare-edit.assistant.principles/labels]], `:ref/whys` the names of the entries of the
+  lens, see [[bare-edit.assistant.lenses/names]], and any other `:ref/name` the schema of
+  that name."
+  [schemas schema-name {:keys [kind stage lens] :as call}]
+  (walk/prewalk (fn [x]
+                  (cond
+                    (= x :ref/headings) (documents/headings kind)
+                    (= x :ref/checks) (documents/checks kind)
+                    (= x :ref/labels) (principles/labels stage)
+                    (= x :ref/whys) (lenses/names lens)
+                    (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) call)
+                    :else x))
+                (get schemas schema-name)))
 
 (defn schema-name
   "The name of the reply schema for a call of `recipe` with `parts`.
@@ -73,22 +80,24 @@
     (or (get schemas (get parts part)) (:schema recipe))))
 
 (defn system-prompt
-  "The system prompt `text` for a document of the kind `kind`, its markers filled in.
-  `{{SECTIONS}}` becomes the kind's sections, see [[bare-edit.documents/sections-text]],
-  `{{CHECKS}}` its readiness checks, see [[bare-edit.documents/checks-text]],
-  `{{LEVELS}}` the levels of a coding chat, see [[bare-edit.assistant.threads/levels-text]],
-  `{{STEP}}` how a plan's step is written, see [[bare-edit.plan/example-step]],
-  `{{STATUSES}}` the statuses a step can have, and `{{ASKS}}` the entries of the lens `lens` of a review of code, see
+  "The system prompt `text` for the call `call`, its markers filled in.
+  `call` is as for [[schema]]. `{{SECTIONS}}` becomes the kind's sections, see
+  [[bare-edit.documents/sections-text]], `{{CHECKS}}` its readiness checks, see
+  [[bare-edit.documents/checks-text]], `{{PRACTICES}}` the practices of the stage, see
+  [[bare-edit.assistant.principles/practices-text]], `{{LEVELS}}` the levels of a coding
+  chat, see [[bare-edit.assistant.threads/levels-text]], `{{STEP}}` how a plan's step is
+  written, see [[bare-edit.plan/example-step]], `{{STATUSES}}` the statuses a step can have,
+  and `{{ASKS}}` the entries of the lens that its prompt lists, see
   [[bare-edit.assistant.lenses/asks-text]]."
-  ([text kind] (system-prompt text kind nil))
-  ([text kind lens]
-   (-> text
-       (str/replace "{{SECTIONS}}" (documents/sections-text kind))
-       (str/replace "{{CHECKS}}" (documents/checks-text kind))
-       (str/replace "{{LEVELS}}" (threads/levels-text))
-       (str/replace "{{STEP}}" (plan/step-text plan/example-step))
-       (str/replace "{{STATUSES}}" (plan/statuses-text))
-       (str/replace "{{ASKS}}" (if lens (lenses/asks-text lens) "")))))
+  [text {:keys [kind stage lens]}]
+  (-> text
+      (str/replace "{{SECTIONS}}" (documents/sections-text kind))
+      (str/replace "{{CHECKS}}" (documents/checks-text kind))
+      (str/replace "{{PRACTICES}}" (principles/practices-text stage))
+      (str/replace "{{LEVELS}}" (threads/levels-text))
+      (str/replace "{{STEP}}" (plan/step-text plan/example-step))
+      (str/replace "{{STATUSES}}" (plan/statuses-text))
+      (str/replace "{{ASKS}}" (if lens (lenses/asks-text lens) ""))))
 
 (defn fill
   "The wording `template` with each `{name}` filled in from `values`.
@@ -182,8 +191,9 @@
   recipe names. `:talk` in `parts` holds the earlier messages, exactly as they were sent."
   [assistant role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
-        document (assistants/document assistant)
-        lens (some-> (:lens parts) keyword lenses/lens)
+        call {:kind  (assistants/document assistant)
+              :stage (assistants/stage assistant)
+              :lens  (some-> (:lens parts) keyword lenses/lens)}
         wording (:parts data)
         lacking (missing recipe parts wording)]
     (if (seq lacking)
@@ -195,11 +205,10 @@
                 :max_tokens    64000
                 :stream        true
                 :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (schema-name recipe parts) document lens)}}
+                                :format {:type "json_schema" :schema (schema schemas (schema-name recipe parts) call)}}
                 :fallbacks     "default"
                 :cache_control mark
                 :system        [{:type "text"
-                                 :text (system-prompt (str/join "\n\n" (map #(str/trim (get prompts %)) (prompt-files recipe parts)))
-                                                      document lens)
+                                 :text (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
                                  :cache_control mark}]
                 :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))

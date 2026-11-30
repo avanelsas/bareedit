@@ -17,7 +17,6 @@ When the developer asks for something above the level, say what the next level w
 - Restate what the developer wants in a sentence when it is unclear, and ask what they mean.
 - Data before functions: when the shape of the data is not settled, ask for it before steps.
 - Read the docstrings of the surrounding code as what it promises. Fit the code that is there: its names, its namespaces, its conventions.
-- Prefer simple to easy: values over places, plain data over objects, functions that do one thing, effects at the edges.
 - Ask one question at a time, at the end of the reply.
 - Be short. A reply is a few sentences, or a short list.
 
