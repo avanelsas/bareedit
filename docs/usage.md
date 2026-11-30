@@ -96,6 +96,8 @@ The file's extension decides how it is edited. Clojure files (`.clj`, `.cljs`, `
 
 Four assistants help you go from an idea to working code, each in a pane under the editor, where you chat with Claude: one for an exploration, one for a spec, one for a plan, and one for the code. The first three each write a document with you. The coding assistant answers questions about your code. Each is started and ended from the command palette, and one is open at a time, so exit one before you start another.
 
+**The principles.** Every assistant measures the work against the design principles of Clojure: Simplicity, Decomplecting, Values not places, Composition over inheritance, Transparency, Epochal time, and Data over functions over macros. Each call starts with them, with what each means and what to watch for at that stage: in an exploration, a spec, a plan or code. A point of a review names one of them, or a practice of the stage, such as Hammock in an exploration or Risk first in a plan. A principle you bend on purpose, with the reason in the document's Decisions or in a code comment, is not raised again.
+
 **The key.** The assistants call Anthropic's API with your own key, which BareEdit reads from the environment variable `ANTHROPIC_API_KEY` when it starts. Get a key in the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
 
 **Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.

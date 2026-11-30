@@ -309,7 +309,7 @@
     (testing "a fold under it shows what each asks, from the lens's data"
       (is (str/includes? (page s) "Show what each asks"))
       (let [open (:state (run s [:assistant-unfold [:asks (:t note)]]))]
-        (is (str/includes? (page open) "values passed along, not atoms, mutation or state hidden in closures"))
+        (is (str/includes? (page open) "Information is an immutable value, not a location that is updated"))
         (is (str/includes? (page open) "Show less")))))
   (testing "lenses lists the lenses, and what the default one asks"
     (let [s (:state (run (coding) [:assistant-send "lenses"]))]

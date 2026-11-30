@@ -12,6 +12,8 @@
 
   - `:title`, the assistant's name: the bar's title, and the name in its commands, see
     [[start-title]] and [[exit-title]]
+  - `:stage`, the stage of the work it helps with, which decides how the design principles
+    are put to it, see [[bare-edit.assistant.principles/stages]]
   - `:document`, the kind of document it is bound to, for a document assistant
   - `:opening`, the kind of the note a new session opens with
   - `:levels?`, for an assistant whose chat climbs the levels of
@@ -20,13 +22,18 @@
     sent with every call when they exist
   - `:documents`, for the coding assistant, the kinds of document its calls read at
     their default paths, see [[document-paths]]"
-  {:exploration {:title "Exploration assistant" :document :exploration :opening :opening}
-   :spec        {:title "Spec assistant"        :document :spec        :opening :spec-opening}
-   :plan        {:title "Plan assistant"        :document :plan        :opening :plan-opening}
-   :coding      {:title "Coding assistant"                             :opening :coding-opening
+  {:exploration {:title "Exploration assistant" :stage :exploration :document :exploration :opening :opening}
+   :spec        {:title "Spec assistant"        :stage :spec        :document :spec        :opening :spec-opening}
+   :plan        {:title "Plan assistant"        :stage :plan        :document :plan        :opening :plan-opening}
+   :coding      {:title "Coding assistant"      :stage :coding                             :opening :coding-opening
                  :levels? true
                  :documents [:spec :plan]
                  :deps ["deps.edn" "bb.edn" "shadow-cljs.edn" "package.json"]}})
+
+(defn stage
+  "The stage of the work the assistant `assistant` helps with."
+  [assistant]
+  (get-in assistants [assistant :stage]))
 
 (defn document
   "The kind of document the assistant `assistant` is bound to, or `nil`."

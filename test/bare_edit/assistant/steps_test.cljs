@@ -337,7 +337,7 @@
 
 (def ^:private point-a
   "A review point that replaces the idea's first word."
-  {:why "Complecting" :point "Two goals in one."
+  {:why "Decomplecting" :point "Two goals in one."
    :edit {:section "The idea as first stated" :op "replace" :find "Flashcards" :text "Cards"}})
 
 (def ^:private point-b
@@ -369,7 +369,7 @@
           a (:assistant s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
-        (is (= [:review "Complecting" "Two goals in one."] ((juxt :source :why :point) sa)))
+        (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :source :why :point) sa)))
         (is (= {:call (:id req) :checks [{:check "The problem is stable" :holds false}]}
                (select-keys (talk/latest-review a) [:call :checks])))
         (is (= [(:id sa) (:id sb)] (talk/points-of a (:id req)))))
