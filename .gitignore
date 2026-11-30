@@ -1,6 +1,7 @@
 node_modules/
 .shadow-cljs/
 .cpcache/
+.nrepl-port
 out/
 resources/public/js/
 # a throwaway experiment, kept on disk only

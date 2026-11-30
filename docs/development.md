@@ -27,6 +27,13 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 | Build the jar, or install it in `~/.m2` | `bb jar`, `bb install` |
 | Build the read-only demo for GitHub Pages into `target/github-pages-demo` | `bb github-pages-demo` |
 
+## REPL
+
+The server and the browser app run on different runtimes, so each needs its own REPL.
+
+- **Server and shared code** (`src/server`, `src/shared`) run on Babashka. Start its nREPL in the clone with `bb nrepl-server 0`. It picks a free port and writes it to `.nrepl-port`, where BareEdit finds it. It reads `bb.edn`, so `babashka.fs`, `babashka.process` and http-kit are there. A JVM nREPL started from `deps.edn` cannot load the server code, since that file is only for the browser build.
+- **Browser code** (`src/app`, `src/shared`) is ClojureScript. Run `npx shadow-cljs watch app`. It writes the bundle to `resources/public/js`, which `bb start` serves, so the editor started from the clone is the JavaScript runtime that connects, and reloads each change.
+
 ## Layout
 
 - `src/server` holds the Babashka server.
