@@ -12,8 +12,8 @@
     when it sent no earlier one
   - `:replies`, one for each call that ended: `{:t :call :message :content :usage
     :stop-reason :stopped}`, with `:message` the newest message exactly as the server
-    sent it, and `:content` the content blocks exactly as returned, or `{:t :call :error}`
-    when the call failed
+    sent it, and `:content` the content blocks exactly as returned, and `:problem` when the
+    reply could not be used, or `{:t :call :error}` when the call failed
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
   - `:reviews`, `{:t :id :call :checks :principles}` for each review that ended, with
@@ -248,13 +248,21 @@
 
 ;; ── The talk sent to the model ─────────────────────────────────────────
 
+(defn usable?
+  "Whether the reply `reply` can be used: it is there, did not fail, and has no `:problem`.
+  A reply has a problem when it does not fit its schema, or when the API reported an error
+  while it arrived."
+  [reply]
+  (and (some? reply) (nil? (:error reply)) (nil? (:problem reply))))
+
 (defn talk-calls
-  "The calls of the talk recipe in `session` that ended with a reply, in order.
-  A failed call is left out, because the model never saw it answered."
+  "The calls of the talk recipe in `session` that ended with a reply that is [[usable?]].
+  A failed call is left out, because the model never saw it answered. So is a call whose
+  reply has a problem, because sending it again would show the model a broken answer as
+  its own. They come in order."
   [session]
   (filter (fn [call]
-            (let [reply (reply-of session (:id call))]
-              (and (= :talk (:recipe call)) reply (nil? (:error reply)))))
+            (and (= :talk (:recipe call)) (usable? (reply-of session (:id call)))))
           (:calls session)))
 
 (defn- index-of

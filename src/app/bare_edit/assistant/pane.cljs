@@ -348,6 +348,12 @@
               (notes/text n)
               (when (= :request (:kind n))
                 (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)]) dispatch))
+              (when (= :unusable (:kind n))
+                (let [open? (contains? unfolded [:why (:call n)])]
+                  [:div
+                   (when open? [:div {:class "detail"} (:problem (talk/reply-of a (:call n)))])
+                   [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:why (:call n)]]))}
+                    (if open? "Show less" "Show why")]]))
               (when (= :reviewing (:kind n))
                 (let [open? (contains? unfolded [:asks (:t n)])]
                   [:div

@@ -32,6 +32,12 @@
     {:kind :closed :path "docs/e.md" :for :talk}                 "Open docs/e.md to go on."
     {:kind :closed :path "docs/e.md" :for :accept}               "Open docs/e.md to accept a suggestion."
     {:kind :error :message "The service is busy."}               "The service is busy."
+    {:kind :unusable :call 4 :recipe :talk}
+    "The reply could not be used, so it is left out of our chat. Try again."
+    {:kind :unusable :call 4 :recipe :exit-check}
+    "The check before you go could not be used, so the exit goes on without it."
+    {:kind :unusable :call 4 :recipe :review}
+    "The reply could not be used. Run it again."
     {:kind :exit-question :pending 3 :new 2}
     "3 suggestions are pending, 2 of them new from our chat. Type discard to reject them and exit, or answer them first."
     {:kind :exit-question :pending 1 :new 0}
@@ -47,6 +53,7 @@
     :error        :error
     :closed       :error
     :not-answered :problem
+    :unusable     :problem
     :no-file      :problem
     :accepted     :info
     :privacy      :info))

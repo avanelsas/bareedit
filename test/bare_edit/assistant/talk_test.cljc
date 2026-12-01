@@ -59,6 +59,19 @@
     (let [failed (-> session (update :calls conj (call 4 1)) (update :replies conj {:t 40 :call 4 :error "busy"}))]
       (is (nil? (talk/running failed)))
       (is (= [1 2 3] (map :id (talk/talk-calls failed))))))
+  (testing "a reply is usable when it is there, did not fail and has no problem"
+    (is (talk/usable? (reply 1 1000)))
+    (are [r] (not (talk/usable? r))
+      nil
+      {:call 4 :error "busy"}
+      (assoc (reply 4 4000) :problem "The reply does not have the expected shape: {")))
+  (testing "a reply with a problem ends its call, and is left out of the talk"
+    (let [unfit (-> session
+                    (update :calls conj (call 4 1))
+                    (update :replies conj (assoc (reply 4 4000) :problem "The reply does not have the expected shape: {")))]
+      (is (nil? (talk/running unfit)))
+      (is (= [1 2 3] (map :id (talk/talk-calls unfit))))
+      (is (= 16 (:input (talk/usage unfit))))))
   (testing "the files read now follow read and forget, in the order of their latest read"
     (is (= ["b.md"] (talk/files-now (:reads session))))
     (is (= ["b.md" "a.md"] (talk/files-now (conj (:reads session) {:t 4 :op :read :path "a.md"}))))))

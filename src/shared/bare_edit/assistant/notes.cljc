@@ -97,7 +97,9 @@
   - `:not-connected` and `:stopped`
   - `:exit-question`, with the number of suggestions still `:pending` and how many of
     them are `:new` from the exit check
-  - `:problem` and `:error`, with the server's `:message`"
+  - `:problem` and `:error`, with the server's `:message`
+  - `:unusable`, the reply of the `:call` of `:recipe` could not be used. Why is the
+    reply's `:problem`, which the pane shows under the note"
   [{:keys [kind ids path paths message section find reason document level pattern from to] :as note}]
   (case kind
     :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."
@@ -197,7 +199,11 @@
                           (when (pos? k) (str ", " k " of them new from our chat"))
                           ". Type discard to reject " (if (= 1 n) "it" "them")
                           " and exit, or answer " (if (= 1 n) "it" "them") " first."))
-    (:problem :error) message))
+    (:problem :error) message
+    :unusable      (case (:recipe note)
+                     :talk       "The reply could not be used, so it is left out of our chat. Try again."
+                     :exit-check "The check before you go could not be used, so the exit goes on without it."
+                     "The reply could not be used. Run it again.")))
 
 (defn tone
   "How the note `note` reads: `:error`, `:problem` or `:info`.
@@ -205,7 +211,7 @@
   [{:keys [kind]}]
   (case kind
     (:error :closed :not-connected)                       :error
-    (:problem :not-answered :unplaced :skipped :no-file
+    (:problem :unusable :not-answered :unplaced :skipped :no-file
      :not-reading :never-send :renamed-away
      :experiment-defines :experiment-never-send)          :problem
     :info))

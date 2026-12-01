@@ -270,6 +270,27 @@
                                           (fn [_])))
                          "no longer kept")))))
 
+(deftest a-reply-that-could-not-be-used
+  (let [{:keys [state req]} (streaming started "Hi")
+        why "The reply does not have the expected shape: {\"move\""
+        s (:state (run state (message (p/reply (:id req) :ok {:value nil :problem why
+                                                              :message {} :content [] :usage {}
+                                                              :stop-reason "end_turn" :sent {}}))))
+        events (atom [])
+        h (page/page s #(swap! events conj %))]
+    (testing "the note says what happens next, and why is folded under it"
+      (is (str/includes? (text h) "The reply could not be used, so it is left out of our chat. Try again."))
+      (is (not (str/includes? (text h) why)))
+      (is (str/includes? (text h) "Show why")))
+    (testing "a click on the fold unfolds why, and the whole message shows"
+      (let [fold (first (filter #(= "Show why" (text %)) (with-class h :span "fold")))]
+        ((:on-click (second fold)) nil)
+        (let [[e] @events
+              h2 (page/page (:state (run s e)) (fn [_]))]
+          (is (= [:assistant-unfold [:why (:id req)]] e))
+          (is (str/includes? (text (with-class h2 :div "detail")) why))
+          (is (str/includes? (text h2) "Show less")))))))
+
 (deftest the-cost-line
   (let [prices {:input 4.0 :output 20.0 :cache-read 0.2 :cache-write 5.0 :cache-write-1h 8.0}]
     (are [usage words] (= words (pane/cost-text usage prices))
