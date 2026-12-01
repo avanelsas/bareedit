@@ -97,9 +97,11 @@
   (update r :fx conj [:focus-assistant]))
 
 (defn- end
-  "Returns the result `r` with the session and its pane gone."
+  "Returns the result `r` with the session, its pane and the questions about its experiments gone."
   [r]
-  (steps/change r assoc :assistant nil :assistant-pane nil))
+  (steps/change r #(-> %
+                       (assoc :assistant nil :assistant-pane nil)
+                       (update :questions (fn [qs] (filterv (fn [q] (not= :experiment (:kind q))) qs))))))
 
 (defn- close-session
   "Returns the result `r` with the session ended.
@@ -121,11 +123,6 @@
   "The call with the id `id` in the session `a`, or `nil`."
   [a id]
   (first (filter #(= id (:id %)) (:calls a))))
-
-(defn- suggestion
-  "The suggestion with the id `id` in the session `a`, or `nil`."
-  [a id]
-  (first (filter #(= id (:id %)) (:suggestions a))))
 
 (defn- move-suggestion
   "The id of the suggestion that the move of the call `call-id` made in the session `a`, or `nil`."
@@ -538,7 +535,7 @@
   code, or whose file is in no tab, gets a note that says why."
   [{s :state :as r} id]
   (let [a (:assistant s)
-        sugg (first (filter #(= id (:id %)) (:suggestions a)))
+        sugg (talk/suggestion a id)
         file (:file sugg)
         buffer (when (string? file) (session/buffer-of s file))
         state (session/state-of s file)
@@ -982,9 +979,29 @@
           (note :running-experiment {:id (:id sugg)})
           (steps/send :scratch-ns {:path file :text (editor/text state)} {:experiment (:id sugg)})))))
 
+(defn- confirm-experiment
+  "Returns the result `r` with a question that shows the code of the experiment `sugg`.
+  The experiment runs only when the question is answered with `:run`, see [[run-experiment]].
+  Until then it stays pending. Without its file in a tab, a note says so, and no question
+  is asked."
+  [{s :state :as r} sugg]
+  (if (session/state-of s (:file sugg))
+    (steps/change r steps/ask {:kind :experiment :experiment (:id sugg)})
+    (note r :closed {:path (:file sugg) :for :run})))
+
+(defmethod steps/answer :experiment [{s :state :as r} {:keys [experiment]} choice]
+  (let [a (:assistant s)
+        sugg (talk/suggestion a experiment)
+        status (some->> sugg (talk/suggestion-status a))
+        why (why-not experiment status :run :accepted)]
+    (cond
+      (= :cancel choice) r
+      why                (note r :not-answered why)
+      :else              (run-experiment r sugg))))
+
 (defmethod steps/on-reply :scratch-ns [{s :state :as r} req {:keys [status message ns form]}]
   (let [a (:assistant s)
-        sugg (first (filter #(= (:experiment req) (:id %)) (:suggestions a)))
+        sugg (talk/suggestion a (:experiment req))
         path (:path req)]
     (cond
       (or (nil? a) (nil? sugg)) r
@@ -1058,41 +1075,55 @@
     :pending (mapv (comp :id :suggestion) (talk/pending a))
     ids))
 
-(defn- answer-ids-of
-  "Returns the result `r` after the answer `meaning`, `{:answer :ids}` or `{:answer :which}`.
-  Each id that cannot take the answer gets a note that says why. Accepting needs each
-  suggestion's file in a tab."
-  [{s :state :as r} {:keys [answer] :as meaning}]
-  (let [a (:assistant s)
-        ids (answer-ids a meaning)]
+(defn- answered
+  "What the answer `meaning` does in the session `a`, as data.
+  `meaning` is `{:answer :ids}` or `{:answer :which}`. It returns `{:note kind}` when it
+  names no suggestion, or else `{:refused :rejected :edits :runs}`, each a vector: the
+  `:not-answered` notes of the ids that cannot take it, the ids it rejects, the edits it
+  accepts, each `{:suggestion :range}`, and the experiments it accepts."
+  [a {:keys [answer] :as meaning}]
+  (let [ids (answer-ids a meaning)]
     (if (keyword? ids)
-      (note r ids)
+      {:note ids}
       (let [checked (for [id ids
-                          :let [sugg (suggestion a id)
+                          :let [sugg (talk/suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
                       {:id id :suggestion sugg :status st :why (why-not id st (:op sugg) answer)})
             ok (remove :why checked)
-            r (reduce #(note %1 :not-answered (:why %2)) r (filter :why checked))]
-        (cond
-          (empty? ok)            r
-          (= :rejected answer)   (reject r (map :id ok))
-          :else
-          (let [{runs true edits false} (group-by #(= :run (:op (:suggestion %))) ok)]
-            (cond-> r
-              (seq edits) (accept (for [{:keys [suggestion status]} edits]
-                                    {:suggestion suggestion :range (:range status)}))
-              (seq runs)  (#(reduce run-experiment % (map :suggestion runs))))))))))
+            accepted (if (= :accepted answer) ok [])
+            {runs true edits false} (group-by #(= :run (:op (:suggestion %))) accepted)]
+        {:refused (vec (keep :why checked))
+         :rejected (if (= :rejected answer) (mapv :id ok) [])
+         :edits (vec (for [{:keys [suggestion status]} edits] {:suggestion suggestion :range (:range status)}))
+         :runs (mapv :suggestion runs)}))))
+
+(defn- apply-answer
+  "Returns the result `r` after the answer described by `outcome`, see [[answered]].
+  Accepting an edit needs its file in a tab. An accepted experiment does not run yet: it
+  is shown first, see [[confirm-experiment]]."
+  [r {kind :note :keys [refused rejected edits runs]}]
+  (if kind
+    (note r kind)
+    (as-> (reduce #(note %1 :not-answered %2) r refused) r
+      (cond-> r
+        (seq rejected) (reject rejected)
+        (seq edits)    (accept edits))
+      (reduce confirm-experiment r runs))))
 
 (defn- answer-suggestions
-  "Returns the result `r` after the answer `meaning`, see [[answer-ids-of]].
+  "Returns the result `r` after the answer `meaning`, see [[answered]].
   An answer with `:said`, a bare yes or no to the latest reply, then goes to the model as
   the next turn, so the talk goes on. It does so only while no call runs: a queued word
-  would go out after the next reply, against that reply's suggestion. An answer with
-  `:exit`, a `discard` after the exit question, closes the session after it."
-  [{s :state :as r} meaning]
-  (cond-> (answer-ids-of r meaning)
-    (and (:said meaning) (not (talk/running (:assistant s)))) (say (:said meaning))
-    (:exit meaning) close-session))
+  would go out after the next reply, against that reply's suggestion. A yes that accepts
+  an experiment does not go: the experiment waits for its code to be confirmed, and its
+  result goes with the next message. An answer with `:exit`, a `discard` after the exit
+  question, closes the session after it."
+  [{s :state :as r} {:keys [said exit] :as meaning}]
+  (let [a (:assistant s)
+        outcome (answered a meaning)]
+    (cond-> (apply-answer r outcome)
+      (and said (empty? (:runs outcome)) (not (talk/running a))) (say said)
+      exit close-session)))
 
 ;; ── Controls ───────────────────────────────────────────────────────────
 
@@ -1232,7 +1263,7 @@
 (defmethod steps/step :assistant-goto [{s :state :as r} [_ id]]
   ;; where its start is now, also for a stale suggestion, as its chip in the file
   (let [a (:assistant s)
-        sugg (suggestion a id)
+        sugg (talk/suggestion a id)
         path (:file sugg)
         from (some-> sugg (anchors/point-now (talk/changes-of a path)))
         st (session/file-state s path)]

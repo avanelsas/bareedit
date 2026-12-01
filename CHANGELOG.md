@@ -9,6 +9,9 @@ the command's options and the keys may still change.
 
 ### Security
 
+- **An experiment runs only after its code is shown.** `yes` opens a dialog with the whole
+  code, its warnings and the rights it runs with, and only Run runs it. A bare `yes` no longer
+  goes to the model as well.
 - **Experiments are guarded better.** The pane now also warns when an experiment may read a
   file, reach the network, read the environment or evaluate code it builds, and says that
   its result goes to the model. An experiment that names a file matching `:never-send` is

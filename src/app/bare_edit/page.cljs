@@ -79,6 +79,9 @@
                    (steps/question-problem s question) dispatch
                    (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
+      :experiment
+      (pane/experiment-dialog (:assistant s) (:experiment question) #(dispatch [:answer %]))
+
       nil)))
 
 (def palette-size
