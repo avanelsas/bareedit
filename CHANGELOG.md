@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-01
+
+Experiments now run only after their whole code is shown in a dialog, and they and never-send
+guard better against secrets leaving the machine. A reply that could not be used is no longer
+sent to the model again.
+
 ### Security
 
 - **An experiment runs only after its code is shown.** `yes` opens a dialog with the whole
@@ -185,7 +191,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.1
 [0.6.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.0
 [0.5.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.5.0
 [0.4.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.4.0
