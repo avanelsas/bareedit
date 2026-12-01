@@ -905,16 +905,17 @@
     (not stopped?) finish-exit))
 
 (defn- ended
-  "Returns the result `r` after the call `call` ended well with `reply`.
+  "Returns the result `r` after the call `call` ended with `reply`, and did not fail.
   The reply becomes a fact, then what follows from it by the call's recipe, see
-  [[completed]]. A problem and a stop are noted. The scratch of the call is dropped, and
-  the request as sent is kept as the last one, with the call it belongs to."
+  [[completed]]. A reply with a problem is noted as one that could not be used, and a stop
+  is noted. The scratch of the call is dropped, and the request as sent is kept as the
+  last one, with the call it belongs to."
   [r call {:keys [value problem stopped sent] :as reply}]
   (let [id (:id call)]
     (-> r
-        (add :replies (assoc (select-keys reply [:message :content :usage :stop-reason])
+        (add :replies (assoc (select-keys reply [:message :content :usage :stop-reason :problem])
                              :call id :stopped (true? stopped)))
-        (cond-> problem (note :problem {:message problem})
+        (cond-> problem (note :unusable {:call id :recipe (:recipe call)})
                 stopped (note :stopped))
         (completed call value (true? stopped))
         ;; an exit check may have closed the session

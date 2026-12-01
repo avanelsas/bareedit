@@ -229,6 +229,25 @@
         (is (nil? (talk/running a2)))
         (is (:error (last (:replies a2))))))))
 
+(deftest a-reply-that-does-not-fit
+  (let [s (:state (started connected))
+        r (run s [:assistant-send "Hi"])
+        req (request-of r :assistant/call)
+        problem "The reply does not have the expected shape: {\"move\""
+        a (get-in (run (:state r) (reply-to req :ok {:value nil :problem problem
+                                                     :message {:role "user" :content []} :content []
+                                                     :usage {:input 10 :output 5} :stop-reason "end_turn"
+                                                     :sent {}}))
+                  [:state :assistant])]
+    (testing "the reply is a fact that keeps its problem and its usage, and the problem is noted"
+      (is (nil? (talk/running a)))
+      (is (= problem (:problem (last (:replies a)))))
+      (is (= 5 (:output (talk/usage a))))
+      (is (= {:kind :unusable :call (:id req) :recipe :talk} (dissoc (last (:notes a)) :t))))
+    (testing "the next call does not send it again"
+      (let [req2 (request-of (run (assoc s :assistant a) [:assistant-send "Again"]) :assistant/call)]
+        (is (= [] (get-in req2 [:parts :talk])))))))
+
 (deftest a-suggestion-that-cannot-be-placed
   (let [s (:state (replied (:state (started connected)) "Hi"
                            {:section "The problem" :op "replace" :find "nowhere" :text "x"}))

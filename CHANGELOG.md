@@ -22,6 +22,13 @@ the command's options and the keys may still change.
 - **More files are never sent by default:** SSH keys, keystores, `.netrc`, `.npmrc`,
   `.pgpass` and KeePass files.
 
+### Fixed
+
+- **A reply that could not be used is not sent to the model again.** Before, later calls
+  sent it back as the model's own answer. The pane now says that the reply could not be
+  used and what happens next, with why folded under Show why. Its tokens still count in the
+  cost line.
+
 ## [0.6.0] - 2026-11-30
 
 Every assistant now measures the work against the design principles of Clojure: they open every
