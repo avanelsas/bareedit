@@ -70,8 +70,8 @@
                  (message (p/event :assistant/suggestion {:call call :suggestion suggestion}))
                  (message (p/reply (:id req) :ok {:value {:move "restate" :text "So you want cards."
                                                           :suggestion suggestion}
-                                                  :message {} :content [] :usage {}
-                                                  :stop-reason "end_turn" :sent {}}))))))
+                                                  :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
+                                                  :stop-reason :end :sent {}}))))))
 
 (defn- answered
   "The state after a bare `yes` from the state `s`, which also goes to the model, and its reply."
@@ -79,8 +79,8 @@
   (let [r (run s [:assistant-send "yes"])
         req (request-of r :assistant/call)]
     (:state (run (:state r) (message (p/reply (:id req) :ok {:value {:move "ask" :text "Who?" :suggestion nil}
-                                                             :message {} :content [] :usage {}
-                                                             :stop-reason "end_turn" :sent {}}))))))
+                                                             :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
+                                                             :stop-reason :end :sent {}}))))))
 
 ;; ── The transcript ─────────────────────────────────────────────────────
 
@@ -104,8 +104,8 @@
                 (:assistant (:state (run state
                                          (message (p/event :assistant/suggestion {:call call :suggestion unplaceable}))
                                          (message (p/reply (:id req) :ok {:value {:move "ask" :text "Why?" :suggestion unplaceable}
-                                                                          :message {} :content [] :usage {}
-                                                                          :stop-reason "end_turn" :sent {}}))))))]
+                                                                          :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
+                                                                          :stop-reason :end :sent {}}))))))]
       (is (= [:note :note :said :reply :note] (map :row rows)))
       (is (= :unplaced (get-in (last rows) [:note :kind])))))
   (testing "a bare yes is noted after the reply, then goes on as the next turn"
@@ -274,8 +274,8 @@
   (let [{:keys [state req]} (streaming started "Hi")
         why "The reply does not have the expected shape: {\"move\""
         s (:state (run state (message (p/reply (:id req) :ok {:value nil :problem why
-                                                              :message {} :content [] :usage {}
-                                                              :stop-reason "end_turn" :sent {}}))))
+                                                              :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
+                                                              :stop-reason :end :sent {}}))))
         events (atom [])
         h (page/page s #(swap! events conj %))]
     (testing "the note says what happens next, and why is folded under it"
@@ -321,8 +321,8 @@
                                                                        :principles [{:principle "Simplicity" :state "holds" :note ""}
                                                                                     {:principle "Values not places" :state "concern" :note "Cards are updated in place."}
                                                                                     {:principle "Epochal time" :state "bent" :note "Decisions: one reader only."}]}
-                                                                :message {} :content [] :usage {:input 1000 :output 200}
-                                                                :stop-reason "end_turn" :sent {}}))]))))))
+                                                                :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {:input 1000 :output 200}
+                                                                :stop-reason :end :sent {}}))]))))))
 
 (deftest a-review-in-the-pane
   (let [points [(point "Simplicity" "Assumptions" "- A.") (point "Decomplecting" "Unknowns" "- B.")]

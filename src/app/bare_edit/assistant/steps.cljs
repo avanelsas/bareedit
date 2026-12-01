@@ -169,7 +169,7 @@
 (defn- talk-parts
   "The parts of a talk call that says `text`, from what [[call-model]] gives."
   [text {:keys [a from document files]}]
-  {:talk     (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+  {:talk     (vec (talk/earlier-turns a {:prompt :talk :from from} identity))
    :result   (talk/last-result a)
    :text     text
    :read     {:files files}
@@ -273,7 +273,7 @@
   [s text scope {:keys [a from files]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/level a (:id thread)))]
-    (merge {:talk        (vec (talk/earlier-messages a {:prompt :talk :from from} identity))
+    (merge {:talk        (vec (talk/earlier-turns a {:prompt :talk :from from} identity))
             :result      (talk/last-result a)
             :text        text
             :level       (:title level)
@@ -695,7 +695,7 @@
           :else
           (call-model r :exit-check
                       (fn [{:keys [a from document]}]
-                        {:talk     (vec (talk/earlier-messages a {:prompt :exit-check :from from} identity))
+                        {:talk     (vec (talk/earlier-turns a {:prompt :exit-check :from from} identity))
                          :document document
                          :pending  (pending-part a)})
                       nil))))))
@@ -913,7 +913,7 @@
   [r call {:keys [value problem stopped sent] :as reply}]
   (let [id (:id call)]
     (-> r
-        (add :replies (assoc (select-keys reply [:message :content :usage :stop-reason :problem])
+        (add :replies (assoc (select-keys reply [:asked :answered :usage :stop-reason :problem])
                              :call id :stopped (true? stopped)))
         (cond-> problem (note :unusable {:call id :recipe (:recipe call)})
                 stopped (note :stopped))

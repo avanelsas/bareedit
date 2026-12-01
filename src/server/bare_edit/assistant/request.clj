@@ -155,20 +155,33 @@
                                             (:no-pending wording))})
         (fill template (if (map? v) v {k v}))))))
 
-(defn newest-message
-  "The newest message of a call, from the values in `parts`, worded by `wording`.
-  It has one text block for each of the parts `names` that is there, in order."
+(defn asked
+  "The newest turn of a call, from the values in `parts`, worded by `wording`.
+  Returns `{:role :user :texts}`, with one text for each of the parts `names` that is
+  there, in order."
   [names parts wording]
-  {:role "user"
-   :content (vec (for [k names
-                       :let [text (part-text wording k (get parts k))]
-                       :when text]
-                   {:type "text" :text text}))})
+  {:role  :user
+   :texts (vec (for [k names
+                     :let [text (part-text wording k (get parts k))]
+                     :when text]
+                 text))})
+
+(defn message
+  "The API message of the turn `turn`, as the talk holds it.
+  A developer's turn, `{:role :user :texts}`, gives one text block for each text. A reply,
+  `{:role :assistant :text :provider-data}`, gives the content blocks its provider data
+  holds, exactly as the API returned them, or one text block with its text when it has
+  none. That text is the whole text of the reply, so a reply that came as several text
+  blocks goes as one."
+  [{:keys [role texts text provider-data]}]
+  (case role
+    :user      {:role "user" :content (mapv (fn [t] {:type "text" :text t}) texts)}
+    :assistant {:role "assistant" :content (or (:content provider-data) [{:type "text" :text text}])}))
 
 (defn missing
   "The parts that the recipe `recipe` names and `parts` lacks, as keywords.
   A part whose wording in `wording` has nothing to fill in needs no value. `:talk` is
-  needed when the recipe sends the earlier messages."
+  needed when the recipe sends the earlier turns."
   [recipe parts wording]
   (vec (concat (for [k (:parts recipe)
                      :when (and (not (fixed? (get wording k))) (not (contains? parts k)))]
@@ -188,9 +201,9 @@
   values of the call. The schema and the prompt are filled from the assistant's kind of
   document. `settings` are the assistant's settings, and `data` is what [[load-data]]
   gives. Returns
-  `{:body :message}`: the body to send, and the newest message as it was sent, which later
-  calls send again unchanged. Returns `{:missing [...]}` when `parts` lacks a part the
-  recipe names. `:talk` in `parts` holds the earlier messages, exactly as they were sent."
+  `{:body :asked}`: the body to send, and the newest turn, see [[asked]], which later
+  calls send again. Returns `{:missing [...]}` when `parts` lacks a part the recipe names.
+  `:talk` in `parts` holds the earlier turns, each made into its message, see [[message]]."
   [assistant role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)
@@ -200,9 +213,9 @@
         lacking (missing recipe parts wording)]
     (if (seq lacking)
       {:missing lacking}
-      (let [message (newest-message (:parts recipe) parts wording)
+      (let [newest (asked (:parts recipe) parts wording)
             mark (cache-mark cache-ttl)]
-        {:message message
+        {:asked newest
          :body {:model         model
                 :max_tokens    64000
                 :stream        true
@@ -213,4 +226,5 @@
                 :system        [{:type "text"
                                  :text (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
                                  :cache_control mark}]
-                :messages      (conj (vec (mapcat #(get parts %) (:prefix recipe))) message)}}))))
+                :messages      (conj (mapv message (mapcat #(get parts %) (:prefix recipe)))
+                                     (message newest))}}))))

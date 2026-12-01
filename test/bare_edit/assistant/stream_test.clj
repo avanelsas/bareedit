@@ -49,13 +49,22 @@
       (is (= (:text value) (str/join (keep #(when (= :assistant/text (:event %)) (:text %)) events))))
       (is (= 1 (count (filter #(= :assistant/suggestion-follows (:event %)) events))))
       (is (= {:event :assistant/suggestion :suggestion (:suggestion value)} (last events))))
-    (testing "the content blocks are kept as returned, the thinking block with its signature"
-      (is (= ["thinking" "text"] (map :type (:content result))))
-      (is (seq (:signature (first (:content result))))))
-    (testing "the usage uses the price keys, and the stop reason is kept"
+    (testing "the answer holds the reply's text, and its content blocks as returned, the thinking block with its signature"
+      (is (= :assistant (get-in result [:answered :role])))
+      (is (= value (json/parse-string (get-in result [:answered :text]) true)))
+      (is (= ["thinking" "text"] (map :type (get-in result [:answered :provider-data :content]))))
+      (is (seq (:signature (first (get-in result [:answered :provider-data :content]))))))
+    (testing "the usage uses the price keys, and the reply ended by itself"
       (is (= #{:input :cache-read :cache-write :cache-write-1h :output} (set (keys (:usage result)))))
       (is (pos? (get-in result [:usage :output])))
-      (is (= "end_turn" (:stop-reason result))))))
+      (is (= :end (:stop-reason result))))))
+
+(deftest why-a-reply-ended
+  (let [ended #(:stop-reason (stream/result (first (stream/step (stream/start [] {}) {:type "message_delta" :delta {:stop_reason %}}))))]
+    (is (= :end (ended "end_turn")))
+    (is (= :limit (ended "max_tokens")))
+    (is (= :end (ended "refusal")))
+    (is (nil? (:stop-reason (stream/result (stream/start [] {})))))))
 
 (deftest a-review
   (let [{:keys [events result]} (read-all :review (fixture "review"))

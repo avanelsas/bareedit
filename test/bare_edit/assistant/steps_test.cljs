@@ -82,10 +82,10 @@
                      [(event id :assistant/suggestion-follows {})
                       (event id :assistant/suggestion {:suggestion suggestion})])
                    [(reply-to req :ok {:value value
-                                       :message {:role "user" :content [{:type "text" :text text}]}
-                                       :content [{:type "text" :text "{}"}]
+                                       :asked {:role :user :texts [text]}
+                                       :answered {:role :assistant :text "{}" :provider-data {:content [{:type "text" :text "{}"}]}}
                                        :usage {:input 4 :output 100}
-                                       :stop-reason "end_turn"
+                                       :stop-reason :end
                                        :sent {:model "m"}})]))))
 
 (defn- answered
@@ -95,8 +95,8 @@
   (let [r (run s [:assistant-send word])
         req (request-of r :assistant/call)]
     (:state (run (:state r) (reply-to req :ok {:value {:move "ask" :text "Who has it?" :suggestion nil}
-                                               :message {:role "user" :content []} :content []
-                                               :usage {} :stop-reason "end_turn" :sent {}})))))
+                                               :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                               :usage {} :stop-reason :end :sent {}})))))
 
 ;; ── Start and continue ─────────────────────────────────────────────────
 
@@ -173,7 +173,7 @@
         (is (= {:role :assistant :move :restate :text "So you want cards." :suggestion 1}
                (select-keys turn [:role :move :text :suggestion])))
         (is (nil? (talk/running a2)))
-        (is (= "end_turn" (:stop-reason (last (:replies a2))))))
+        (is (= :end (:stop-reason (last (:replies a2))))))
       (testing "the suggestion is placed against the document the call sent"
         (is (= :pending (:status (talk/suggestion-status a2 (first (:suggestions a2))))))
         (is (= :add (:op (first (:suggestions a2))))))
@@ -210,7 +210,7 @@
       (is (= "Second" (get-in r2 [:state :assistant :queued]))))
     (testing "when the reply ends, the waiting message is sent"
       (let [r3 (run (:state r2) (reply-to req :ok {:value {:move "ask" :text "Ok." :suggestion nil}
-                                                   :message {} :content [] :usage {} :stop-reason "end_turn"
+                                                   :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {} :stop-reason :end
                                                    :sent {}}))]
         (is (= "Second" (get-in (request-of r3 :assistant/call) [:parts :text])))
         (is (nil? (get-in r3 [:state :assistant :queued])))))))
@@ -235,8 +235,8 @@
         req (request-of r :assistant/call)
         problem "The reply does not have the expected shape: {\"move\""
         a (get-in (run (:state r) (reply-to req :ok {:value nil :problem problem
-                                                     :message {:role "user" :content []} :content []
-                                                     :usage {:input 10 :output 5} :stop-reason "end_turn"
+                                                     :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                                     :usage {:input 10 :output 5} :stop-reason :end
                                                      :sent {}}))
                   [:state :assistant])]
     (testing "the reply is a fact that keeps its problem and its usage, and the problem is noted"
@@ -346,9 +346,9 @@
 (defn- ended-ok
   "The `:message` event that ends the call of the request `req` well, with `value`."
   [req value]
-  (reply-to req :ok {:value value :message {:role "user" :content []}
-                     :content [{:type "thinking" :thinking "" :signature "sig"} {:type "text" :text "{}"}]
-                     :usage {:input 4 :output 10} :stop-reason "end_turn" :sent {}}))
+  (reply-to req :ok {:value value :asked {:role :user :texts []}
+                     :answered {:role :assistant :text "{}" :provider-data {:content [{:type "thinking" :thinking "" :signature "sig"} {:type "text" :text "{}"}]}}
+                     :usage {:input 4 :output 10} :stop-reason :end :sent {}}))
 
 (def ^:private accepted-idea
   "A session whose document holds the idea, accepted from the first reply."
@@ -419,9 +419,11 @@
         req (request-of r :assistant/call)
         check {:why "From the chat" :point "A decision."
                :edit {:section "Decisions" :op "add" :find "" :text "- Cards from marked parts."}}]
-    (testing "exit first asks what the talk found, without the thinking of the talk"
+    (testing "exit first asks what the talk found, without the provider data of the talk"
       (is (= :exit-check (:recipe req)))
-      (is (= #{"text"} (set (map :type (mapcat :content (filter #(= "assistant" (:role %)) (get-in req [:parts :talk]))))))))
+      (let [answers (filter #(= :assistant (:role %)) (get-in req [:parts :talk]))]
+        (is (seq answers))
+        (is (not-any? #(contains? % :provider-data) answers))))
     (let [s2 (:state (run (:state r) (ended-ok req {:points [check] :text "One thing."})))]
       (testing "a point found asks before the session closes"
         (is (= {:kind :exit-question :pending 1 :new 1} (last-note s2)))

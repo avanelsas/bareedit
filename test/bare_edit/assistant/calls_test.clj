@@ -61,8 +61,9 @@
           (is (every? p/events (map :event events)))
           (is (= :ok (:status reply)))
           (is (nil? (p/reply-problems :assistant/call reply))))
-        (testing "the reply holds the newest message as sent, and the file the call named"
-          (is (str/includes? (pr-str (:message reply)) "<file path=\\\"idea.md\\\">\\nCards."))
+        (testing "the reply holds the newest turn as sent, and the file the call named"
+          (is (= :user (get-in reply [:asked :role])))
+          (is (some #(str/includes? % "<file path=\"idea.md\">\nCards.") (get-in reply [:asked :texts])))
           (is (str/includes? @seen "Cards.")))
         (testing "a call that ended is no longer running"
           (is (empty? @(:assistant-calls ctx)))))

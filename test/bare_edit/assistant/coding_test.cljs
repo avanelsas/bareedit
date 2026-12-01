@@ -81,8 +81,8 @@
   "The state after the reply `text` to the call of the result `r`."
   [r text]
   (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
-                                    {:value {:text text} :message {:role "user" :content []} :content []
-                                     :usage {} :stop-reason "end_turn" :sent {}}))))
+                                    {:value {:text text} :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                     :usage {} :stop-reason :end :sent {}}))))
 
 (deftest starting-and-ending
   (let [s (coding)]
@@ -170,8 +170,8 @@
   "The state after the reply `text` with the edit `edit` to the call of the result `r`."
   [r text edit]
   (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
-                                    {:value {:text text :suggestion edit} :message {:role "user" :content []}
-                                     :content [] :usage {} :stop-reason "end_turn" :sent {}}))))
+                                    {:value {:text text :suggestion edit} :asked {:role :user :texts []}
+                                     :answered {:role :assistant :text ""} :usage {} :stop-reason :end :sent {}}))))
 
 (defn- file-text
   "The text of `src/app/settings.clj` in the state `s`."
@@ -228,8 +228,8 @@
   (let [r (run s [:assistant-send typed])
         req (request-of r :assistant/call)]
     [req (:state (run (:state r) (reply-to req :ok {:value {:points points :text "Points."}
-                                                    :message {:role "user" :content []} :content []
-                                                    :usage {} :stop-reason "end_turn" :sent {}})))]))
+                                                    :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                                    :usage {} :stop-reason :end :sent {}})))]))
 
 (def ^:private two-points
   "Two points about merge-settings, as a review of code returns them."
@@ -356,8 +356,8 @@
     (let [s (:state (run (:state r2) (reply-to req :ok {:value {:points [{:why "Off by one" :point "One more?" :path "src/app/settings.clj" :find "(merge defaults user)"}
                                                                           {:why "Inputs not handled" :point "nil x?" :path "src/app/other.clj" :find "(inc x)"}]
                                                                  :text "Two."}
-                                                         :message {:role "user" :content []} :content []
-                                                         :usage {} :stop-reason "end_turn" :sent {}})))
+                                                         :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                                         :usage {} :stop-reason :end :sent {}})))
           [p1 p2] (get-in s [:assistant :suggestions])]
       (testing "each point is placed in the file it names, open or not"
         (is (= ["src/app/settings.clj" "src/app/other.clj"] [(:file p1) (:file p2)]))
@@ -384,8 +384,8 @@
         r2 (run (:state r) (reply-to (request-of r :git/changes) :ok {:paths (vec (keys texts)) :diff "+x" :texts texts}))
         req (request-of r2 :assistant/call)]
     (:state (run (:state r2) (reply-to req :ok {:value {:points points :text "."}
-                                                :message {:role "user" :content []} :content []
-                                                :usage {} :stop-reason "end_turn" :sent {}})))))
+                                                :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                                :usage {} :stop-reason :end :sent {}})))))
 
 (def ^:private other
   "A second Clojure file, which no tab holds."
@@ -474,8 +474,8 @@
   [s value]
   (let [r (run s [:assistant-send "Show me."])]
     (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
-                                      {:value value :message {:role "user" :content []} :content []
-                                       :usage {} :stop-reason "end_turn" :sent {}})))))
+                                      {:value value :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                       :usage {} :stop-reason :end :sent {}})))))
 
 (deftest an-experiment-that-names-a-secret
   (testing "it is refused at every level, with a note, since its result would go to the model"
@@ -592,8 +592,8 @@
   [s plan-text value]
   (let [r (asked-what-next s {"docs/plan.md" plan-text})]
     (:state (run (:state r) (reply-to (request-of r :assistant/call) :ok
-                                      {:value value :message {:role "user" :content []} :content []
-                                       :usage {} :stop-reason "end_turn" :sent {}})))))
+                                      {:value value :asked {:role :user :texts []} :answered {:role :assistant :text ""}
+                                       :usage {} :stop-reason :end :sent {}})))))
 
 (deftest what-next-needs-a-plan
   (testing "without a plan nothing is sent, and the note points to a spec or a plan"

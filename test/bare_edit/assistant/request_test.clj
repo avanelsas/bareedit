@@ -3,11 +3,14 @@
   (:require [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.stream :as stream]
+            [bare-edit.assistant.talk :as talk]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.assistants :as assistants]
             [bare-edit.documents :as documents]
             [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
+            [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -24,9 +27,20 @@
       (str/trim (subs system (count opening))))))
 
 (def ^:private earlier
-  "Two earlier messages of the talk, as they were sent and returned."
+  "Two earlier turns of the talk, as they were sent and returned."
+  [{:role :user :texts ["Hi"]}
+   {:role :assistant :text "{}" :provider-data {:content [{:type "thinking" :thinking "" :signature "s"}
+                                                         {:type "text" :text "{}"}]}}])
+
+(def ^:private earlier-messages
+  "The API messages of [[earlier]]."
   [{:role "user" :content [{:type "text" :text "Hi"}]}
    {:role "assistant" :content [{:type "thinking" :thinking "" :signature "s"} {:type "text" :text "{}"}]}])
+
+(defn- texts-of
+  "The texts of the newest turn of the request `built`."
+  [built]
+  (:texts (:asked built)))
 
 (def ^:private talk-parts
   "The parts of a talk call."
@@ -38,16 +52,17 @@
    :pending  [{:id 13 :op :add :section "Unknowns" :text "- Would I review?"}]})
 
 (deftest talk
-  (let [{:keys [body message]} (request/build :exploration :talk talk-parts p/default-assistant data)]
-    (testing "the newest message holds the parts in the recipe's order, worded from the data"
+  (let [{:keys [body] :as built} (request/build :exploration :talk talk-parts p/default-assistant data)]
+    (testing "the newest turn holds the parts in the recipe's order, worded from the data"
       (is (= ["(Your suggestion #12 is accepted.)"
               "Maybe only the parts I mark."
               "<file path=\"notes/idea.md\">\nCards.\n</file>"
               "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\n#13 add in Unknowns: - Would I review?\n</pending-suggestions>"]
-             (map :text (:content message)))))
-    (testing "the earlier messages come first, exactly as given, and the newest message last"
-      (is (= (conj earlier message) (:messages body))))
+             (texts-of built))))
+    (testing "the earlier turns come first, as their messages, and the newest turn last"
+      (is (= (conj earlier-messages {:role "user" :content (mapv (fn [x] {:type "text" :text x}) (texts-of built))})
+             (:messages body))))
     (testing "the reply's schema names the template's headings, with every reference filled in"
       (let [schema (get-in body [:output_config :format :schema])]
         (is (= "json_schema" (get-in body [:output_config :format :type])))
@@ -63,33 +78,42 @@
       (is (= "high" (get-in body [:output_config :effort])))
       (is (not (contains? body :tools))))))
 
+(deftest turns-as-messages
+  (testing "a developer's turn gives a text block for each text"
+    (is (= {:role "user" :content [{:type "text" :text "a"} {:type "text" :text "b"}]}
+           (request/message {:role :user :texts ["a" "b"]}))))
+  (testing "a reply gives its content blocks as returned, or its text alone without provider data"
+    (is (= (second earlier-messages) (request/message (second earlier))))
+    (is (= {:role "assistant" :content [{:type "text" :text "{}"}]}
+           (request/message (dissoc (second earlier) :provider-data))))))
+
 (deftest optional-parts
   (testing "no result, no files and no pending suggestions leave out what they would say"
-    (let [{:keys [message]} (request/build :exploration :talk (assoc talk-parts :result nil :files [] :pending [])
-                                           (assoc p/default-assistant :cache-ttl "5m") data)]
+    (let [built (request/build :exploration :talk (assoc talk-parts :result nil :files [] :pending [])
+                               (assoc p/default-assistant :cache-ttl "5m") data)]
       (is (= ["Maybe only the parts I mark." "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\nNone.\n</pending-suggestions>"]
-             (map :text (:content message)))))))
+             (texts-of built))))))
 
 (deftest a-five-minute-cache
   (is (= {:type "ephemeral"}
          (:cache_control (:body (request/build :exploration :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
 
 (deftest review
-  (let [{:keys [body message]} (request/build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
-                                              p/default-assistant data)]
-    (testing "a review sends no talk, only its own message"
-      (is (= [message] (:messages body))))
+  (let [{:keys [body] :as built} (request/build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
+                                                p/default-assistant data)]
+    (testing "a review sends no talk, only its own turn"
+      (is (= 1 (count (:messages body)))))
     (is (= ["Review scope: changes" "<document>\n# E\n\n</document>" "<diff since the last review>\n+ x\n</diff>"]
-           (map :text (:content message))))
+           (texts-of built)))
     (is (= #{:points :checks :principles} (set (keys (get-in body [:output_config :format :schema :properties])))))))
 
 (deftest exit-check
-  (let [{:keys [body message]} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
-                                              p/default-assistant data)]
+  (let [{:keys [body] :as built} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
+                                                p/default-assistant data)]
     (testing "the exit check sends the talk, then a fixed request and the document"
       (is (= 3 (count (:messages body))))
-      (is (= "The developer wants to end this session." (get-in message [:content 0 :text]))))
+      (is (= "The developer wants to end this session." (first (texts-of built)))))
     (testing "its system prompt is its own"
       (is (str/includes? (get-in body [:system 0 :text]) "wants to end the session")))))
 
@@ -112,12 +136,12 @@
       (is (contains? (get-in data [:recipes :spec]) :skeleton)))))
 
 (deftest a-skeleton-reads-the-files-and-the-spec
-  (let [{:keys [body message]} (request/build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
-                                                               :document "# Spec\n"}
-                                              p/default-assistant data)]
-    (testing "it sends no earlier messages, only the exploration among the files and the new spec"
-      (is (= [message] (:messages body)))
-      (is (str/includes? (pr-str message) "docs/exploration.md")))
+  (let [{:keys [body] :as built} (request/build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
+                                                                 :document "# Spec\n"}
+                                                p/default-assistant data)]
+    (testing "it sends no earlier turns, only the exploration among the files and the new spec"
+      (is (= 1 (count (:messages body))))
+      (is (str/includes? (pr-str (texts-of built)) "docs/exploration.md")))
     (testing "its prompt says not to invent, and names the spec's sections"
       (is (str/includes? (get-in body [:system 0 :text]) "Do not invent what the exploration does not say."))
       (is (str/includes? (get-in body [:system 0 :text]) "What are three example values of the core data?")))))
@@ -162,8 +186,8 @@
                :evaluations [{:repl :clj :path "src/a.clj" :status :error :older true
                               :form "(f nil)" :value "" :out "" :err "NPE" :message "threw"}]
                :spec nil :files []}
-        {:keys [body message]} (request/build :coding :talk parts p/default-assistant data)
-        text (str/join "\n" (map :text (:content message)))]
+        {:keys [body] :as built} (request/build :coding :talk parts p/default-assistant data)
+        text (str/join "\n" (texts-of built))]
     (testing "below Code the reply holds text and maybe an experiment, never an edit"
       (is (= ["text" "experiment"] (get-in body [:output_config :format :schema :required])))
       (is (nil? (get-in body [:output_config :format :schema :properties :suggestion]))))
@@ -172,15 +196,15 @@
                            [:body :output_config :format :schema])]
         (is (= ["text" "suggestion"] (:required schema)))
         (is (= ["op" "find" "text" "principle"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
-    (testing "the message holds the dependencies, the file, the form asked about and the level"
+    (testing "the newest turn holds the dependencies, the file, the form asked about and the level"
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))
       (is (str/includes? text "<signatures of what the source uses from the project>\napp.paths/inside? [root rel]"))
       (is (str/includes? text "<evaluation repl=\"clj\" path=\"src/a.clj\" status=\"error\" older=\"true\">\n(f nil)\nvalue: \nout: \nerr: NPE"))
       (testing "an evaluation whose file could not be compared says so, and a current one says nothing"
-        (let [worded (fn [older] (:text (some #(when (str/includes? (:text %) "<evaluation") %)
-                                                 (:content (:message (request/build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
-                                                                                    p/default-assistant data))))))]
+        (let [worded (fn [older] (some #(when (str/includes? % "<evaluation") %)
+                                       (texts-of (request/build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
+                                                                p/default-assistant data))))]
           (is (str/includes? (worded :unknown) "older=\"unknown\""))
           (is (not (str/includes? (worded false) "older")))))
       (is (str/includes? text "<asked-about path=\"src/a.clj\" lines=\"3-5\" name=\"merge-settings\">"))
@@ -194,7 +218,7 @@
   (let [parts {:lens "bugs" :deps [] :spec nil :plan-step nil :signatures nil :callers nil :files []
                :source {:path "src/a.clj" :text "(ns a)"}
                :focus {:path "src/a.clj" :lines [3 5] :name "f" :text "(defn f [x] x)"}}
-        {:keys [body message]} (request/build :coding :review parts p/default-assistant data)
+        {:keys [body] :as built} (request/build :coding :review parts p/default-assistant data)
         system (get-in body [:system 0 :text])]
     (testing "the prompt is the lens's, then the rules every review shares"
       (is (str/starts-with? (role-prompt :coding system) "You review code for whether it works."))
@@ -214,8 +238,8 @@
     (testing "its points carry a place and no edit"
       (is (= ["why" "point" "find"]
              (get-in body [:output_config :format :schema :properties :points :items :required]))))
-    (testing "the message asks for the review"
-      (is (= "Review the asked-about code." (:text (last (:content message))))))))
+    (testing "the newest turn asks for the review"
+      (is (= "Review the asked-about code." (last (texts-of built)))))))
 
 (deftest a-plan-has-its-own-prompts
   (let [talk (request/build :plan :talk (assoc talk-parts :document "# Plan\n") p/default-assistant data)
@@ -293,3 +317,32 @@
       (is (= (principles/names) (get-in item [:properties :principle :enum])))
       (is (= ["holds" "bent" "concern"] (get-in item [:properties :state :enum]))))))
 
+
+(defn- recorded-reply
+  "The result of reading the recorded stream `name` as a reply of the recipe `recipe`."
+  [recipe name]
+  (let [schema (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema])
+                               {:kind :exploration :stage :exploration})]
+    (stream/result (reduce (fn [st ev] (first (stream/step st ev)))
+                           (stream/start (get-in data [:recipes :exploration recipe :stream]) schema)
+                           (keep #(some-> (stream/data-line %) (json/parse-string true))
+                                 (str/split-lines (slurp (str "test/fixtures/assistant/" name ".sse"))))))))
+
+(deftest the-body-is-the-same-as-before
+  (let [first-parts {:talk [] :result nil :text "I want flashcards." :files [] :document "# Exploration\n" :pending []}
+        first-call (request/build :exploration :talk first-parts p/default-assistant data)
+        reply (recorded-reply :talk "talk")
+        session (assoc talk/empty-session
+                       :calls [{:t 1 :id 1 :recipe :talk :from 1}]
+                       :replies [(assoc (select-keys reply [:answered :usage :stop-reason])
+                                        :t 2 :call 1 :asked (:asked first-call) :stopped false)])
+        body-text (fn [role parts] (json/generate-string (:body (request/build :exploration role parts p/default-assistant data))))
+        fixture #(slurp (str "test/fixtures/assistant/" % ".json"))]
+    (testing "the next talk call sends the recorded reply back with its thinking, byte for byte as the API got it before"
+      (is (= (fixture "talk-next")
+             (body-text :talk (assoc first-parts :talk (vec (talk/earlier-turns session {:prompt :talk :from 1} identity))
+                                     :text "Only the parts I mark.")))))
+    (testing "under another system prompt it goes without its thinking, byte for byte as before"
+      (is (= (fixture "exit-check-next")
+             (body-text :exit-check {:talk (vec (talk/earlier-turns session {:prompt :exit-check :from 1} identity))
+                                     :document "# Exploration\n" :pending []}))))))
