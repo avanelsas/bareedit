@@ -241,12 +241,15 @@
   - `{:kind :new-document :assistant assistant :path path}` asks for the path of a new
     document of the assistant `assistant`, of the kind it is bound to, see
     [[bare-edit.assistants/assistants]].
+  - `{:kind :experiment :experiment id}` asks whether to run the experiment `id` of the
+    assistant session, after showing its code.
 
-  A question of the same kind about the same buffer is replaced where it stands, so a file
-  that changes twice is asked about once, with its latest text. Asking closes an open
-  palette, so the question is the only thing that takes keys."
+  A question of the same kind about the same buffer and experiment is replaced where it
+  stands, so a file that changes twice is asked about once, with its latest text. Asking
+  closes an open palette, so the question is the only thing that takes keys."
   [s question]
-  (let [same? #(and (= (:kind %) (:kind question)) (= (:buffer %) (:buffer question)))]
+  (let [about (juxt :kind :buffer :experiment)
+        same? #(= (about %) (about question))]
     (-> s
         (assoc :palette nil)
         (update :questions (fn [qs] (if (some same? qs)

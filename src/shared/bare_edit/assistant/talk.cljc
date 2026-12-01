@@ -208,7 +208,7 @@
   [session]
   (last (filter #(= :assistant (:role %)) (:talk session))))
 
-(defn- suggestion
+(defn suggestion
   "The suggestion with the id `id` in `session`, or `nil`."
   [session id]
   (first (filter #(= id (:id %)) (:suggestions session))))

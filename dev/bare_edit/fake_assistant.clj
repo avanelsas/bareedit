@@ -134,7 +134,13 @@
   [(reply-stream {:text "What should `merge-settings` do when both maps hold the same key: keep the user's value, or the default's?"
                   :experiment nil})
    (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat does it do with a key the defaults do not know? This shows it."
-                  :experiment {:code "(merge-settings {:ruler 100 :colour :red})"
+                  :experiment {:code (str ";; Does merge-settings keep a key the defaults do not know,\n"
+                                         ";; and does the user's value win over the default?\n"
+                                         "(let [user   {:ruler 100 :colour :red}\n"
+                                         "      result (merge-settings user)]\n"
+                                         "  {:unknown-kept? (contains? result :colour)\n"
+                                         "   :user-wins?    (= 100 (:ruler result))\n"
+                                         "   :result        result})")
                                :why "Shows whether an unknown key is kept or dropped."}})
    (reply-stream {:text "Merge nested maps one level down, so a user's partial map keeps the other defaults."
                   :suggestion {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"
@@ -207,16 +213,18 @@
 
 (defn- call-of
   "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
-  A recipe's prompt starts with its assistant's own file, whose first line is in the
-  request's system prompt. A review of code starts with a lens's file instead, so its
-  recipe is told by the rest of its files, whole in the system prompt."
+  After the design principles, which open every prompt, a recipe's prompt starts with its
+  assistant's own file, whose first line is in the request's system prompt. A review of
+  code starts with a lens's file instead, so its recipe is told by the rest of its files,
+  whole in the system prompt."
   [data body]
   (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))
         first-line #(first (str/split-lines (get-in data [:prompts %])))
         lens? #(some (fn [l] (str/includes? system (first-line (:prompt l)))) lenses/lenses)
         whole? #(str/includes? system (str/trim (get-in data [:prompts %])))]
     (first (for [[assistant by-role] (:recipes data)
-                 [role {:keys [prompt]}] by-role
+                 [role {full :prompt}] by-role
+                 :let [prompt (remove #{:ref/principles} full)]
                  :when (if (keyword? (first prompt))
                          (and (lens?) (every? whole? (rest prompt)))
                          (str/includes? system (first-line (first prompt))))]

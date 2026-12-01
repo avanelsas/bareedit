@@ -494,10 +494,51 @@
       (is (= {:op :run :file "src/app/settings.clj" :text "(merge-settings {:ruler 100} {})" :warnings []}
              (select-keys sugg [:op :file :text :warnings])))
       (is (empty? (session/marks (:assistant s) "src/app/settings.clj")))
-      (is (str/includes? (pr-str (page/page s (fn [_]))) "(run? yes/no)"))
-      (is (str/includes? (pr-str (page/page s (fn [_]))) "Its result goes to the model with your next message.")))
-    (testing "yes asks the server for the file's scratch namespace"
-      (let [r (run s [:assistant-send (str "yes " (:id sugg))])
+      (is (str/includes? (pr-str (page/page s (fn [_]))) "(see it? yes / skip? no)"))
+      (is (= "#1 Experiment on src/app/settings.clj: yes to see it, no to skip it"
+             (pane/awaiting-text (pane/awaiting (:assistant s)))))
+      (testing "the pane shows what it finds out, not its code"
+        (let [pane (pr-str (page/page s (fn [_])))]
+          (is (str/includes? pane "Shows it."))
+          (is (not (str/includes? pane "(merge-settings {:ruler 100} {})"))))))
+    (testing "yes shows its code in a dialog, and nothing runs yet"
+      (let [r (run s [:assistant-send (str "yes " (:id sugg))])]
+        (is (= [{:kind :experiment :experiment (:id sugg)}] (get-in r [:state :questions])))
+        (is (nil? (request-of r :scratch-ns)))
+        (is (= :pending (:status (talk/suggestion-status (get-in r [:state :assistant]) sugg))))
+        (testing "no skips it"
+          (is (str/includes? (pr-str (page/page (:state (run s [:assistant-send (str "no " (:id sugg))])) (fn [_])))
+                             "skipped")))
+        (testing "cancel leaves it pending"
+          (let [s2 (:state (run (:state r) [:answer :cancel]))]
+            (is (empty? (:questions s2)))
+            (is (= :pending (:status (talk/suggestion-status (:assistant s2) sugg))))))))
+    (testing "with its file closed, yes says so at once, and shows no dialog"
+      (let [closed (:state (run s [:close-tab (:active s)]))
+            s2 (:state (run closed [:assistant-send (str "yes " (:id sugg))]))]
+        (is (empty? (:questions s2)))
+        (is (= {:kind :closed :path "src/app/settings.clj" :for :run} (last-note s2)))))
+    (testing "a bare yes shows the dialog too, and does not go to the model"
+      (let [r (run s [:assistant-send "yes"])]
+        (is (= [{:kind :experiment :experiment (:id sugg)}] (get-in r [:state :questions])))
+        (is (nil? (request-of r :assistant/call)))))
+    (testing "a closed session takes the dialog with it"
+      (let [s2 (:state (run s [:assistant-send (str "yes " (:id sugg))]))
+            s3 (:state (run s2 [:assistant-do {:answer :rejected :which :pending :exit true}]))]
+        (is (nil? (:assistant s3)))
+        (is (empty? (:questions s3)))))
+    (testing "the dialog shows the whole code, the file, the warnings and the rights it runs with"
+      (let [s2 (:state (run s [:assistant-send (str "yes " (:id sugg))]))
+            warned (update-in s2 [:assistant :suggestions] (fn [ss] (mapv #(assoc % :warnings [:delete]) ss)))
+            dialog (page/question-view warned (fn [_]))
+            text (pr-str dialog)]
+        (is (str/includes? text "(merge-settings {:ruler 100} {})"))
+        (is (str/includes? text "src/app/settings.clj"))
+        (is (str/includes? text "Shows it."))
+        (is (str/includes? text "It may delete something."))
+        (is (str/includes? text "It runs with your rights on this machine."))))
+    (testing "Run asks the server for the file's scratch namespace"
+      (let [r (run (:state (run s [:assistant-send (str "yes " (:id sugg))])) [:answer :run])
             req (request-of r :scratch-ns)]
         (is (= {:path "src/app/settings.clj" :text code} (select-keys req [:path :text])))
         (testing "then makes it, and runs the experiment in it, with limits and a timeout"

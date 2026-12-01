@@ -107,7 +107,7 @@
 
 (def ^:private op-words
   "The words before the section's name, or the file's, in a suggestion line, by operation."
-  {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Run, about"})
+  {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Experiment on"})
 
 (def warning-words
   "How an experiment's warning reads, by its keyword.
@@ -115,6 +115,17 @@
   {:bang "call a function with side effects (!)" :write "write a file" :read "read a file"
    :network "reach the network" :env "read the environment" :shell "run a program"
    :eval "evaluate code it builds" :delete "delete something" :def "define something"})
+
+(def ^:private answer-words
+  "What a suggestion line shows on its right, by its operation and its status.
+  A pending suggestion not listed here shows `(yes/no)`, and any other its status, see
+  [[status-words]]."
+  {[:point :pending]  "(advice or no)"
+   [:point :stale]    "changed"
+   [:point :rejected] "dismissed"
+   [:run :pending]    "(see it? yes / skip? no)"
+   [:run :accepted]   "ran"
+   [:run :rejected]   "skipped"})
 
 (def ^:private status-words
   "What a suggestion line shows on its right for each status other than pending."
@@ -143,14 +154,14 @@
   It names the section the change is in, or in code the file, and the design principle it
   serves when it names one.
   An add shows its new text, a replace the old text struck through and then the new text,
-  and a delete the old text struck through. An experiment waiting for its answer shows its
-  warnings, and says that its result goes to the model. Long text is folded unless `unfolded?`. A
-  click on the id calls `dispatch` with `[:assistant-goto id]`, and on the fold with
-  `[:assistant-unfold id]`."
-  [a {:keys [id op section file find text] :as s} unfolded? dispatch]
+  and a delete the old text struck through. An experiment shows what it finds out, its
+  `:why`: its code shows in the dialog that opens on yes, see [[experiment-dialog]]. Long
+  text is folded unless `unfolded?`. A click on the id calls `dispatch` with
+  `[:assistant-goto id]`, and on the fold with `[:assistant-unfold id]`."
+  [a {:keys [id op section file find text why] :as s} unfolded? dispatch]
   (let [status (:status (talk/suggestion-status a s))
-        [old old-cut?] (folded-text "old" find unfolded?)
-        [new new-cut?] (folded-text "new" text unfolded?)]
+        [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
+        [new new-cut?] (when (#{:add :replace} op) (folded-text "new" text unfolded?))]
     [:div {:class (str "suggestion " (name status))}
      [:div {:class "suggestion-head"}
       [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
@@ -158,23 +169,34 @@
       [:span (str (op-words op) " " (or section file))]
       (when-let [p (:principle s)] [:span {:class "principle"} p])
       [:span {:class "fill"}]
-      [:span {:class "answer"} (cond
-                                 (and (= :point op) (= :pending status)) "(advice or no)"
-                                 (and (= :run op) (= :pending status))   "(run? yes/no)"
-                                 (and (= :run op) (= :accepted status))  "ran"
-                                 (and (= :point op) (= :stale status))   "changed"
-                                 (and (= :point op) (= :rejected status)) "dismissed"
-                                 (= :pending status)                     "(yes/no)"
-                                 :else                                   (status-words status))]]
-     (when (#{:replace :delete} op) old)
-     (when (#{:add :replace :run} op) new)
-     (when (and (= :run op) (seq (:warnings s)))
-       [:div {:class "warnings"} (str "It may " (str/join ", " (map warning-words (:warnings s))) ".")])
-     (when (and (= :run op) (= :pending status))
-       [:div {:class "muted"} "Its result goes to the model with your next message."])
+      [:span {:class "answer"} (get answer-words [op status]
+                                    (if (= :pending status) "(yes/no)" (status-words status)))]]
+     old
+     new
+     (when (= :run op) [:div {:class "why"} why])
      (when (or old-cut? new-cut? unfolded?)
        [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
         (if unfolded? "Show less" "Show all")])]))
+
+(defn experiment-dialog
+  "The dialog that shows the whole code of the experiment `id` in the session `a`, before it runs.
+  It says what the experiment finds out, names its file and its warnings, and says that it
+  runs with the developer's rights. Run calls `answer` with `:run`. Cancel, Escape and a click outside call
+  it with `:cancel`, and the experiment stays pending."
+  [a id answer]
+  (let [{:keys [file text why warnings]} (talk/suggestion a id)
+        on (fn [choice] (fn [_] (answer choice)))]
+    [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (on :cancel)}
+     [:div {:slot "header"} (str "Run experiment #" id)]
+     [:p why]
+     [:p (str "It runs in a scratch namespace of " file ". Read it before you run it.")]
+     [:x-code {:language "clojure" :line-numbers true :wrap true :code (str text)}]
+     (when (seq warnings)
+       [:p {:class "warnings"} (str "It may " (str/join ", " (map warning-words warnings)) ".")])
+     [:p {:class "muted"} "It runs with your rights on this machine. Its result goes to the model with your next message."]
+     [:div {:slot "footer" :class "actions"}
+      [:x-button {:variant "secondary" :on-click (on :cancel)} "Cancel"]
+      [:x-button {:variant "primary" :on-click (on :run)} "Run"]]]))
 
 (defn- request-view
   "The request body of the call `call`, as indented JSON, from `last-sent`, `{:call :body}`.
@@ -318,7 +340,7 @@
               (when (and (:follows? r) (empty? (:suggestions r)))
                 [:div {:class "follows"} "suggestion follows …"])
               (for [id (:suggestions r)
-                    :let [s (first (filter #(= id (:id %)) (:suggestions a)))]]
+                    :let [s (talk/suggestion a id)]]
                 (suggestion-view a s (contains? unfolded id) dispatch))])
     :note  (let [n (:note r)]
              [:div {:class (str "note " (name (notes/tone n)))}
@@ -385,9 +407,9 @@
     (cond
       exit-question?     {:kind :exit :count (count pending)}
       latest             (merge {:kind :suggestion}
-                                (select-keys (first (filter #(= latest (:id %)) (:suggestions a)))
+                                (select-keys (talk/suggestion a latest)
                                              [:id :op :section :file]))
-      (seq open-points)  {:kind (if (every? #(= :point (:op (first (filter (fn [s] (= % (:id s))) (:suggestions a)))))
+      (seq open-points)  {:kind (if (every? #(= :point (:op (talk/suggestion a %)))
                                            open-points)
                                    :code-points
                                    :points)
@@ -397,7 +419,8 @@
   "The words of what the pane waits for, `waiting`, see [[awaiting]]."
   [{:keys [kind id op section file ids] n :count}]
   (case kind
-    :suggestion (str "#" id " " (op-words op) " " (or section file) ": type yes or no")
+    :suggestion (str "#" id " " (op-words op) " " (or section file)
+                     (if (= :run op) ": yes to see it, no to skip it" ": type yes or no"))
     :points     (str (count ids) (if (= 1 (count ids)) " point is" " points are")
                      " open: type yes all, no all, or yes and their numbers, such as yes "
                      (str/join " " (take 2 ids)))

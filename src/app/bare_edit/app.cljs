@@ -14,6 +14,7 @@
             [bare-edit.steps :as steps]
             [baredom.exports.x-button :as x-button]
             [baredom.exports.x-checkbox :as x-checkbox]
+            [baredom.exports.x-code :as x-code]
             [baredom.exports.x-command-palette :as x-command-palette]
             [baredom.exports.x-form-field :as x-form-field]
             [baredom.exports.x-spinner :as x-spinner]
@@ -244,7 +245,7 @@
   (doseq [init [x-theme/init x-split-pane/init x-tree/init x-tabs/init x-tab/init
                 x-modal/init x-button/init x-toast/init x-toaster/init
                 x-command-palette/init x-form-field/init x-search-field/init x-checkbox/init
-                x-text-area/init x-spinner/init]]
+                x-text-area/init x-spinner/init x-code/init]]
     (init)))
 
 (defn connect
