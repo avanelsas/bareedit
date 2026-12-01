@@ -82,30 +82,95 @@
     "Ignored :theme :font-size \"14\" in config.edn: it must be a number of pixels, such as 14."))
 
 
+(def ^:private anthropic
+  "The default provider entry, as a call carries it."
+  {:name "anthropic" :adapter :anthropic :url "https://api.anthropic.com/v1/messages"
+   :max-output 64000 :talk-limit 100000 :model "claude-opus-5-5" :key-env "ANTHROPIC_API_KEY"
+   :options {:effort "high" :cache-ttl "1h"}
+   :prices {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}}})
+
 (deftest assistant-defaults
-  (testing "with nothing set, the assistant has the defaults"
+  (testing "with nothing set, calls go to the default entry, filled in from its adapter"
     (doseq [text [nil "" "{}" "{:theme"]]
-      (is (= p/default-assistant (:assistant (config/check text)))))))
+      (let [assistant (:assistant (config/check text))]
+        (is (= "anthropic" (:provider assistant)))
+        (is (= {"anthropic" anthropic} (:providers assistant)))
+        (is (= (:never-send p/default-assistant) (:never-send assistant)))))))
 
-(deftest assistant-values
+(deftest provider-entries
   (let [{:keys [assistant problems]}
-        (config/check (str "{:assistant {:model \"claude-sonnet-5-5\" :effort \"medium\" :talk-limit 50000"
-                           " :cache-ttl \"5m\" :key-env \"MY_KEY\""
-                           " :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}"))]
+        (config/check (str "{:assistant {:provider \"local\""
+                           " :providers {\"local\" {:adapter :anthropic :model \"m\" :url \"http://localhost:8080/v1/messages\""
+                           "                          :talk-limit 30000}"
+                           "             \"anthropic\" {:options {:effort \"medium\"}"
+                           "                              :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}}}"))]
     (is (= [] problems))
-    (is (= {:model "claude-sonnet-5-5" :effort "medium" :talk-limit 50000 :cache-ttl "5m" :key-env "MY_KEY"}
-           (select-keys assistant [:model :effort :talk-limit :cache-ttl :key-env])))
-    (testing "prices for a model are added to the default ones"
-      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (:prices assistant))))))))
+    (testing "the provider names the entry in use, and an entry sets its own address and talk limit"
+      (is (= "local" (:provider assistant)))
+      (is (= {:name "local" :adapter :anthropic :model "m" :url "http://localhost:8080/v1/messages"
+              :max-output 64000 :talk-limit 30000}
+             (get-in assistant [:providers "local"]))))
+    (testing "an entry of a default's name is laid over it: options and prices by model are added"
+      (is (= {:effort "medium" :cache-ttl "1h"} (get-in assistant [:providers "anthropic" :options])))
+      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (get-in assistant [:providers "anthropic" :prices]))))))))
 
-(deftest assistant-wrong-values-fall-back
-  (let [{:keys [assistant problems]}
-        (config/check (str "{:assistant {:effort \"huge\" :talk-limit 10 :cache-ttl \"2h\""
-                           " :key-env \"sk-ant-x y\" :prices {\"m\" {:input -1}} :modle 1}}"))]
-    (is (= p/default-assistant assistant))
-    (is (= [[:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
-            [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
-           (map (juxt :problem :path) problems)))))
+(deftest the-old-shape
+  (testing "the old keys are read as the entry anthropic, and a problem says so"
+    (let [{:keys [assistant problems]}
+          (config/check (str "{:assistant {:model \"claude-sonnet-5-5\" :effort \"medium\" :talk-limit 50000"
+                             " :cache-ttl \"5m\" :key-env \"MY_KEY\""
+                             " :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}"))
+          entry (get-in assistant [:providers "anthropic"])]
+      (is (= {:model "claude-sonnet-5-5" :talk-limit 50000 :key-env "MY_KEY" :options {:effort "medium" :cache-ttl "5m"}}
+             (select-keys entry [:model :talk-limit :key-env :options])))
+      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (:prices entry)))))
+      (is (= [{:problem :old-shape :keys [:cache-ttl :effort :key-env :model :prices :talk-limit]}] problems))))
+  (testing "with :providers, the old keys are not read, and each is a problem"
+    (let [{:keys [assistant problems]} (config/check "{:assistant {:providers {} :model \"x\"}}")]
+      (is (= anthropic (get-in assistant [:providers "anthropic"])))
+      (is (= [[:old-key [:assistant :model]]] (map (juxt :problem :path) problems))))))
+
+(deftest wrong-values-fall-back
+  (testing "a wrong old value is left out"
+    (let [{:keys [assistant problems]}
+          (config/check (str "{:assistant {:effort \"huge\" :talk-limit 10 :cache-ttl \"2h\""
+                             " :key-env \"sk-ant-x y\" :prices {\"m\" {:input -1}} :modle 1}}"))]
+      (is (= {"anthropic" anthropic} (:providers assistant)))
+      (is (= [[:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
+              [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
+             (map (juxt :problem :path) problems)))))
+  (testing "an entry's options and prices are checked by the rules of its adapter"
+    (let [{:keys [problems]}
+          (config/check (str "{:assistant {:providers {\"x\" {:adapter :anthropic :model \"m\""
+                             " :options {:effort \"huge\" :tone \"warm\"}"
+                             " :prices {\"m\" {:input 1.0 :reasoning 2.0}}}}}}"))]
+      (is (= [[:invalid [:assistant :providers "x" :options :effort]]
+              [:unknown-key [:assistant :providers "x" :options :tone]]
+              [:invalid [:assistant :providers "x" :prices]]]
+             (map (juxt :problem :path) problems)))))
+  (testing "an entry with no adapter or no model is left out"
+    (let [{:keys [assistant problems]}
+          (config/check "{:assistant {:providers {\"a\" {:model \"m\"} \"b\" {:adapter :nope :model \"m\"} \"c\" {:adapter :anthropic}}}}")]
+      (is (= #{"anthropic"} (set (keys (:providers assistant)))))
+      (is (= [[:incomplete [:assistant :providers "a"]]
+              [:invalid [:assistant :providers "b" :adapter]] [:incomplete [:assistant :providers "b"]]
+              [:incomplete [:assistant :providers "c"]]]
+             (map (juxt :problem :path) problems)))))
+  (testing "a provider that names no entry falls back to the default one"
+    (let [{:keys [assistant problems]} (config/check "{:assistant {:provider \"gone\"}}")]
+      (is (= "anthropic" (:provider assistant)))
+      (is (= [[:invalid [:assistant :provider]]] (map (juxt :problem :path) problems))))))
+
+(deftest provider-problems-in-words
+  (are [problem text] (= text (config/problem-text problem))
+    {:problem :incomplete :path [:assistant :providers "a"]}
+    "Ignored the provider \"a\" in config.edn: it needs :adapter and :model."
+    {:problem :old-shape :keys [:effort :model]}
+    "Read :effort, :model under :assistant in config.edn as the provider \"anthropic\". Move them into :providers, as the settings file shows."
+    {:problem :old-key :path [:assistant :model]}
+    "Ignored :assistant :model in config.edn: with :providers, it belongs in a provider entry."
+    {:problem :unknown-key :path [:assistant :providers "x" :options :tone]}
+    "Ignored the unknown key :tone under :assistant :providers \"x\" :options in config.edn."))
 
 (deftest shown-folders
   (testing "with nothing set, the file shows no ignored folder"

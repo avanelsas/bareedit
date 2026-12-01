@@ -74,27 +74,38 @@
    " ;; matches wherever it is, or \"./drafts\", which matches only at the root."
    (str " ;; :files {:show " (pr-str (:show p/default-files)) "}")])
 
-(def ^:private assistant-keys
-  "The settings of the assistant, in the order the settings file shows them."
-  [:model :key-env :effort :talk-limit :cache-ttl :never-send :prices])
+(def ^:private entry-keys
+  "The keys of a provider entry, in the order the settings file shows them."
+  [:adapter :model :key-env :options :prices])
 
 (defn- assistant-lines
-  "The lines of the settings file that show the assistant's default settings, as comments."
+  "The lines of the settings file that show the assistant's default settings, as comments.
+  No line of the explanation starts with a keyword, so taking the comment marks off the
+  settings leaves the explanation a comment."
   []
-  (let [width (apply max (map #(count (str %)) assistant-keys))
-        entry (fn [k] (str (.padEnd (str k) width) " " (pr-str (get p/default-assistant k))))
-        [e & more] (map entry assistant-keys)]
+  (let [{:keys [provider providers never-send]} p/default-assistant
+        [entry-name entry] (first providers)
+        width (apply max (map #(count (str %)) entry-keys))
+        open (str " ;;             :providers  {" (pr-str entry-name) " {")
+        indent (str " ;;" (apply str (repeat (- (count open) 3) " ")))
+        lines (for [k entry-keys] (str (.padEnd (str k) width) " " (pr-str (get entry k))))]
     (concat
-     [" ;; The assistant, for explorations, specs and code. It reads your API key from"
-      " ;; the environment variable that :key-env names, never from this file. :effort is"
-      " ;; low, medium, high, xhigh or max. :talk-limit is how many input tokens the chat may"
-      " ;; send before its oldest turns are left out. :cache-ttl is \"5m\" or \"1h\". The"
-      " ;; files in :never-send are never sent to the model: each is a pattern matched against"
-      " ;; a file's name, where * stands for any characters. :prices are dollars per million"
-      " ;; tokens, by model, for the cost line. Prices you set are added to these."
-      (str " ;; :assistant {" e)]
-     (map #(str " ;;             " %) (butlast more))
-     [(str " ;;             " (last more) "}")])))
+     [" ;; The assistant, for explorations, specs and code. Its calls go to the entry of the"
+      " ;; providers that :provider names, so changing it switches the model. Each entry"
+      " ;; names its :adapter, the way its API is spoken to, and its :model. The key is read"
+      " ;; from the environment variable that :key-env names, never from this file, and an"
+      " ;; entry without :key-env sends no key. An entry may also set :url, :max-output and"
+      " ;; the :talk-limit, the input tokens the chat may send before its oldest turns are"
+      " ;; left out. Each is over its adapter's own. The options of :anthropic are :effort,"
+      " ;; one of low, medium, high, xhigh or max, and :cache-ttl, \"5m\" or \"1h\". The prices"
+      " ;; are dollars per million tokens, by model, for the cost line, and the ones you set"
+      " ;; are added to these. The files in :never-send are never sent to the model: each is"
+      " ;; a pattern matched against a file's name, where * stands for any characters."
+      (str " ;; :assistant {:provider   " (pr-str provider))
+      (str open (first lines))]
+     (map #(str indent %) (butlast (rest lines)))
+     [(str indent (last lines) "}}")
+      (str " ;;             :never-send " (pr-str never-send) "}")])))
 
 (defn default-text
   "The text of a new settings file for the preset named `preset`.

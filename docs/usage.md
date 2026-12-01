@@ -211,6 +211,14 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
 - **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
 - **`:files`** holds `:show`, the folders git ignores whose files the file list, Find and the assistants show anyway, such as `["drafts"]`. A name or path matches wherever it is in the project, at whole folders, so `"drafts"` also shows `blog/drafts`. One that starts with `./` matches only at the root, so `"./drafts"` is only the `drafts` at the top. A `/` at the end changes nothing. Name the folder git ignores itself, not one inside it. Inside a shown folder, the folders tools generate are still skipped: `.git`, `node_modules`, `target`, `.cpcache`, `.shadow-cljs`, `.clj-kondo/.cache`, `.lsp/.cache` and `.calva/output-window`.
-- **`:assistant`** holds the settings of every assistant: the `:model`, the `:key-env` variable that holds your key, the `:effort`, the `:talk-limit`, the `:cache-ttl`, the `:never-send` file patterns and the `:prices` per model for the cost line. Each is shown in the file with its default.
+- **`:assistant`** holds the settings of every assistant. `:providers` maps a name of your choice to a provider entry, and `:provider` names the entry the calls go to. Change `:provider` and save to switch the model from the next call. An entry holds:
+  - `:adapter`, the way its API is spoken to. Only `:anthropic` is built in for now.
+  - `:model`, the model to ask.
+  - `:key-env`, the variable that holds your key. An entry without it sends no key.
+  - `:options`, the adapter's own. For `:anthropic` they are `:effort` and `:cache-ttl`.
+  - `:prices`, per model, for the cost line.
+  - `:url`, `:max-output` and `:talk-limit`, when you want them other than the adapter's.
+
+  An entry named like a default one, such as `"anthropic"`, is laid over it, so you only set what differs. Its options and prices are added to the default ones. `:never-send` holds the file patterns that are never sent. The old keys directly under `:assistant`, such as `:model` and `:effort`, are still read as the entry `"anthropic"`, and a warning asks you to move them. Each reply in the pane shows the model that answered, the call's options and where it went, and the cost line adds up each reply at its own prices.
 - **`:syntax`** overrides the colours `:comment`, `:keyword`, `:string`, `:constant`, `:function`, `:type` and `:tag`, each a CSS colour, under `:light` and `:dark` apart.
 - A wrong value, an unknown key or a wrong folder under `:show` is ignored, and a warning says so. The rest of the file still applies. After editing the file in another editor, switch back to the editor window: the settings are read again when the window gets focus.

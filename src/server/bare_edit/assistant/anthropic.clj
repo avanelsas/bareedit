@@ -107,8 +107,9 @@
   "How Anthropic's Messages API is spoken to.
   `:busy` names the statuses that mean the service is busy, and the status from which on
   every status does. `:done` is `nil`, since the stream ends when the connection does.
-  `:max-output` is the default of a provider entry. `:usage-kinds` are the kinds of tokens
-  [[read-event]] reports. `:option-rules` check the entry's options."
+  `:url`, `:max-output` and `:talk-limit` are the defaults of a provider entry.
+  `:usage-kinds` are the kinds of tokens [[read-event]] reports. `:option-rules` check the
+  entry's options."
   {:url                      "https://api.anthropic.com/v1/messages"
    :key-header               "x-api-key"
    :key-prefix               ""
@@ -118,6 +119,7 @@
    :error-path               [:error :message]
    :done                     nil
    :max-output               64000
+   :talk-limit               100000
    :usage-kinds              #{:input :cache-read :cache-write :cache-write-1h :output}
    :field/max-output         "max_tokens"
    :option-rules             {:effort    {:valid? efforts

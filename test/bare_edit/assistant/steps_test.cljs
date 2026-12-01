@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.steps-test
   "Tests the assistant's steps as values in and values out.
   The model's events and replies are written here, as the server sends them."
-  (:require [bare-edit.assistant.steps :as asteps]
+  (:require [bare-edit.assistant.fixtures :as fixtures]
+            [bare-edit.assistant.steps :as asteps]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.editor :as editor]
@@ -50,7 +51,7 @@
 
 (def ^:private connected
   "A connected state whose project holds two Markdown files."
-  (:state (run (assoc steps/initial-state :paths ["notes/idea.md" "docs/old.md"]) [:connected])))
+  (:state (run (assoc steps/initial-state :assistant-settings fixtures/settings :paths ["notes/idea.md" "docs/old.md"]) [:connected])))
 
 (defn- started
   "The result of starting an exploration on the default path in the state `s`."

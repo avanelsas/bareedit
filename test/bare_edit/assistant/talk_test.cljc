@@ -12,12 +12,13 @@
 (defn- call
   "A talk call with the id `id` and the cut `from`, the id of the first talk call it sent."
   [id from]
-  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from})
+  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from
+   :provider {:name "anthropic" :model "m" :prices {"m" {:input 1.0 :output 2.0}}}})
 
 (defn- reply
   "The reply to the call `id`, with `input` tokens read from the cache."
   [id input]
-  {:t id :call id :stop-reason :end :stopped false
+  {:t id :call id :model "m" :stop-reason :end :stopped false
    :asked {:role :user :texts [(str "message " id)]}
    :usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
    :answered {:role :assistant :text (str "reply " id)
@@ -136,25 +137,32 @@
                                         (talk/earlier-turns session request prompt-of)))
         answers (fn [request] (take-nth 2 (rest (kept session request))))]
     (testing "every earlier call sends its asked turn and its answer, provider data included"
-      (is (= 6 (count (talk/earlier-turns session {:prompt "talk" :from 1} prompt-of))))
+      (is (= 6 (count (talk/earlier-turns session {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of))))
       (is (= [(:asked (reply 1 0)) (:answered (reply 1 0))]
-             (take 2 (talk/earlier-turns session {:prompt "talk" :from 1} prompt-of))))
-      (is (= [true true true] (answers {:prompt "talk" :from 1}))))
+             (take 2 (talk/earlier-turns session {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of))))
+      (is (= [true true true] (answers {:prompt "talk" :from 1 :provider "anthropic" :model "m"}))))
     (testing "after the cut moved, the calls before it are left out and the rest lose their provider data"
-      (is (= [false false] (answers {:prompt "talk" :from 2}))))
+      (is (= [false false] (answers {:prompt "talk" :from 2 :provider "anthropic" :model "m"}))))
     (testing "under another system prompt, no reply keeps its provider data"
-      (is (= [false false false] (answers {:prompt "exit" :from 1}))))
+      (is (= [false false false] (answers {:prompt "exit" :from 1 :provider "anthropic" :model "m"}))))
     (testing "the turns of the developer never hold provider data"
-      (is (every? false? (take-nth 2 (kept session {:prompt "talk" :from 1})))))
+      (is (every? false? (take-nth 2 (kept session {:prompt "talk" :from 1 :provider "anthropic" :model "m"})))))
     (testing "a reply that did not finish goes without its provider data, but keeps its text"
       (let [stopped (-> session
                         (assoc-in [:replies 1 :stopped] true)
                         (assoc-in [:replies 2 :stop-reason] :limit))
-            turns (talk/earlier-turns stopped {:prompt "talk" :from 1} prompt-of)]
+            turns (talk/earlier-turns stopped {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of)]
         (is (= [true false false] (map #(contains? % :provider-data) (take-nth 2 (rest turns)))))
         (is (= ["reply 1" "reply 2" "reply 3"] (map :text (take-nth 2 (rest turns)))))))
+    (testing "for another provider, or a model other than the one that answered, no reply keeps its provider data"
+      (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "local" :model "m"})))
+      (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "anthropic" :model "m2"})))
+      (is (= [false true true] (map #(contains? % :provider-data)
+                                    (take-nth 2 (rest (talk/earlier-turns (update-in session [:replies 0] dissoc :model)
+                                                                          {:prompt "talk" :from 1 :provider "anthropic" :model "m"}
+                                                                          prompt-of)))))))
     (testing "when the cut is the new call itself there are no earlier turns"
-      (is (empty? (talk/earlier-turns session {:prompt "talk" :from 4} prompt-of))))))
+      (is (empty? (talk/earlier-turns session {:prompt "talk" :from 4 :provider "anthropic" :model "m"} prompt-of))))))
 
 (deftest usage-and-cost
   (let [u (talk/usage session)]
@@ -168,6 +176,17 @@
       (is (= 22 (talk/input-tokens u)))
       (is (= 0 (talk/input-tokens nil)))
       (is (< (Math/abs (- (+ (* 10 1.0) (* 3 2.0)) (* 1e6 (talk/cost u {:input 1.0 :output 2.0})))) 1e-6))))
+  (testing "what a session cost adds up each reply at the prices its call carried, for the model that answered"
+    (let [want (/ (* 3 (+ (* 1.0 4) (* 2.0 300))) 1e6)
+          near? (fn [{:keys [dollars]}] (< (Math/abs (- want dollars)) 1e-12))
+          priced (update session :replies (fn [rs] (mapv #(assoc % :usage {:input 4 :output 300}) rs)))]
+      (testing "with tokens of kinds the prices lack, it is partial"
+        (is (near? (talk/spent session)))
+        (is (true? (:partial? (talk/spent session)))))
+      (is (near? (talk/spent priced)))
+      (is (false? (:partial? (talk/spent priced))))
+      (is (true? (:partial? (talk/spent (assoc-in priced [:replies 0 :model] "other"))))))
+    (is (nil? (talk/spent (update session :calls (fn [cs] (mapv #(update % :provider dissoc :prices) cs)))))))
   (testing "the usage of a session sums the kinds its replies report"
     (is (= {:input 3 :output 4 :reasoning 2}
            (talk/usage {:replies [{:usage {:input 1 :output 2}} {:usage {:input 2 :output 2 :reasoning 2}} {:call 9 :error "busy"}]})))))

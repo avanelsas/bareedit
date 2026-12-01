@@ -1,7 +1,8 @@
 (ns bare-edit.assistant.pane-test
   "Tests the assistant pane as a value, with no browser.
   It checks the transcript rows, the views and their events, and the pane's own steps."
-  (:require [bare-edit.assistant.pane :as pane]
+  (:require [bare-edit.assistant.fixtures :as fixtures]
+            [bare-edit.assistant.pane :as pane]
             [bare-edit.documents :as documents]
             [bare-edit.assistant.session :as session]
             [bare-edit.assistant.steps]
@@ -45,7 +46,7 @@
 
 (def ^:private started
   "A connected state with an exploration just started."
-  (:state (run (assoc steps/initial-state :paths ["notes/idea.md"])
+  (:state (run (assoc steps/initial-state :assistant-settings fixtures/settings :paths ["notes/idea.md"])
                [:connected] [:command {:id :start-exploration}] [:answer :start])))
 
 (def ^:private suggestion
@@ -144,8 +145,9 @@
         (is (str/includes? (text line) "\"Cards.\""))
         ((:on-click (second (first (with-class line :span "id")))) nil)
         (is (= [:assistant-goto 1] (last @events)))))
-    (testing "the move shows as a label in capitals"
-      (is (= "RESTATE" (text (with-class h :div "move")))))
+    (testing "the move shows as a label in capitals, then the model, the options and where the call went"
+      (is (= "RESTATE" (first (filter string? (first (with-class h :div "move"))))))
+      (is (= "m · 1h · high · api.anthropic.com" (text (with-class h :span "via")))))
     (testing "the bar's controls"
       ((:on-click (second (first (with-class h :span "pending")))) nil)
       (is (= [:assistant-do {:control :pending}] (last @events)))
@@ -292,12 +294,22 @@
           (is (str/includes? (text h2) "Show less")))))))
 
 (deftest the-cost-line
-  (let [prices {:input 4.0 :output 20.0 :cache-read 0.2 :cache-write 5.0 :cache-write-1h 8.0}]
-    (are [usage words] (= words (pane/cost-text usage prices))
-      {:input 0 :output 0}                                      "0 in, 0 out · ~$0.00"
-      {:input 4 :cache-read 38000 :cache-write-1h 9900 :output 6200} "48k in, 6k out · ~$0.21"
-      {:input 940 :output 12}                                   "940 in, 12 out · ~$0.00")
-    (is (= "1k in, 0 out" (pane/cost-text {:input 1200} nil)))))
+  (are [usage spent words] (= words (pane/cost-text usage spent))
+    {:input 0 :output 0}                                           {:dollars 0 :partial? false}     "0 in, 0 out · ~$0.00"
+    {:input 4 :cache-read 38000 :cache-write-1h 9900 :output 6200} {:dollars 0.21 :partial? false}  "48k in, 6k out · ~$0.21"
+    {:input 940 :output 12}                                        {:dollars 0.004 :partial? true}  "940 in, 12 out · ~$0.00 (partial)"
+    {:input 1200}                                                  nil                              "1k in, 0 out"))
+
+(deftest who-answered
+  (testing "a call to this machine went to local, any other to its host"
+    (is (= "local" (pane/where-text "http://localhost:11434/v1/chat/completions")))
+    (is (= "local" (pane/where-text "http://127.0.0.1:1234/v1")))
+    (is (= "local" (pane/where-text "http://[::1]:8080/v1")))
+    (is (= "openrouter.ai" (pane/where-text "https://openrouter.ai/api/v1/chat/completions"))))
+  (testing "the model that answered comes first, then the options as they are, then where"
+    (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text {:provider fixtures/entry} {:model "m2"})))
+    (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:provider fixtures/entry} nil)))
+    (is (nil? (pane/via-text {} nil)))))
 
 ;; ── Reviews, the exit check and the cost line ──────────────────────────
 
@@ -321,7 +333,7 @@
                                                                        :principles [{:principle "Simplicity" :state "holds" :note ""}
                                                                                     {:principle "Values not places" :state "concern" :note "Cards are updated in place."}
                                                                                     {:principle "Epochal time" :state "bent" :note "Decisions: one reader only."}]}
-                                                                :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {:input 1000 :output 200}
+                                                                :asked {:role :user :texts []} :answered {:role :assistant :text ""} :model "m" :usage {:input 1000 :output 200}
                                                                 :stop-reason :end :sent {}}))]))))))
 
 (deftest a-review-in-the-pane
@@ -385,7 +397,7 @@
 
 (deftest the-cost-line-in-the-bar
   (let [s (-> (reviewed (replied started) [] true)
-              (assoc :assistant-settings {:model "m" :prices {"m" {:input 4.0 :output 20.0}}}))]
+              )]
     (is (= "1k in, 200 out · ~$0.01"
            (text (with-class (page/page s (fn [_])) :span "cost"))))))
 

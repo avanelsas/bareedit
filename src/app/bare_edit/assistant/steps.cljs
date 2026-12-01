@@ -55,10 +55,6 @@
   the top."
   {:minimized? false :position 65 :draft "" :unfolded #{}})
 
-(def default-talk-limit
-  "The talk limit, in input tokens, while the server's settings have not arrived."
-  100000)
-
 ;; ── Small helpers ──────────────────────────────────────────────────────
 
 (defn- add
@@ -137,39 +133,58 @@
   (vec (for [{:keys [suggestion]} (talk/pending a)]
          (select-keys suggestion [:id :op :section :text]))))
 
+(defn provider-now
+  "The provider entry that calls go to now, from the server's settings in the state `s`.
+  It is the whole entry, as the server resolved it, or `nil` until the settings arrive."
+  [s]
+  (let [{:keys [provider providers]} (:assistant-settings s)]
+    (get providers provider)))
+
+(defn- request-of
+  "What a new request sends of the past, for the rule on provider data.
+  `prompt` is the system prompt of its recipe, `from` its cut, and `provider` the entry it
+  goes to. See [[bare-edit.assistant.talk/earlier-turns]]."
+  [prompt from provider]
+  {:prompt prompt :from from :provider (:name provider) :model (:model provider)})
+
 (defn- cannot-call
-  "Why no call can be sent from the state `s` now, as `[kind values]` of a note, or `nil`."
+  "Why no call can be sent from the state `s` now, as `[kind values]` of a note, or `nil`.
+  A call needs the server's settings, which arrive with the connection."
   [s]
   (cond
     (and (assistants/document (get-in s [:assistant :kind])) (nil? (session/document-state s)))
     [:closed {:path (get-in s [:assistant :path]) :for :talk}]
 
-    (not (steps/connected? s))
+    (or (not (steps/connected? s)) (nil? (provider-now s)))
     [:not-connected nil]))
 
 (defn- call-model
   "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
-  The call's id is the id of its request, so its events and its reply name it. A recipe
-  that sends the talk sends it from the cut, see [[bare-edit.assistant.talk/next-from]].
-  `parts-of` makes the parts from `{:a :from :document :files}`, and `extra` holds more
-  keys for the call, such as a review's `:scope`."
+  The call's id is the id of its request, so its events and its reply name it. The call
+  carries the provider entry it goes to, see [[provider-now]], and the server checks it
+  against its settings. A recipe that sends the talk sends it from the cut, at the entry's
+  talk limit, see [[bare-edit.assistant.talk/next-from]]. `parts-of` makes the parts from
+  `{:a :from :document :files :provider}`, and `extra` holds more keys for the call, such
+  as a review's `:scope`."
   [{s :state :as r} recipe parts-of extra]
   (let [a (:assistant s)
         id (steps/next-request-id s)
-        limit (get-in s [:assistant-settings :talk-limit] default-talk-limit)
+        provider (provider-now s)
+        limit (:talk-limit provider)
         from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
         document (some-> (session/document-state s) editor/text)
         files (talk/files-now (:reads a))]
     (-> r
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
-                                  :files files :from from}))
-        (steps/send :assistant/call {:assistant (:kind a) :recipe recipe
-                                     :parts (parts-of {:a a :from from :document document :files files})}))))
+                                  :files files :from from :provider provider}))
+        (steps/send :assistant/call {:assistant (:kind a) :recipe recipe :provider provider
+                                     :parts (parts-of {:a a :from from :document document :files files
+                                                       :provider provider})}))))
 
 (defn- talk-parts
   "The parts of a talk call that says `text`, from what [[call-model]] gives."
-  [text {:keys [a from document files]}]
-  {:talk     (vec (talk/earlier-turns a {:prompt :talk :from from} identity))
+  [text {:keys [a from document files provider]}]
+  {:talk     (vec (talk/earlier-turns a (request-of :talk from provider) identity))
    :result   (talk/last-result a)
    :text     text
    :read     {:files files}
@@ -270,10 +285,10 @@
   reads: the scope's file and the files read. The server also reads the dependencies and
   the spec, and takes the text of an open buffer over the disk, so the call is the files
   as the developer sees them now, see [[coding-reads]]."
-  [s text scope {:keys [a from files]}]
+  [s text scope {:keys [a from files provider]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/level a (:id thread)))]
-    (merge {:talk        (vec (talk/earlier-turns a {:prompt :talk :from from} identity))
+    (merge {:talk        (vec (talk/earlier-turns a (request-of :talk from provider) identity))
             :result      (talk/last-result a)
             :text        text
             :level       (:title level)
@@ -694,8 +709,8 @@
 
           :else
           (call-model r :exit-check
-                      (fn [{:keys [a from document]}]
-                        {:talk     (vec (talk/earlier-turns a {:prompt :exit-check :from from} identity))
+                      (fn [{:keys [a from document provider]}]
+                        {:talk     (vec (talk/earlier-turns a (request-of :exit-check from provider) identity))
                          :document document
                          :pending  (pending-part a)})
                       nil))))))
@@ -934,11 +949,13 @@
       (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
 (defmethod steps/on-reply :assistant/call [r {:keys [id]} {:keys [status message] :as reply}]
+  ;; a call refused for an entry the settings no longer give reads the settings again
   (on-call r {:call id}
            (fn [r call]
-             (send-queued (if (= :ok status)
-                            (ended r call reply)
-                            (failed r call message))))))
+             (send-queued (cond
+                            (= :ok status)       (ended r call reply)
+                            (= :conflict status) (-> (failed r call message) (steps/send :config {}))
+                            :else                (failed r call message))))))
 
 (defmethod steps/on-reply :assistant/stop [r _req _reply] r)
 

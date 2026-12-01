@@ -7,6 +7,19 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **The assistant's settings name providers.** `:assistant` now holds `:providers`, a map of
+  named entries, each with its `:adapter`, `:model`, `:key-env`, `:options` and `:prices`,
+  and `:provider`, the entry in use. Changing `:provider` switches the model from the next
+  call. The old keys directly under `:assistant` are still read, as the entry
+  `"anthropic"`, with a warning to move them.
+- **Each reply shows who answered.** The pane shows the model that answered, the call's
+  options and where the call went, and the cost line adds up each reply at the prices of
+  its own call. It says when the cost is partial.
+- **A call keeps the settings it was made with.** When the settings change before the call
+  is sent, it is refused, the settings are read again, and the pane says to try again.
+
 ## [0.6.1] - 2026-12-01
 
 Experiments now run only after their whole code is shown in a dialog, and they and never-send

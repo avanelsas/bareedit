@@ -43,11 +43,19 @@
   (first (remove #(paths/resolve-in root %) rels)))
 
 (defn- api-key
-  "The API key in the environment variable the assistant's `settings` name, or `nil`.
-  The environment is read through `:getenv` in `ctx` when tests give one."
-  [ctx settings]
-  (let [k ((or (:getenv ctx) #(System/getenv %)) (:key-env settings))]
-    (when-not (str/blank? k) k)))
+  "The API key in the environment variable the provider entry `entry` names, or `nil`.
+  An entry with no `:key-env` sends no key. The environment is read through `:getenv` in
+  `ctx` when tests give one."
+  [ctx entry]
+  (when-let [var-name (:key-env entry)]
+    (let [k ((or (:getenv ctx) #(System/getenv %)) var-name)]
+      (when-not (str/blank? k) k))))
+
+(defn- key-ready?
+  "Whether the provider entry `entry` can be called: it needs no key, or its key is set.
+  The key is read as [[api-key]] reads it, with `ctx`."
+  [ctx entry]
+  (or (nil? (:key-env entry)) (some? (api-key ctx entry))))
 
 (defn- settings-now
   "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now.
@@ -58,7 +66,7 @@
 (defmethod handle :config [ctx {:keys [id]}]
   (let [{:keys [config assistant problems]} (settings-now ctx)]
     (p/reply id :ok {:config    config
-                     :assistant (assoc assistant :has-key (some? (api-key ctx assistant)))
+                     :assistant (assoc assistant :has-key (key-ready? ctx (get-in assistant [:providers (:provider assistant)])))
                      :problems  (mapv config/problem-text problems)})))
 
 (defn- settings-place
@@ -220,11 +228,12 @@
         k [channel id]
         {:keys [request asked]} built
         adapter (get adapters/by-name (get-in request [:provider :adapter]))
+        url (get-in request [:provider :url])
         body ((:body adapter) adapter request)]
     (swap! assistant-calls assoc k #((deref stop)))
     (deliver stop (transport/start!
                    {:adapter  adapter
-                    :url      (or assistant-url (:url adapter))
+                    :url      (or assistant-url url)
                     :key      key
                     :body     body
                     :schema   (:schema request)
@@ -234,19 +243,24 @@
                                 (swap! assistant-calls dissoc k)
                                 (reply! (call-reply id asked body r)))}))))
 
-(defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
+(def settings-changed
+  "The sentence for a call whose provider entry is no longer the one the settings file gives."
+  "The settings changed since this call was made. They are read again, so try again.")
+
+(defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts provider]}]
   (let [checked (settings-now ctx)
         settings (:assistant checked)
-        key (api-key ctx settings)
+        key (api-key ctx provider)
         data @assistant-data
         never-send (:never-send settings)
         [bad why] (context/refused root parts never-send)]
     (if-let [problem (cond
                        (nil? (get-in data [:recipes assistant recipe])) [:error (str "Unknown recipe: " assistant " " recipe)]
+                       (not (config/same-entry? provider (get-in settings [:providers (:name provider)]))) [:conflict settings-changed]
                        (= :outside why)                        [:error (str "Not a file in this project: " bad)]
                        bad                                     [:error (str bad " is never sent: it matches " why ".")]
-                       (nil? key)                              [:unavailable (str "No API key. Set the environment variable "
-                                                                                  (:key-env settings)
+                       (not (key-ready? ctx provider))         [:unavailable (str "No API key. Set the environment variable "
+                                                                                  (:key-env provider)
                                                                                   " to your key, then start the editor again.")])]
       (apply p/failure id problem)
       (let [read-text (context/reader root (:buffers parts))
@@ -255,7 +269,7 @@
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project
                                                (get-in data [:recipes assistant recipe :parts]))
-                                 (config/provider-entry settings) data)]
+                                 provider data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
           (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))

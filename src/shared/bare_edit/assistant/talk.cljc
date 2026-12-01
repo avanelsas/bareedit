@@ -310,6 +310,17 @@
   (and (= (:prompt made) (:prompt request))
        (= (:from made) (:from request))))
 
+(defn same-model?
+  "Whether a reply's provider data was made by the model a request asks for.
+  `made` holds the `:provider` name of the call that made the reply and the `:model` that
+  answered, and `request` the `:provider` name and the `:model` of the new request.
+  Provider data is bound to the provider and the model that made it. A reply whose model
+  is not known, or that a fallback model answered, never matches."
+  [made request]
+  (and (= (:provider made) (:provider request))
+       (some? (:model made))
+       (= (:model made) (:model request))))
+
 (defn finished?
   "Whether the reply `reply` ended by itself, not stopped and not cut off at the limit.
   The provider data of a reply that did not finish may be incomplete, so it is never sent
@@ -320,17 +331,18 @@
 
 (defn earlier-turns
   "The earlier turns of a request in `session`, as they were sent and returned.
-  `request` is `{:prompt :from}`, see [[same-past?]], and `prompt-of` gives the system
-  prompt of a recipe. For each talk call from the one with the id `:from` on: its reply's
-  `:asked`, `{:role :user :texts}`, then its `:answered`, `{:role :assistant :text
-  :provider-data}`, as they are. The provider data is left out unless the reply
-  [[finished?]] and [[same-past?]] says yes. When `:from` names the new call itself, there
-  are no earlier turns."
+  `request` is `{:prompt :from :provider :model}`, see [[same-past?]] and [[same-model?]],
+  and `prompt-of` gives the system prompt of a recipe. For each talk call from the one
+  with the id `:from` on: its reply's `:asked`, `{:role :user :texts}`, then its
+  `:answered`, `{:role :assistant :text :provider-data}`, as they are. The provider data is
+  left out unless the reply [[finished?]], and [[same-past?]] and [[same-model?]] say yes.
+  When `:from` names the new call itself, there are no earlier turns."
   [session request prompt-of]
   (mapcat (fn [call]
             (let [reply (reply-of session (:id call))
-                  made {:prompt (prompt-of (:recipe call)) :from (:from call)}
-                  keep? (and (finished? reply) (same-past? made request))]
+                  made {:prompt   (prompt-of (:recipe call)) :from (:from call)
+                        :provider (get-in call [:provider :name]) :model (:model reply)}
+                  keep? (and (finished? reply) (same-past? made request) (same-model? made request))]
               [(:asked reply)
                (cond-> (:answered reply)
                  (not keep?) (dissoc :provider-data))]))
@@ -353,6 +365,23 @@
   (when prices
     (/ (reduce + (map (fn [[kind n]] (* n (get prices kind 0))) usage))
        1e6)))
+
+(defn spent
+  "What the session `session` cost, each reply at the prices its call carried.
+  A reply is priced for the model that answered it. Returns `{:dollars :partial?}`, where
+  `:partial?` says some usage is not in `:dollars`: a reply whose model has no prices, or
+  tokens of a kind its prices lack. Returns `nil` when no reply has prices."
+  [session]
+  (let [calls (into {} (map (juxt :id identity)) (:calls session))
+        priced (for [{:keys [call model usage]} (:replies session)
+                     :when (seq usage)
+                     :let [prices (get-in calls [call :provider :prices model])]]
+                 {:dollars  (cost usage prices)
+                  :partial? (or (nil? prices)
+                                (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]
+    (when (some :dollars priced)
+      {:dollars  (reduce + (keep :dollars priced))
+       :partial? (boolean (some :partial? priced))})))
 
 ;; ── Exit ───────────────────────────────────────────────────────────────
 
