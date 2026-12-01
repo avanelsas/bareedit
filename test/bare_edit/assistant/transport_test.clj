@@ -1,6 +1,7 @@
 (ns bare-edit.assistant.transport-test
   "Tests sending a request and reading its streamed reply, against a fake API on this machine."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.anthropic :as anthropic]
+            [bare-edit.assistant.request :as request]
             [bare-edit.assistant.transport :as transport]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -16,10 +17,16 @@
   (request/load-data))
 
 (def ^:private body
-  "A request body that names the schema of a talk reply, as a built one does."
-  {:model "m"
-   :output_config {:format {:type "json_schema"
-                            :schema (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) {:kind :exploration :stage :exploration})}}})
+  "A request body."
+  {:model "m"})
+
+(def ^:private schema
+  "The schema of a talk reply."
+  (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) {:kind :exploration :stage :exploration}))
+
+(def ^:private busy
+  "The statuses that mean the Anthropic API is busy."
+  (:busy anthropic/adapter))
 
 (defn- with-api
   "Calls `f` with the address of a fake API, and stops the API after.
@@ -35,7 +42,7 @@
   stops the call."
   [url]
   (let [events (atom []) done (promise)
-        stop! (transport/start! {:url url :key "test-key" :body body
+        stop! (transport/start! {:adapter anthropic/adapter :url url :key "test-key" :body body :schema schema
                                  :stream (get-in data [:recipes :exploration :talk :stream])
                                  :on-event #(swap! events conj %) :on-done #(deliver done %)
                                  :waits [10 10]})]
@@ -57,11 +64,11 @@
             (is (string? (get-in result [:value :text]))))
           (testing "the request carries the key, the API version and the body as JSON"
             (is (= "test-key" (get-in @seen [:headers "x-api-key"])))
-            (is (= transport/api-version (get-in @seen [:headers "anthropic-version"])))
+            (is (= (:header/anthropic-version anthropic/adapter) (get-in @seen [:headers "anthropic-version"])))
             (is (= "m" (:model (json/parse-string (slurp (:body @seen)) true))))))))))
 
 (deftest what-to-do-with-an-answer
-  (are [status waits stopped? want] (= want (transport/next-step status waits stopped?))
+  (are [status waits stopped? want] (= want (transport/next-step busy status waits stopped?))
     200 [10] false :read
     529 [10] false [:retry 10]
     503 [10] false [:retry 10]
@@ -84,7 +91,7 @@
           (is (= :end (:stop-reason result))))))))
 
 (deftest what-the-api-said
-  (are [text want] (= want (transport/api-message text))
+  (are [text want] (= want (transport/api-message [:error :message] text))
     "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\" Bad. \"}}" "Bad."
     "{\"error\":{\"message\":\"\"}}" nil
     "plain text" nil
@@ -140,7 +147,7 @@
     (with-api (fn [_] (swap! tries inc) {:status 529 :body "overloaded"})
       (fn [url]
         (let [events (atom []) done (promise)
-              stop! (transport/start! {:url url :key "k" :body body
+              stop! (transport/start! {:adapter anthropic/adapter :url url :key "k" :body body :schema schema
                                        :stream (get-in data [:recipes :exploration :talk :stream])
                                        :on-event #(swap! events conj %) :on-done #(deliver done %)
                                        :waits [300 300]})]
@@ -151,3 +158,24 @@
             (is (nil? (:error r)))
             (testing "the call is not sent again"
               (is (= 1 @tries)))))))))
+
+(deftest the-headers-come-from-the-adapter
+  (testing "the key goes under the adapter's header, after its prefix, with each header the adapter names"
+    (is (= {"content-type" "application/json" "x-api-key" "k"
+            "anthropic-version" (:header/anthropic-version anthropic/adapter)
+            "anthropic-beta" (:header/anthropic-beta anthropic/adapter)}
+           (transport/headers anthropic/adapter "k")))
+    (is (= "Bearer k" (get (transport/headers {:key-header "authorization" :key-prefix "Bearer "} "k") "authorization"))))
+  (testing "without a key no key header goes"
+    (is (= {"content-type" "application/json"} (transport/headers {:key-header "authorization" :key-prefix "Bearer "} nil)))))
+
+(deftest a-done-line-ends-the-stream
+  (let [done-adapter (assoc anthropic/adapter :done "[DONE]")
+        stream-text (str/replace talk-stream #"data: \{\"type\":\"message_stop\"[^\n]*" "data: [DONE]\ndata: {not json")]
+    (with-api (fn [_] {:status 200 :headers sse :body stream-text})
+      (fn [url]
+        (let [done (promise)]
+          (transport/start! {:adapter done-adapter :url url :key "k" :body body :schema schema
+                             :stream (get-in data [:recipes :exploration :talk :stream])
+                             :on-event identity :on-done #(deliver done %)})
+          (is (= :end (:stop-reason (deref done 5000 ::timeout)))))))))

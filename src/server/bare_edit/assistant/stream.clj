@@ -1,9 +1,10 @@
 (ns bare-edit.assistant.stream
   "Reading the model's streamed reply, as pure functions: events in, values out.
-  The API sends server-sent events, each already parsed into a map with keyword keys.
-  [[step]] takes the reading so far and one event, and returns the next reading and the
-  events for the browser. [[result]] turns the last reading into what the call's reply
-  holds. Nothing here holds a connection or does I/O, so recorded streams test it."
+  The API sends server-sent events, each already parsed into a map with keyword keys. An
+  adapter's `:read` turns each into neutral pieces, see [[event]]. [[step]] takes the
+  reading so far and one piece, and returns the next reading and the events for the
+  browser. [[result]] turns the last reading into what the call's reply holds. Nothing
+  here holds a connection or does I/O, so recorded streams test it."
   (:require [bare-edit.assistant.json :as json]
             [clojure.string :as str]))
 
@@ -14,32 +15,15 @@
   value once it is complete, `:growing` to send a string in pieces as it grows, or
   `:items` to send each item of a list once it is complete. `:event` names the event, and
   its last part names the key the value travels under. `:started`, when there, names an
-  event sent once, as soon as the value begins."
+  event sent once, as soon as the value begins. `:read-state` is the adapter's state for
+  reading, `nil` before the first event."
   [spec schema]
   {:spec   spec
    :schema schema
-   :blocks (sorted-map)
-   :shown  {}})
-
-(defn- usage
-  "The usage the API reports in `u`, under the keys the prices use.
-  The cache writes are split by how long they live."
-  [u]
-  (let [written (get u :cache_creation_input_tokens 0)
-        hour (get-in u [:cache_creation :ephemeral_1h_input_tokens] 0)]
-    {:input          (get u :input_tokens 0)
-     :cache-read     (get u :cache_read_input_tokens 0)
-     :cache-write    (- written hour)
-     :cache-write-1h hour
-     :output         (get u :output_tokens 0)}))
-
-(defn- start-block
-  "A content block as it starts, from the API's `block`."
-  [block]
-  (case (:type block)
-    "text"     {:type "text" :text ""}
-    "thinking" {:type "thinking" :thinking "" :signature ""}
-    block))
+   :text   ""
+   :usage  {}
+   :shown  {}
+   :read-state nil})
 
 (defn- payload
   "The key a value travels under in the event `event`: the last part of its name."
@@ -93,55 +77,49 @@
             spec)))
 
 (defn- text-added
-  "The reading `st` after `piece` was added to the text block at `i`, and the events."
-  [st i piece]
-  (let [st (update-in st [:blocks i :text] str piece)
-        text (get-in st [:blocks i :text])
+  "The reading `st` after `piece` was added to the reply's text, and the events."
+  [st piece]
+  (let [text (str (:text st) piece)
         [shown events problems] (reply-events (:spec st) (:schema st) (:shown st) text)]
-    [(cond-> (assoc st :shown shown) (seq problems) (assoc :problem (first problems))) events]))
+    [(cond-> (assoc st :text text :shown shown) (seq problems) (assoc :problem (first problems))) events]))
 
 (defn- text-ended
-  "The reading `st` after the text block at `i` ended, and its events, which are none.
-  The whole reply is read and checked against the schema."
-  [st i]
-  (let [text (get-in st [:blocks i :text])
+  "The reading `st` once the reply ended: the whole text read and checked against the schema."
+  [st]
+  (let [text (:text st)
         value (try (json/parse text) (catch Exception _ ::not-json))]
-    (cond
-      (or (= ::not-json value) (not (json/valid? (:schema st) value)))
-      [(assoc st :problem (str "The reply does not have the expected shape: " (subs text 0 (min 200 (count text)))))
-       []]
-
-      (contains? st :value)
-      [st []]
-
-      :else
-      [(assoc st :value value) []])))
+    (if (or (= ::not-json value) (not (json/valid? (:schema st) value)))
+      (assoc st :problem (str "The reply does not have the expected shape: " (subs text 0 (min 200 (count text)))))
+      (assoc st :value value))))
 
 (defn step
+  "The reading after the piece `piece`, and its browser events, as `[reading events]`.
+  `st` is the reading so far, see [[start]]. A piece is a vector of its kind `kind` and a
+  value `x`, as an adapter's `:read` gives it. `[:text s]` adds `s` to the text. `[:usage m]` merges
+  `m` over the usage so far. `[:stop reason]` says why the reply ended, `:end` or `:limit`,
+  and the whole text is then read. `[:model name]`, `[:problem sentence]` and
+  `[:provider-data x]` each replace the last one of their kind. A piece of any other kind
+  throws, since it is a mistake in the adapter."
+  [st [kind x]]
+  (case kind
+    :text          (text-added st x)
+    :usage         [(update st :usage merge x) []]
+    :stop          [(text-ended (assoc st :stop-reason x)) []]
+    :model         [(assoc st :model x) []]
+    :problem       [(assoc st :problem x) []]
+    :provider-data [(assoc st :provider-data x) []]))
+
+(defn event
   "The reading after the API event `ev`, and its browser events, as `[reading events]`.
-  `st` is the reading so far, see [[start]]."
-  [st ev]
-  (let [i (:index ev)
-        d (:delta ev)]
-    (case (:type ev)
-      "message_start"       [(assoc st :usage (usage (get-in ev [:message :usage]))) []]
-      "content_block_start" [(assoc-in st [:blocks i] (start-block (:content_block ev))) []]
-      "content_block_delta" (case (:type d)
-                              "text_delta"      (text-added st i (:text d))
-                              "thinking_delta"  [(update-in st [:blocks i :thinking] str (:thinking d)) []]
-                              "signature_delta" [(update-in st [:blocks i :signature] str (:signature d)) []]
-                              [st []])
-      "content_block_stop"  (if (= "text" (get-in st [:blocks i :type]))
-                              (text-ended st i)
-                              [st []])
-      "message_delta"       [(-> st
-                                 (assoc :stop-reason (get-in ev [:delta :stop_reason]))
-                                 (assoc-in [:usage :output] (get-in ev [:usage :output_tokens] 0)))
-                             []]
-      "error"               [(assoc st :problem (str "The API reported an error: "
-                                                     (or (get-in ev [:error :message]) "unknown")))
-                             []]
-      [st []])))
+  `adapter`'s `:read` turns `ev` into pieces, from its state in the reading `st`, and each
+  piece is read in turn, see [[step]]."
+  [st adapter ev]
+  (let [[read-state pieces] ((:read adapter) adapter (:read-state st) ev)]
+    (reduce (fn [[st out] piece]
+              (let [[st events] (step st piece)]
+                [st (into out events)]))
+            [(assoc st :read-state read-state) []]
+            pieces)))
 
 (defn data-line
   "The JSON text of the server-sent event line `line`, or `nil` for any other line."
@@ -149,29 +127,18 @@
   (when (str/starts-with? line "data: ")
     (subs line 6)))
 
-(defn- stop-reason
-  "Why the reply ended, from the stop reason `reason` the API gave.
-  It is `:limit` when the reply reached the most tokens it may give, `nil` when the API
-  gave no reason, and `:end` for any other reason."
-  [reason]
-  (case reason
-    nil          nil
-    "max_tokens" :limit
-    :end))
-
 (defn result
   "What the call's reply holds, from the last reading `st`.
-  Returns `{:value :answered :usage :stop-reason}`, and `:problem` when the reply could not
-  be read. `:answered` is `{:role :assistant :text :provider-data}`: `:text` the text of
-  the reply, and `:provider-data` `{:content}`, the content blocks exactly as the API
-  returned them, to send again in later calls. `:stop-reason` is `:end`, `:limit` or
-  `nil`."
+  Returns `{:value :answered :usage :stop-reason}`, with `:model` when the stream named
+  the model that answered, and `:problem` when the reply could not be read. `:answered` is
+  `{:role :assistant :text :provider-data}`: `:text` the text of the reply, and
+  `:provider-data` what the adapter gave to send again in later calls, left out when it
+  gave none. `:stop-reason` is `:end`, `:limit` or `nil`."
   [st]
-  (let [blocks (vec (vals (:blocks st)))]
-    (cond-> {:value       (:value st)
-             :answered    {:role          :assistant
-                           :text          (apply str (keep #(when (= "text" (:type %)) (:text %)) blocks))
-                           :provider-data {:content blocks}}
-             :usage       (or (:usage st) {})
-             :stop-reason (stop-reason (:stop-reason st))}
-      (:problem st) (assoc :problem (:problem st)))))
+  (cond-> {:value       (:value st)
+           :answered    (cond-> {:role :assistant :text (:text st)}
+                          (contains? st :provider-data) (assoc :provider-data (:provider-data st)))
+           :usage       (:usage st)
+           :stop-reason (:stop-reason st)}
+    (:model st)   (assoc :model (:model st))
+    (:problem st) (assoc :problem (:problem st))))

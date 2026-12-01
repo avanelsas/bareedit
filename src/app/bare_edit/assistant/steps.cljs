@@ -913,7 +913,7 @@
   [r call {:keys [value problem stopped sent] :as reply}]
   (let [id (:id call)]
     (-> r
-        (add :replies (assoc (select-keys reply [:asked :answered :usage :stop-reason :problem])
+        (add :replies (assoc (select-keys reply [:asked :answered :model :usage :stop-reason :problem])
                              :call id :stopped (true? stopped)))
         (cond-> problem (note :unusable {:call id :recipe (:recipe call)})
                 stopped (note :stopped))

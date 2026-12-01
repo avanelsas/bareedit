@@ -5,7 +5,8 @@
   its principles added when the review began to score them. The talk's suggestion was
   given a principle when suggestions began to name one. The first line of each, an SSE
   comment, says so."
-  (:require [bare-edit.assistant.request :as request]
+  (:require [bare-edit.assistant.anthropic :as anthropic]
+            [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -29,7 +30,7 @@
   "The browser events and the result of reading `events` as the recipe `recipe` streams."
   [recipe events]
   (let [[st out] (reduce (fn [[st out] ev]
-                           (let [[st' evs] (stream/step st ev)]
+                           (let [[st' evs] (stream/event st anthropic/adapter ev)]
                              [st' (into out evs)]))
                          [(stream/start (get-in data [:recipes :exploration recipe :stream]) (schema-of recipe)) []]
                          events)]
@@ -54,17 +55,28 @@
       (is (= value (json/parse-string (get-in result [:answered :text]) true)))
       (is (= ["thinking" "text"] (map :type (get-in result [:answered :provider-data :content]))))
       (is (seq (:signature (first (get-in result [:answered :provider-data :content]))))))
-    (testing "the usage uses the price keys, and the reply ended by itself"
+    (testing "the usage uses the price keys, the model is the one that answered, and the reply ended by itself"
       (is (= #{:input :cache-read :cache-write :cache-write-1h :output} (set (keys (:usage result)))))
       (is (pos? (get-in result [:usage :output])))
+      (is (= "claude-opus-5-5" (:model result)))
       (is (= :end (:stop-reason result))))))
 
-(deftest why-a-reply-ended
-  (let [ended #(:stop-reason (stream/result (first (stream/step (stream/start [] {}) {:type "message_delta" :delta {:stop_reason %}}))))]
-    (is (= :end (ended "end_turn")))
-    (is (= :limit (ended "max_tokens")))
-    (is (= :end (ended "refusal")))
-    (is (nil? (:stop-reason (stream/result (stream/start [] {})))))))
+(deftest pieces
+  (let [read-pieces (fn [ps] (stream/result (reduce #(first (stream/step %1 %2)) (stream/start [] {}) ps)))]
+    (testing "text adds up, and usage merges over the usage so far"
+      (is (= "{}" (get-in (read-pieces [[:text "{"] [:text "}"]]) [:answered :text])))
+      (is (= {:input 4 :output 9} (:usage (read-pieces [[:usage {:input 4 :output 1}] [:usage {:output 9}]])))))
+    (testing "every other piece replaces the last of its kind"
+      (is (= "m2" (:model (read-pieces [[:model "m1"] [:model "m2"]]))))
+      (is (= {:content 2} (get-in (read-pieces [[:provider-data {:content 1}] [:provider-data {:content 2}]]) [:answered :provider-data]))))
+    (testing "why the reply ended comes from its piece, and none came when it was cut off"
+      (is (= :limit (:stop-reason (read-pieces [[:stop :limit]]))))
+      (is (nil? (:stop-reason (read-pieces [])))))
+    (testing "a reply without provider data, or without a model, holds none"
+      (is (not (contains? (:answered (read-pieces [[:text "{"]])) :provider-data)))
+      (is (not (contains? (read-pieces []) :model))))
+    (testing "a piece of an unknown kind is a mistake in the adapter, and throws"
+      (is (thrown? IllegalArgumentException (read-pieces [[:stopped :end]]))))))
 
 (deftest a-review
   (let [{:keys [events result]} (read-all :review (fixture "review"))
@@ -95,7 +107,8 @@
 (deftest a-reply-of-the-wrong-shape
   (let [events [{:type "content_block_start" :index 0 :content_block {:type "text" :text ""}}
                 {:type "content_block_delta" :index 0 :delta {:type "text_delta" :text "{\"move\": \"dance\", \"text\": \"x\", \"suggestion\": null}"}}
-                {:type "content_block_stop" :index 0}]
+                {:type "content_block_stop" :index 0}
+                {:type "message_delta" :delta {:stop_reason "end_turn"} :usage {:output_tokens 9}}]
         {:keys [result]} (read-all :talk events)]
     (is (nil? (:value result)))
     (is (str/starts-with? (:problem result) "The reply does not have the expected shape"))))

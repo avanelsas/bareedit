@@ -166,18 +166,6 @@
                      :when text]
                  text))})
 
-(defn message
-  "The API message of the turn `turn`, as the talk holds it.
-  A developer's turn, `{:role :user :texts}`, gives one text block for each text. A reply,
-  `{:role :assistant :text :provider-data}`, gives the content blocks its provider data
-  holds, exactly as the API returned them, or one text block with its text when it has
-  none. That text is the whole text of the reply, so a reply that came as several text
-  blocks goes as one."
-  [{:keys [role texts text provider-data]}]
-  (case role
-    :user      {:role "user" :content (mapv (fn [t] {:type "text" :text t}) texts)}
-    :assistant {:role "assistant" :content (or (:content provider-data) [{:type "text" :text text}])}))
-
 (defn missing
   "The parts that the recipe `recipe` names and `parts` lacks, as keywords.
   A part whose wording in `wording` has nothing to fill in needs no value. `:talk` is
@@ -190,21 +178,17 @@
                      :when (not (contains? parts k))]
                  k))))
 
-(defn- cache-mark
-  "The cache marker for the time `ttl` the settings name, `\"5m\"` or `\"1h\"`."
-  [ttl]
-  (cond-> {:type "ephemeral"} (= "1h" ttl) (assoc :ttl "1h")))
-
 (defn build
-  "The request for a call of the assistant `assistant`, in the role `role`.
+  "The neutral request for a call of the assistant `assistant`, in the role `role`.
   The recipe is the one `data` holds for that assistant and role, and `parts` are the
   values of the call. The schema and the prompt are filled from the assistant's kind of
-  document. `settings` are the assistant's settings, and `data` is what [[load-data]]
-  gives. Returns
-  `{:body :asked}`: the body to send, and the newest turn, see [[asked]], which later
-  calls send again. Returns `{:missing [...]}` when `parts` lacks a part the recipe names.
-  `:talk` in `parts` holds the earlier turns, each made into its message, see [[message]]."
-  [assistant role parts {:keys [model effort cache-ttl]} {:keys [recipes schemas prompts] :as data}]
+  document. `provider` is the provider entry the call goes to, which the request carries
+  for its adapter, and `data` is what [[load-data]] gives. Returns `{:request :asked}`.
+  `:request` is `{:system :turns :schema :provider}`: the system prompt as a list of
+  `{:text :stable}`, the earlier turns of the recipe's `:prefix` parts followed by the
+  newest, and the reply's schema. `:asked` is the newest turn, see [[asked]], which later
+  calls send again. Returns `{:missing [...]}` when `parts` lacks a part the recipe names."
+  [assistant role parts provider {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)
               :stage (assistants/stage assistant)
@@ -213,18 +197,10 @@
         lacking (missing recipe parts wording)]
     (if (seq lacking)
       {:missing lacking}
-      (let [newest (asked (:parts recipe) parts wording)
-            mark (cache-mark cache-ttl)]
-        {:asked newest
-         :body {:model         model
-                :max_tokens    64000
-                :stream        true
-                :output_config {:effort effort
-                                :format {:type "json_schema" :schema (schema schemas (schema-name recipe parts) call)}}
-                :fallbacks     "default"
-                :cache_control mark
-                :system        [{:type "text"
-                                 :text (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
-                                 :cache_control mark}]
-                :messages      (conj (mapv message (mapcat #(get parts %) (:prefix recipe)))
-                                     (message newest))}}))))
+      (let [newest (asked (:parts recipe) parts wording)]
+        {:asked   newest
+         :request {:system   [{:text   (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
+                               :stable true}]
+                   :turns    (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest)
+                   :schema   (schema schemas (schema-name recipe parts) call)
+                   :provider provider}}))))

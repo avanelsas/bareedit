@@ -7,8 +7,9 @@
   of the assistant. A missing file or
   key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
-  (:require [bare-edit.protocol :as p]
+  (:require [bare-edit.assistant.adapters :as adapters]
             [bare-edit.folders :as folders]
+            [bare-edit.protocol :as p]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.string :as str]))
@@ -44,9 +45,9 @@
                             (every? #(and (number? %) (not (neg? %))) (vals m))))
                (vals x))))
 
-(def ^:private efforts
-  "The efforts the model accepts."
-  #{"low" "medium" "high" "xhigh" "max"})
+(def ^:private adapter-name
+  "The adapter the assistant's settings speak to, see [[bare-edit.assistant.adapters/by-name]]."
+  :anthropic)
 
 (def rules
   "What the file may hold, as nested rules keyed like the file.
@@ -78,17 +79,26 @@
                                    :must   "a model name, such as \"claude-opus-5-5\""}
                       :key-env    {:valid? #(and (string? %) (re-matches #"[A-Za-z_][A-Za-z0-9_]*" %))
                                    :must   "the name of an environment variable, such as \"ANTHROPIC_API_KEY\""}
-                      :effort     {:valid? efforts
-                                   :must   (str "one of " (str/join ", " (map pr-str (sort efforts))))}
+                      :effort     (get-in adapters/by-name [adapter-name :option-rules :effort])
                       :talk-limit {:valid? #(and (int? %) (<= 10000 % 1000000))
                                    :must   "a number of tokens from 10000 to 1000000, such as 100000"}
-                      :cache-ttl  {:valid? #{"5m" "1h"}
-                                   :must   "\"5m\" or \"1h\""}
+                      :cache-ttl  (get-in adapters/by-name [adapter-name :option-rules :cache-ttl])
                       :never-send {:valid? #(and (vector? %) (every? (fn [g] (and (string? g) (not (str/blank? g)))) %))
                                    :must   "a vector of file name patterns, such as [\".env\" \"*.pem\"]"}
                       :prices     {:valid? prices?
                                    :must   (str "a map from a model name to its prices, such as "
                                                 "{\"claude-opus-5-5\" {:input 4.0 :output 20.0}}")}}}})
+
+(defn provider-entry
+  "The provider entry a call goes to, from the assistant's checked `settings`.
+  It holds the adapter's name, see [[bare-edit.assistant.adapters/by-name]], the model, the
+  most tokens a reply may give, which is the adapter's default, and the options the adapter
+  reads."
+  [settings]
+  {:adapter    adapter-name
+   :model      (:model settings)
+   :max-output (get-in adapters/by-name [adapter-name :max-output])
+   :options    {:effort (:effort settings) :cache-ttl (:cache-ttl settings)}})
 
 (def default-file
   "Where the file is: `~/.config/bareedit/config.edn`."
