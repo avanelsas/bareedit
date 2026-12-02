@@ -44,8 +44,8 @@
   holds the folders the last path list could not read. `:find` is the open find bar, see
   [[find-defaults]], or `nil`. `:assistant` is the open exploration session, see
   [[bare-edit.spar.session]], or `nil`, `:assistant-pane` how its pane shows, and
-  `:assistant-settings` the assistant's settings from the server, or `nil` until they
-  arrive. `:settings-problems` holds the sentences the settings file's problems last gave,
+  `:assistant-settings` BareSpar's settings, from the `:spar` of the server's `:config`
+  reply, or `nil` until they arrive. `:settings-problems` holds the sentences the settings file's problems last gave,
   so each shows once. `:privacy-noted?` says whether the
   pane has said what is sent to the model, which it does once per page."
   {:conn :connecting
@@ -710,8 +710,8 @@
   reply fills in its results entry, whatever its status, except a `:lookup` for go to
   definition, which opens the definition. A `:completions` reply answers the editor's
   request with the candidates, or with `nil` when it is not `:ok`. A `:config` reply
-  stores the look and feel and the assistant's settings, and shows each problem as a warning toast. An `:interrupt` reply shows its message,
-  if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
+  stores the look and feel and BareSpar's settings, from its `:spar`, and shows each
+  problem as a warning toast. An `:interrupt` reply shows its message, if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
   request that holds the browser's own key `:reply-as` is dispatched on it instead, so a
   reply can go where the request was made for, such as a read for the assistant."
   (fn [_r req _reply] (or (:reply-as req) (:op req))))
@@ -719,11 +719,11 @@
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))
 
-(defmethod on-reply :config [{s :state :as r} _req {:keys [status config assistant problems message]}]
+(defmethod on-reply :config [{s :state :as r} _req {:keys [status config spar problems message]}]
   ;; the settings are asked for on every refresh, so their problems show only when they change
   (if (= :ok status)
     (reduce #(toast %1 :warning %2)
-            (change r assoc :config config :assistant-settings assistant :settings-problems problems)
+            (change r assoc :config config :assistant-settings spar :settings-problems problems)
             (when (not= problems (:settings-problems s)) problems))
     (toast r :error message)))
 

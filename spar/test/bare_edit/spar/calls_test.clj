@@ -2,8 +2,7 @@
   "Tests BareSpar's calls to the model, from request to events to reply.
   They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]
   with a context like the one BareEdit's server gives."
-  (:require [bare-edit.config :as config]
-            [bare-edit.spar.config :as spar-config]
+  (:require [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
             [bare-edit.spar.seam :as seam]
@@ -19,7 +18,7 @@
 
 (def ^:private settings
   "BareSpar's settings as the server checks them when there is no settings file."
-  (:assistant (config/check nil)))
+  spar-config/defaults)
 
 (defn- context
   "BareSpar's state and a context for the page `:c`, with the API at `url` and the key `key`.

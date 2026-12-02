@@ -21,8 +21,8 @@
         (is (= (assoc (settings/preset-values "default") :preset "default" :ui-font-size 16 :ruler 80) theme))
         (is (= "#ff7b72" (get-in theme [:syntax :dark :keyword])))
         (is (= 16 (:font-size theme)))))
-    (testing "with the comment marks taken off, it holds the assistant's default settings"
-      (is (= sp/default-settings (:assistant (reader/read-string (uncommented text))))))
+    (testing "with the comment marks taken off, it holds BareSpar's default settings, under :spar"
+      (is (= sp/default-settings (:spar (reader/read-string (uncommented text))))))
     (testing "with the comment marks taken off, it shows no folder git ignores"
       (is (= p/default-files (:files (reader/read-string (uncommented text))))))
     (testing "it names every preset"

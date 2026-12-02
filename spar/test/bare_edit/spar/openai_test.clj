@@ -2,8 +2,8 @@
   "Tests the adapter for the Chat Completions API: the body it sends, and the pieces it reads.
   Its stream was recorded from OpenAI, as its first line says, and the request that got it is
   kept beside it, so a change to the body shows as a test that fails."
-  (:require [bare-edit.config :as config]
-            [bare-edit.spar.adapters :as adapters]
+  (:require [bare-edit.spar.adapters :as adapters]
+            [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.openai :as openai]
             [bare-edit.spar.request :as request]
             [bare-edit.spar.stream :as stream]
@@ -87,7 +87,7 @@
 (deftest the-recorded-request
   (testing "the first talk call of an exploration is, byte for byte, the body OpenAI answered with the recorded stream"
     (let [a (:openai adapters/by-name)
-          entry (config/resolved "openai" {:adapter :openai :model "gpt-5" :key-env "OPENAI_API_KEY"
+          entry (spar-config/resolved "openai" {:adapter :openai :model "gpt-5" :key-env "OPENAI_API_KEY"
                                            :options {:reasoning_effort "low"}})
           parts {:talk [] :result nil :text "I want flashcards." :document "# Exploration\n" :pending [] :files []}
           {built :request} (request/build :exploration :talk parts entry data)]
