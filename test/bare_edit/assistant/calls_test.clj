@@ -2,6 +2,7 @@
   "Tests the server's calls to the model, from request to events to reply.
   They run against a fake API on this machine."
   (:require [bare-edit.assistant.index :as index]
+            [bare-edit.config :as config]
             [bare-edit.assistant.request :as request]
             [bare-edit.protocol :as p]
             [bare-edit.server :as server]
@@ -30,9 +31,13 @@
      :assistant-url   url
      :getenv          {"ANTHROPIC_API_KEY" key}}))
 
+(def ^:private entry
+  "The default provider entry, as the browser copies it from the server's settings."
+  (get-in (config/check nil) [:assistant :providers "anthropic"]))
+
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  (p/request :assistant/call 7 {:assistant :exploration :recipe :talk
+  (p/request :assistant/call 7 {:assistant :exploration :recipe :talk :provider entry
                                 :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
                                         :document "# Exploration\n" :pending []}}))
 
@@ -123,3 +128,23 @@
   (is (= {:id 8 :status :ok}
          (server/respond (context (atom []) "http://127.0.0.1:1" "k")
                          (p/encode (p/request :assistant/stop 8 {:call 7}))))))
+
+(deftest an-entry-the-settings-no-longer-give
+  (let [sent (atom [])
+        ctx (context sent "http://127.0.0.1:1" "k")]
+    (testing "a call whose entry differs from the settings file's is refused, and says to try again"
+      (is (= {:id 7 :status :conflict :message server/settings-changed}
+             (server/respond ctx (p/encode (assoc-in talk-request [:provider :model] "other"))))))
+    (testing "an entry whose prices came back from the browser as whole numbers is the same entry"
+      (is (config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 4) entry))
+      (is (not (config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 5) entry))))
+    (testing "so is a call to an entry the settings file does not have"
+      (is (= :conflict (:status (server/respond ctx (p/encode (assoc-in talk-request [:provider :name] "gone"))))))))
+  (testing "an entry with no key variable sends no key, and needs none"
+    (let [sent (atom [])
+          ctx (context sent "http://127.0.0.1:1" nil)
+          local {:adapter :anthropic :model "m" :url "http://127.0.0.1:1/v1/messages"}]
+      (spit (:config-file ctx) (pr-str {:assistant {:provider "local" :providers {"local" local}}}))
+      (server/respond ctx (p/encode (assoc talk-request :provider (assoc (merge {:max-output 64000 :talk-limit 100000} local)
+                                                                         :name "local"))))
+      (is (= "Could not reach the API." (:message (wait-for-reply sent 7)))))))

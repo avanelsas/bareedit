@@ -30,17 +30,32 @@
       (when-let [turn (first (filter #(and (= :developer (:role %)) (= from (:call %))) (:talk a)))]
         {:row :cut :t (:t turn) :order -1}))))
 
+(defn where-text
+  "Where a call to the address `url` went: `local` when its host is this machine, else the host."
+  [url]
+  (let [host (second (re-find #"^[a-zA-Z][a-zA-Z0-9+.-]*://(\[[^\]]*\]|[^/:?#]+)" (str url)))]
+    (if (#{"localhost" "127.0.0.1" "[::1]"} host) "local" host)))
+
+(defn via-text
+  "Who answered the call `call`, as words: the model, the call's options and where it went.
+  The model is the one that answered, from `reply`, or the one the call asked for while it
+  runs. The options show as their values, as they are, in the order of their keys, so the
+  same entry always reads the same. Returns `nil` for a call with no provider entry."
+  [call reply]
+  (when-let [{:keys [model options url]} (:provider call)]
+    (str/join " · " (concat [(or (:model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
+
 (defn transcript
   "The rows of the transcript of the session `a`, in the order of their `:t`. A row is:
 
   - `{:row :said :text}`, the developer's message
-  - `{:row :reply :call :move :text :suggestions :stopped?}`, a reply that ended, with the
-    ids of the suggestions its move made
+  - `{:row :reply :call :move :text :suggestions :stopped? :via}`, a reply that ended, with
+    the ids of the suggestions its move made, and who answered it, see [[via-text]]
   - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
     that arrives now, from the call's scratch, where `:follows?` says a suggestion is
     on its way
   - `{:row :points :call :recipe :scope :files :since :ids :checks :principles :running? :stopped?}`,
-    a call that answers with points, with the ids of its points so far. `:checks` is the
+    a call that answers with points, with the ids of its points so far, and `:via`. `:checks` is the
     readiness of a review of the whole document, every check of the kind, see
     [[bare-edit.documents/readiness]], and `:principles` how it stands against every
     design principle, see [[bare-edit.assistant.principles/scorecard]]. `:since` is the id of the review a review of the
@@ -56,19 +71,21 @@
   [a]
   (let [running (talk/running a)
         stopped? #(:stopped (talk/reply-of a %))
-        call-t (into {} (map (juxt :id :t)) (:calls a))]
+        call-t (into {} (map (juxt :id :t)) (:calls a))
+        call-of (into {} (map (juxt :id identity)) (:calls a))]
     (sort-by (juxt :t #(:order % 0))
              (concat
               (for [{:keys [role call text move t]} (:talk a)]
                 (if (= :developer role)
                   {:row :said :t t :text text}
                   {:row :reply :t (get call-t call t) :order 1 :call call :move move :text text
-                   :suggestions (move-suggestions a call) :stopped? (boolean (stopped? call))}))
+                   :suggestions (move-suggestions a call) :stopped? (boolean (stopped? call))
+                   :via (via-text (call-of call) (talk/reply-of a call))}))
               (when (and running (= :talk (:recipe running)))
                 (let [{:keys [move text follows?]} (get-in a [:scratch (:id running)])]
                   [{:row :reply :t (:t running) :order 1 :call (:id running) :move move :text (or text "")
                     :suggestions (move-suggestions a (:id running))
-                    :streaming? true :follows? (boolean follows?)}]))
+                    :streaming? true :follows? (boolean follows?) :via (via-text running nil)}]))
               (for [call (:calls a)
                     :when (talk/points? (:recipe call))
                     :let [reply (talk/reply-of a (:id call))
@@ -82,7 +99,7 @@
                  :ids (talk/points-of a (:id call))
                  :checks (when whole (documents/readiness (assistants/document (:kind a)) (:checks whole)))
                  :principles (when whole (principles/scorecard (:principles whole)))
-                 :running? (nil? reply) :stopped? (boolean (:stopped reply))
+                 :running? (nil? reply) :stopped? (boolean (:stopped reply)) :via (via-text call reply)
                  :latest? (= (:id call) (:id (talk/latest-points a)))})
               (for [n (:notes a)]
                 {:row :note :t (:t n) :note n})
@@ -272,7 +289,8 @@
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
     [:div {:class "points"}
-     [:div {:class "points-head"} [:span title] [:span {:class "fill"}] [:span {:class "muted"} count-words]]
+     [:div {:class "points-head"} [:span title] [:span {:class "fill"}]
+      [:span {:class "muted"} (str count-words (when (:via r) (str " · " (:via r))))]]
      (for [id ids
            :let [s (by-id id)]]
        [:div {:class "point"}
@@ -333,7 +351,8 @@
     :reply (if (and (:streaming? r) (nil? (:move r)) (= "" (:text r)))
              (waiting-view :talk)
              [:div {:class "reply"}
-              (when-let [move (:move r)] [:div {:class "move"} (str/upper-case (name move))])
+              (when-let [move (:move r)]
+                [:div {:class "move"} (str/upper-case (name move)) (when (:via r) [:span {:class "via"} (:via r)])])
               (markdown-view :div "text" (:text r)
                              (when (:streaming? r) [:span {:class "cursor"} "▌"])
                              (when (:stopped? r) [:span {:class "muted"} " (stopped)"]))
@@ -480,17 +499,18 @@
     (str "~$" (quot cents 100) "." (when (< rest-cents 10) "0") rest-cents)))
 
 (defn cost-text
-  "The cost line of the bar for `usage`, the session's usage, at `prices`.
+  "The cost line of the bar for `usage`, the session's usage, and `spent`, what it cost.
   It names the tokens read and written, such as `48k in, 6k out`, and the cost, such as
-  `~$0.41`. Every kind of token other than `:output` counts as in, see
-  [[bare-edit.assistant.talk/input-tokens]]. Without `prices` for the model, it names the
-  tokens only. See [[bare-edit.assistant.talk/cost]]."
-  [usage prices]
+  `~$0.41`, followed by `(partial)` when some usage had no prices. Every kind of token
+  other than `:output` counts as in, see [[bare-edit.assistant.talk/input-tokens]].
+  Without `spent`, when no reply had prices, it names the tokens only. See
+  [[bare-edit.assistant.talk/spent]]."
+  [usage spent]
   (let [in (talk/input-tokens usage)
-        out (get usage :output 0)
-        cost (talk/cost usage prices)]
+        out (get usage :output 0)]
     (str (tokens-text in) " in, " (tokens-text out) " out"
-         (when cost (str " · " (dollars-text cost))))))
+         (when spent
+           (str " · " (dollars-text (:dollars spent)) (when (:partial? spent) " (partial)"))))))
 
 (defn bar-view
   "The bar under the pane for the state `s`, the same when the pane is open or minimized.
@@ -501,7 +521,7 @@
   pending suggestions, the cost line says what the session used, see [[cost-text]], and
   the button minimizes or restores the pane. Its controls call
   `dispatch`."
-  [{a :assistant {:keys [minimized?]} :assistant-pane settings :assistant-settings} dispatch]
+  [{a :assistant {:keys [minimized?]} :assistant-pane} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "assistant-bar"}
      [:span {:class "title"}
@@ -519,7 +539,7 @@
        [:span {:class "pending" :title "List them in the pane"
                :on-click (fn [_] (dispatch [:assistant-do {:control :pending}]))}
         (str n " pending")])
-     [:span {:class "cost"} (cost-text (talk/usage a) (get-in settings [:prices (:model settings)]))]
+     [:span {:class "cost"} (cost-text (talk/usage a) (talk/spent a))]
      [:x-button {:variant "ghost" :size "sm" :title (if minimized? "Restore the pane" "Minimize the pane")
                  :on-click (fn [_] (dispatch [:assistant-minimize]))}
       (if minimized? "+" "–")]]))

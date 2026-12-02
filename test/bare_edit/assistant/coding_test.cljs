@@ -2,7 +2,8 @@
   "Tests the coding assistant's session as values in and values out.
   It covers its start and exit, what a question is about, its threads and levels, and what
   a call sends."
-  (:require [bare-edit.assistant.notes :as notes]
+  (:require [bare-edit.assistant.fixtures :as fixtures]
+            [bare-edit.assistant.notes :as notes]
             [bare-edit.assistant.steps :as asteps]
             [bare-edit.assistant.pane :as pane]
             [bare-edit.assistant.session :as session]
@@ -46,7 +47,7 @@
 
 (def ^:private connected
   "A connected state whose project holds `src/app/settings.clj`, `src/app/other.clj` and a `.env`."
-  (:state (run (assoc steps/initial-state :paths ["src/app/settings.clj" "src/app/other.clj" ".env"]) [:connected])))
+  (:state (run (assoc steps/initial-state :assistant-settings fixtures/settings :paths ["src/app/settings.clj" "src/app/other.clj" ".env"]) [:connected])))
 
 (defn- with-file
   "The state `s` with `src/app/settings.clj` open, holding [[code]]."

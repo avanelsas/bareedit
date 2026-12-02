@@ -60,7 +60,9 @@
         (is (= {:id 1 :status :ok :config {:preset "default"} :problems []}
                (select-keys r [:id :status :config :problems])))
         (testing "the assistant's settings come without the key, and say whether it is set"
-          (is (= (:model p/default-assistant) (get-in r [:assistant :model])))
+          (is (= (:provider p/default-assistant) (get-in r [:assistant :provider])))
+          (is (= (get-in p/default-assistant [:providers "anthropic" :model])
+                 (get-in r [:assistant :providers "anthropic" :model])))
           (is (boolean? (get-in r [:assistant :has-key])))))
       (spit (:config-file *srv*) "{:theme {:preset \"ocean\" :font-size \"big\"}}")
       (let [r (ask c (p/request :config 1 {}))]

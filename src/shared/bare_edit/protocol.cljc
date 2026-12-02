@@ -93,20 +93,22 @@
 
 (def default-assistant
   "The assistant's settings when the settings file names none.
-  `:key-env` names the environment variable that holds the API key, never the key.
-  `:prices` are dollars per million tokens, by model, for each kind of token.
-  `:never-send` names the files never sent to the model, as globs matched against a
-  file's name, see [[bare-edit.assistant.privacy/never-send]]."
-  {:model      "claude-opus-5-5"
-   :key-env    "ANTHROPIC_API_KEY"
-   :effort     "high"
-   :talk-limit 100000
-   :cache-ttl  "1h"
+  `:provider` names the entry of `:providers` the calls go to. Each entry names its
+  `:adapter`, the way its API is spoken to, and its `:model`. `:key-env` names the
+  environment variable that holds the API key, never the key. `:options` are the
+  adapter's own, such as the effort. `:prices` are dollars per million tokens, by model,
+  for each kind of token. `:never-send` names the files never sent to the model, as globs
+  matched against a file's name, see [[bare-edit.assistant.privacy/never-send]]."
+  {:provider   "anthropic"
+   :providers  {"anthropic" {:adapter :anthropic
+                             :model   "claude-opus-5-5"
+                             :key-env "ANTHROPIC_API_KEY"
+                             :options {:effort "high" :cache-ttl "1h"}
+                             :prices  {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
+                                                          :cache-write 5.00 :cache-write-1h 8.00}}}}
    :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*"
                 "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore"
-                ".netrc" ".npmrc" ".pgpass" "*.kdbx"]
-   :prices     {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
-                                   :cache-write 5.00 :cache-write-1h 8.00}}})
+                ".netrc" ".npmrc" ".pgpass" "*.kdbx"]})
 
 (def ops
   "The operations, each with its request keys and their kinds, and its reply keys.
@@ -130,7 +132,7 @@
                  :optional {:read-only :boolean}}
    :search      {:request {:query :query}
                  :reply #{:matches :more}}
-   :assistant/call {:request {:assistant :keyword :recipe :keyword :parts :map}
+   :assistant/call {:request {:assistant :keyword :recipe :keyword :parts :map :provider :map}
                     :reply #{:value :asked :answered :model :usage :stop-reason :sent}}
    :scratch-ns   {:request {:path :string :text :string}                :reply #{:ns :form}}
    :git/changes  {:request {}                                         :reply #{:paths :diff :texts}}
