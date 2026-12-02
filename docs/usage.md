@@ -216,7 +216,7 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
   - `:model`, the model to ask.
   - `:key-env`, the variable that holds your key. An entry without it sends no key.
   - `:options`, the adapter's own. For `:anthropic` they are `:effort` and `:cache-ttl`.
-  - `:prices`, per model, for the cost line.
+  - `:prices`, per model, for the cost line. A dated snapshot of the model, such as `gpt-5-2025-08-07` for `gpt-5`, is priced as the model.
   - `:url`, `:max-output` and `:talk-limit`, when you want them other than the adapter's.
 
   An entry named like a default one, such as `"anthropic"`, is laid over it, so you only set what differs. Its options and prices are added to the default ones. `:never-send` holds the file patterns that are never sent. The old keys directly under `:assistant`, such as `:model` and `:effort`, are still read as the entry `"anthropic"`, and a warning asks you to move them. Each reply in the pane shows the model that answered, the call's options and where it went, and the cost line adds up each reply at its own prices.

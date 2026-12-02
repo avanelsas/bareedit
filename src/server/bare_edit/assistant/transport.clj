@@ -26,14 +26,16 @@
   "The sentence for a call that failed with the HTTP `status`.
   A `status` of `nil` means there was no answer at all. `busy` says which statuses mean the
   service is busy, see [[busy?]]. `detail`, when given, is what the API said was wrong, see
-  [[api-message]], and ends the sentence for a status the editor has no words of its own
-  for."
+  [[api-message]]. It ends the sentence for a status the editor has no words of its own
+  for, and follows the sentence for a busy service, since a service may call itself busy
+  for a reason a wait does not change, such as an account with no credit left."
   ([busy status] (problem-text busy status nil))
   ([busy status detail]
    (cond
      (nil? status)       "Could not reach the API."
      (= 401 status)      "The API key was not accepted."
-     (busy? busy status) "The service is busy. Try again in a moment."
+     (busy? busy status) (cond-> "The service is busy. Try again in a moment."
+                           detail (str " The API said: " detail))
      detail              (str "The API answered with status " status ": " detail)
      :else               (str "The API answered with status " status "."))))
 
@@ -105,13 +107,14 @@
   `busy` says which statuses mean the service is busy, see [[busy?]]. `waits` are those
   left before a retry, and `stopped?` whether the call was stopped. Returns `:stopped`
   when it was, `:read` to read the stream, `[:retry ms]` to wait and send again, or
-  `[:fail sentence]`. A busy service is tried again while waits are left."
+  `:fail`. A busy service is tried again while waits are left. The sentence of a failure
+  is [[problem-text]], once the API has said why in the body of its answer."
   [busy status waits stopped?]
   (cond
     stopped?                                       :stopped
     (= 200 status)                                 :read
     (and status (busy? busy status) (seq waits))   [:retry (first waits)]
-    :else                                          [:fail (problem-text busy status)]))
+    :else                                          :fail))
 
 (defn start!
   "Sends the request `body` and reads its reply on another thread.
@@ -146,17 +149,17 @@
             (do (when-let [b (:body resp)] (.close ^Closeable b))
                 (on-done (assoc (stream/result (stream/start stream schema)) :stopped true)))
 
-            (= :retry (first step))
-            (do (Thread/sleep (long (second step)))
-                (recur (rest waits)))
-
-            :else
+            (= :fail step)
             ;; the API says in the body why it refused, so that is read before it is closed
             (let [detail (when-let [b (:body resp)]
                            (with-open [^Closeable b b]
                              (api-message (:error-path adapter) (try (slurp b) (catch Exception _ nil)))))]
               (on-done (cond-> {:error (problem-text (:busy adapter) (:status resp) detail)}
-                         (:cause resp) (assoc :cause (:cause resp)))))))))
+                         (:cause resp) (assoc :cause (:cause resp)))))
+
+            :else
+            (do (Thread/sleep (long (second step)))
+                (recur (rest waits)))))))
     (fn stop! []
       (reset! stopped true)
       (some-> ^Closeable @open (.close)))))
