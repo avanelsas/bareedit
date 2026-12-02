@@ -203,8 +203,8 @@
   [id built r]
   (if (:error r)
     (cond-> (p/failure id :error (:error r)) (:cause r) (assoc :cause (:cause r)))
-    (p/reply id :ok (assoc (select-keys r [:value :content :usage :stop-reason :stopped :problem])
-                           :message (:message built)
+    (p/reply id :ok (assoc (select-keys r [:value :answered :usage :stop-reason :stopped :problem])
+                           :asked (:asked built)
                            :sent (:body built)))))
 
 (defn- start-call!

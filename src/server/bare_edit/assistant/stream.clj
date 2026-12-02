@@ -149,14 +149,29 @@
   (when (str/starts-with? line "data: ")
     (subs line 6)))
 
+(defn- stop-reason
+  "Why the reply ended, from the stop reason `reason` the API gave.
+  It is `:limit` when the reply reached the most tokens it may give, `nil` when the API
+  gave no reason, and `:end` for any other reason."
+  [reason]
+  (case reason
+    nil          nil
+    "max_tokens" :limit
+    :end))
+
 (defn result
   "What the call's reply holds, from the last reading `st`.
-  Returns `{:value :content :usage :stop-reason}`, and `:problem` when the reply could not
-  be read. `:content` holds the
-  content blocks exactly as the API returned them, to send again in later calls."
+  Returns `{:value :answered :usage :stop-reason}`, and `:problem` when the reply could not
+  be read. `:answered` is `{:role :assistant :text :provider-data}`: `:text` the text of
+  the reply, and `:provider-data` `{:content}`, the content blocks exactly as the API
+  returned them, to send again in later calls. `:stop-reason` is `:end`, `:limit` or
+  `nil`."
   [st]
-  (cond-> {:value       (:value st)
-           :content     (vec (vals (:blocks st)))
-           :usage       (or (:usage st) {})
-           :stop-reason (:stop-reason st)}
-    (:problem st) (assoc :problem (:problem st))))
+  (let [blocks (vec (vals (:blocks st)))]
+    (cond-> {:value       (:value st)
+             :answered    {:role          :assistant
+                           :text          (apply str (keep #(when (= "text" (:type %)) (:text %)) blocks))
+                           :provider-data {:content blocks}}
+             :usage       (or (:usage st) {})
+             :stop-reason (stop-reason (:stop-reason st))}
+      (:problem st) (assoc :problem (:problem st)))))

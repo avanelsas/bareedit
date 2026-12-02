@@ -1,8 +1,8 @@
 ;; What each call to the model holds, by the assistant, then by the role of the call.
 ;; :prompt is the system prompt, as files next to this one, joined in order: the kind's own
 ;; part first, then the rules its role shares with every kind. :schema names the shape of the
-;; reply in schemas.edn. :prefix names what goes before the newest message, where the
-;; cache holds it. :parts names the blocks of the newest message, in order, worded by
+;; reply in schemas.edn. :prefix names what goes before the newest turn, where the
+;; cache holds it. :parts names the texts of the newest turn, in order, worded by
 ;; parts.edn. A part that is nil is left out. :schema-by, when there is one, picks another
 ;; schema by the value of a part, such as the coding chat's level, so what a reply may hold
 ;; is data the API holds the model to, not only words in the prompt. In :prompt, :ref/lens

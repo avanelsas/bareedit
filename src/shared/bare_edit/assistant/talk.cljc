@@ -8,12 +8,16 @@
     `{:t :role :call :move :text :suggestion}` for the assistant
   - `:notes`, `{:t :text :kind}` for each line the editor writes in the pane
   - `:calls`, `{:t :id :recipe :version :document :files :from}` for each call to the
-    model, with `:from` the id of the first talk call whose message it sent, its own id
+    model, with `:from` the id of the first talk call whose turns it sent, its own id
     when it sent no earlier one
-  - `:replies`, one for each call that ended: `{:t :call :message :content :usage
-    :stop-reason :stopped}`, with `:message` the newest message exactly as the server
-    sent it, and `:content` the content blocks exactly as returned, and `:problem` when the
-    reply could not be used, or `{:t :call :error}` when the call failed
+  - `:replies`, one for each call that ended: `{:t :call :asked :answered :usage
+    :stop-reason :stopped}`, with `:asked` the newest turn as the server sent it,
+    `{:role :user :texts}`, and `:answered` the reply, `{:role :assistant :text
+    :provider-data}`, both in the shape a request sends them, with `:provider-data`
+    what only the server reads, such as the content blocks exactly as returned. It holds
+    `:problem` when the reply could not be used. `:stop-reason` is `:end`, `:limit` or
+    `nil`, and `:stopped` says the developer stopped the call. A call that failed has
+    `{:t :call :error}` only
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
   - `:reviews`, `{:t :id :call :checks :principles}` for each review that ended, with
@@ -113,7 +117,7 @@
 (def roles
   "What each role of a call is, by role. The keys:
 
-  - `:sends-talk?`, whether its calls send the talk before their newest message
+  - `:sends-talk?`, whether its calls send the talk before their newest turn
   - `:source`, the source of the suggestions its calls make
   - `:points?`, whether it answers with points, which the pane shows all at once
   - `:waiting`, the words that say a call runs: `:pane` in the transcript while nothing
@@ -277,7 +281,7 @@
 
 (defn next-from
   "The cut for the new talk call with the id `id` in `session`.
-  The cut is the id of the first talk call whose message the new call sends: `id` itself
+  The cut is the id of the first talk call whose turns the new call sends: `id` itself
   when there is no earlier call. It stays where the last talk call had it while that
   call's input was at most `limit` tokens. Past that, it moves forward by a quarter of the
   calls after it, at least one, and always keeps the last call."
@@ -292,45 +296,42 @@
                           from
                           (min (dec k) (+ from (max 1 (quot (- k from) 4)))))))))))
 
-(defn thinking-valid?
-  "Whether the past of a reply's thinking blocks is the same in a request.
+(defn same-past?
+  "Whether the past of a reply is the same in a request.
   `made` is `{:prompt :from}` of the call that made the reply, and `request` the same of
-  the new request: the system prompt, and the id of the first talk call sent. A thinking
-  block is bound to the system prompt and every message before it, and the API refuses
-  one whose past changed. Since messages are sent as they were first sent, that past is
-  the same exactly when the prompt and the first call are."
+  the new request: the system prompt, and the id of the first talk call sent. A reply's
+  provider data, such as its thinking, may be bound to the system prompt and every turn
+  before it, and the provider may refuse it once that past changed. Since a turn always
+  becomes the same message, that past is the same exactly when the prompt and the first
+  call are."
   [made request]
   (and (= (:prompt made) (:prompt request))
        (= (:from made) (:from request))))
 
 (defn finished?
   "Whether the reply `reply` ended by itself, not stopped and not cut off at the limit.
-  The last thinking block of a reply that did not finish may lack its signature, so it is
-  never sent again."
+  The provider data of a reply that did not finish may be incomplete, so it is never sent
+  again."
   [reply]
   (and (not (:stopped reply))
-       (not= "max_tokens" (:stop-reason reply))))
+       (not= :limit (:stop-reason reply))))
 
-(defn- without-thinking
-  "The content blocks `content` without their thinking and redacted thinking blocks."
-  [content]
-  (filterv #(not (#{"thinking" "redacted_thinking"} (:type %))) content))
-
-(defn earlier-messages
-  "The earlier messages of a request in `session`, exactly as they were sent and returned.
-  `request` is `{:prompt :from}`, see [[thinking-valid?]], and `prompt-of` gives the
-  system prompt of a recipe. For each talk call from the one with the id `:from` on: its
-  reply's `:message`, then an assistant message with the reply's `:content`. The thinking blocks
-  are left out unless the reply [[finished?]] and [[thinking-valid?]] says yes. When
-  `:from` names the new call itself, there are no earlier messages."
+(defn earlier-turns
+  "The earlier turns of a request in `session`, as they were sent and returned.
+  `request` is `{:prompt :from}`, see [[same-past?]], and `prompt-of` gives the system
+  prompt of a recipe. For each talk call from the one with the id `:from` on: its reply's
+  `:asked`, `{:role :user :texts}`, then its `:answered`, `{:role :assistant :text
+  :provider-data}`, as they are. The provider data is left out unless the reply
+  [[finished?]] and [[same-past?]] says yes. When `:from` names the new call itself, there
+  are no earlier turns."
   [session request prompt-of]
   (mapcat (fn [call]
             (let [reply (reply-of session (:id call))
                   made {:prompt (prompt-of (:recipe call)) :from (:from call)}
-                  keep? (and (finished? reply) (thinking-valid? made request))]
-              [(:message reply)
-               {:role "assistant"
-                :content (if keep? (:content reply) (without-thinking (:content reply)))}]))
+                  keep? (and (finished? reply) (same-past? made request))]
+              [(:asked reply)
+               (cond-> (:answered reply)
+                 (not keep?) (dissoc :provider-data))]))
           (drop-while #(not= (:from request) (:id %)) (talk-calls session))))
 
 ;; ── Usage and cost ─────────────────────────────────────────────────────

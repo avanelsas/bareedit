@@ -17,11 +17,12 @@
 (defn- reply
   "The reply to the call `id`, with `input` tokens read from the cache."
   [id input]
-  {:t id :call id :stop-reason "end_turn" :stopped false
-   :message {:role "user" :content [{:type "text" :text (str "message " id)}]}
+  {:t id :call id :stop-reason :end :stopped false
+   :asked {:role :user :texts [(str "message " id)]}
    :usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
-   :content [{:type "thinking" :thinking "" :signature (str "sig" id)}
-             {:type "text" :text (str "reply " id)}]})
+   :answered {:role :assistant :text (str "reply " id)
+              :provider-data {:content [{:type "thinking" :thinking "" :signature (str "sig" id)}
+                                        {:type "text" :text (str "reply " id)}]}}})
 
 (def ^:private session
   "A session of three talk calls, the last with a suggestion that is still pending."
@@ -123,34 +124,37 @@
   (testing "with no earlier call the cut is the new call itself"
     (is (= 1 (talk/next-from talk/empty-session 10 1)))))
 
-(deftest thinking
-  (are [made request ok] (= ok (talk/thinking-valid? made request))
+(deftest the-same-past
+  (are [made request ok] (= ok (talk/same-past? made request))
     {:prompt "talk" :from 1} {:prompt "talk" :from 1} true
     {:prompt "talk" :from 1} {:prompt "talk" :from 2} false
     {:prompt "talk" :from 1} {:prompt "exit" :from 1} false))
 
-(deftest earlier-messages
+(deftest earlier-turns
   (let [prompt-of {:talk "talk" :exit-check "exit"}
-        types (fn [request] (map #(mapv :type (:content %))
-                                 (talk/earlier-messages session request prompt-of)))]
-    (testing "every earlier call sends its message and its reply, thinking included"
-      (is (= 6 (count (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
-      (is (= (:message (reply 1 0)) (first (talk/earlier-messages session {:prompt "talk" :from 1} prompt-of))))
-      (is (= [["text"] ["thinking" "text"] ["text"] ["thinking" "text"] ["text"] ["thinking" "text"]]
-             (types {:prompt "talk" :from 1}))))
-    (testing "after the cut moved, the calls before it are left out and the rest lose their thinking"
-      (is (= [["text"] ["text"] ["text"] ["text"]] (types {:prompt "talk" :from 2}))))
-    (testing "under another system prompt, no reply keeps its thinking"
-      (is (= [["text"] ["text"] ["text"] ["text"] ["text"] ["text"]] (types {:prompt "exit" :from 1}))))
-    (testing "a reply that did not finish goes without its thinking"
+        kept (fn [session request] (map #(contains? % :provider-data)
+                                        (talk/earlier-turns session request prompt-of)))
+        answers (fn [request] (take-nth 2 (rest (kept session request))))]
+    (testing "every earlier call sends its asked turn and its answer, provider data included"
+      (is (= 6 (count (talk/earlier-turns session {:prompt "talk" :from 1} prompt-of))))
+      (is (= [(:asked (reply 1 0)) (:answered (reply 1 0))]
+             (take 2 (talk/earlier-turns session {:prompt "talk" :from 1} prompt-of))))
+      (is (= [true true true] (answers {:prompt "talk" :from 1}))))
+    (testing "after the cut moved, the calls before it are left out and the rest lose their provider data"
+      (is (= [false false] (answers {:prompt "talk" :from 2}))))
+    (testing "under another system prompt, no reply keeps its provider data"
+      (is (= [false false false] (answers {:prompt "exit" :from 1}))))
+    (testing "the turns of the developer never hold provider data"
+      (is (every? false? (take-nth 2 (kept session {:prompt "talk" :from 1})))))
+    (testing "a reply that did not finish goes without its provider data, but keeps its text"
       (let [stopped (-> session
                         (assoc-in [:replies 1 :stopped] true)
-                        (assoc-in [:replies 2 :stop-reason] "max_tokens"))]
-        (is (= [["text"] ["thinking" "text"] ["text"] ["text"] ["text"] ["text"]]
-               (map #(mapv :type (:content %))
-                    (talk/earlier-messages stopped {:prompt "talk" :from 1} prompt-of))))))
-    (testing "when the cut is the new call itself there are no earlier messages"
-      (is (empty? (talk/earlier-messages session {:prompt "talk" :from 4} prompt-of))))))
+                        (assoc-in [:replies 2 :stop-reason] :limit))
+            turns (talk/earlier-turns stopped {:prompt "talk" :from 1} prompt-of)]
+        (is (= [true false false] (map #(contains? % :provider-data) (take-nth 2 (rest turns)))))
+        (is (= ["reply 1" "reply 2" "reply 3"] (map :text (take-nth 2 (rest turns)))))))
+    (testing "when the cut is the new call itself there are no earlier turns"
+      (is (empty? (talk/earlier-turns session {:prompt "talk" :from 4} prompt-of))))))
 
 (deftest usage-and-cost
   (let [u (talk/usage session)]

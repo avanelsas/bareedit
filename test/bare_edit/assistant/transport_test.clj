@@ -53,7 +53,7 @@
               result (deref done 5000 ::timeout)]
           (testing "the events arrive, and the result holds the reply"
             (is (= :assistant/move (:event (first @events))))
-            (is (= "end_turn" (:stop-reason result)))
+            (is (= :end (:stop-reason result)))
             (is (string? (get-in result [:value :text]))))
           (testing "the request carries the key, the API version and the body as JSON"
             (is (= "test-key" (get-in @seen [:headers "x-api-key"])))
@@ -81,7 +81,7 @@
       (fn [url]
         (let [result (deref (:done (call url)) 5000 ::timeout)]
           (is (= 3 @tries))
-          (is (= "end_turn" (:stop-reason result))))))))
+          (is (= :end (:stop-reason result))))))))
 
 (deftest what-the-api-said
   (are [text want] (= want (transport/api-message text))
