@@ -48,6 +48,9 @@ jobs:
       - name: Docstrings
         run: bb docstrings
 
+      - name: BareSpar boundary
+        run: bb spar-boundary
+
       - name: Server and shared tests
         run: bb test
 
