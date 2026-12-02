@@ -3,24 +3,9 @@
  {:requires ([babashka.fs :as fs])
   start {:doc "Start the editor for the current folder"
          :task (apply (requiring-resolve 'bare-edit.main/-main) *command-line-args*)}
-  test  {:doc "Run the server and shared tests under bb"
+  test  {:doc "Run the server and shared tests under bb, every test namespace found by its file name"
          :extra-paths ["test" "spar/test" "dev" "github-pages-demo/src" "github-pages-demo/test"]
-         :requires ([clojure.test :as t])
-         :task (let [nss '[bare-edit.protocol-test bare-edit.paths-test bare-edit.files-test bare-edit.server-test
-                           bare-edit.docstrings-test bare-edit.repl-test bare-edit.nrepl-test bare-edit.shadow-test
-                           bare-edit.config-test bare-edit.main-test bare-edit.search-test bare-edit.folders-test
-                           bare-edit.spar-boundary-test
-                           bare-edit.github-pages-demo.snapshot-test
-                           bare-edit.spar.anchors-test bare-edit.spar.anthropic-test bare-edit.spar.assistants-test
-                           bare-edit.spar.calls-test bare-edit.spar.context-test bare-edit.spar.diff-test
-                           bare-edit.spar.documents-test bare-edit.spar.index-test bare-edit.spar.input-test
-                           bare-edit.spar.json-test bare-edit.spar.notes-test bare-edit.spar.openai-test
-                           bare-edit.spar.plan-test bare-edit.spar.principles-test bare-edit.spar.privacy-test
-                           bare-edit.spar.request-test bare-edit.spar.stream-test bare-edit.spar.talk-test
-                           bare-edit.spar.threads-test bare-edit.spar.transport-test bare-edit.spar.words-test]]
-                 (apply require nss)
-                 (let [{:keys [fail error]} (apply t/run-tests nss)]
-                   (System/exit (if (zero? (+ fail error)) 0 1))))}
+         :task (apply (requiring-resolve 'bare-edit.test-runner/-main) *command-line-args*)}
   cljs-test {:doc "Run the shared tests under ClojureScript (Node)"
              :task (do (shell "npx shadow-cljs compile test")
                        (shell "node out/test.js"))}
