@@ -1,12 +1,12 @@
 (ns bare-edit.spar.privacy-test
   "Tests which files are never sent to the model."
-  (:require [bare-edit.protocol :as p]
-            [bare-edit.spar.privacy :as privacy]
+  (:require [bare-edit.spar.privacy :as privacy]
+            [bare-edit.spar.protocol :as sp]
             [clojure.test :refer [deftest is testing]]))
 
 (def ^:private patterns
   "The default patterns."
-  (:never-send p/default-assistant))
+  (:never-send sp/default-settings))
 
 (deftest never-sent
   (testing "a file whose name matches a pattern is named with that pattern"

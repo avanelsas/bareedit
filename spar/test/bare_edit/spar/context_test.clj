@@ -1,8 +1,9 @@
 (ns bare-edit.spar.context-test
   "Tests that a call's files are read in one place, a buffer's text over the disk."
-  (:require [bare-edit.protocol :as p]
-            [bare-edit.spar.context :as context]
+  (:require [bare-edit.spar.context :as context]
             [bare-edit.spar.index :as index]
+            [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.seam :as seam]
             [clojure.string :as str]
             [babashka.fs :as fs]
             [clojure.test :refer [deftest is testing]]))
@@ -18,7 +19,7 @@
 
 (def ^:private never
   "The default patterns of files never sent."
-  (:never-send p/default-assistant))
+  (:never-send sp/default-settings))
 
 (def ^:private coding-talk
   "The parts a coding question's recipe names that come from files."
@@ -29,7 +30,7 @@
                        "deps.edn" "{:deps {}}"
                        "docs/spec.md" "# Spec\n"
                        "notes/b.md" "B"})
-        read-text (context/reader root {"src/a.clj" "(ns a) ; in the buffer"})
+        read-text (context/reader (seam/resolver root) {"src/a.clj" "(ns a) ; in the buffer"})
         parts (context/fill {:read {:source "src/a.clj" :files ["notes/b.md"]} :buffers {"x" "y"} :text "How?"}
                             :coding read-text never {:paths [] :cache (index/new-cache)} coding-talk)]
     (testing "a file open in a buffer goes as the buffer, another as on disk"
@@ -51,30 +52,30 @@
                                      {:paths [] :cache (index/new-cache)} [:spec])))))
     (testing "without a spec there is none, and a missing file says it could not be read"
       (let [bare (project {"src/a.clj" "(ns a)"})
-            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader bare {}) never {:paths [] :cache (index/new-cache)} coding-talk)]
+            parts (context/fill {:read {:source "src/a.clj" :files ["gone.md"]}} :coding (context/reader (seam/resolver bare) {}) never {:paths [] :cache (index/new-cache)} coding-talk)]
         (is (nil? (:spec parts)))
         (is (= [] (:deps parts)))
         (is (= context/unreadable (:text (first (:files parts)))))))))
 
 (deftest a-call-may-not-send-some-files
   (let [root (project {"src/a.clj" "(ns a)" ".env" "KEY=1"})]
-    (is (nil? (context/refused root {:read {:source "src/a.clj" :files []}} never)))
+    (is (nil? (context/refused (seam/resolver root) {:read {:source "src/a.clj" :files []}} never)))
     (testing "a file that matches a pattern is refused, with the pattern"
-      (is (= [".env" ".env"] (context/refused root {:read {:files [".env"]}} never))))
+      (is (= [".env" ".env"] (context/refused (seam/resolver root) {:read {:files [".env"]}} never))))
     (testing "a path outside the project is refused"
-      (is (= ["../x.clj" :outside] (context/refused root {:read {:source "../x.clj"}} never))))
+      (is (= ["../x.clj" :outside] (context/refused (seam/resolver root) {:read {:source "../x.clj"}} never))))
     (testing "a name in other letters is refused, since the file system may find the same file"
-      (is (= [".ENV" ".env"] (context/refused root {:read {:files [".ENV"]}} never))))
+      (is (= [".ENV" ".env"] (context/refused (seam/resolver root) {:read {:files [".ENV"]}} never))))
     (testing "a symlink with another name is refused by the file it leads to"
       (fs/create-sym-link (fs/path root "config.txt") (fs/path root ".env"))
-      (is (= ["config.txt" ".env"] (context/refused root {:read {:files ["config.txt"]}} never))))))
+      (is (= ["config.txt" ".env"] (context/refused (seam/resolver root) {:read {:files ["config.txt"]}} never))))))
 
 (deftest a-coding-call-gets-the-step-being-worked-on
   (let [plan-text (str "# Plan\n\n## Goal\n\n## Steps\n\n- **1. Find the marks** (done)\n\n"
                        "- **2. Make cards** (doing)\n  Delivers: a card per mark.\n\n## Risks\n")
         root (project {"src/a.clj" "(ns a)" "docs/plan.md" plan-text})
         fill (fn [buffers wanted] (context/fill {:read {:source "src/a.clj" :files []}} :coding
-                                                (context/reader root buffers) never
+                                                (context/reader (seam/resolver root) buffers) never
                                                 {:paths [] :cache (index/new-cache)} wanted))]
     (is (= {:path "docs/plan.md" :text "- **2. Make cards** (doing)\n  Delivers: a card per mark."}
            (:plan-step (fill {} [:plan-step]))))
@@ -88,7 +89,7 @@
   (let [root (project {"src/a.clj" "(ns a)\n(defn f [x] x)\n"
                        "docs/plan.md" "# Plan\n\n## Steps\n"
                        "docs/spec.md" "# Spec\n\n## Acceptance\n\n- f returns x.\n\n## Open questions\n"})
-        parts (context/fill {:read {:files []}} :coding (context/reader root {}) never
+        parts (context/fill {:read {:files []}} :coding (context/reader (seam/resolver root) {}) never
                             {:paths ["src/a.clj"] :cache (index/new-cache)} [:plan :acceptance :outline])]
     (is (= {:path "docs/plan.md" :text "# Plan\n\n## Steps\n"} (:plan parts)))
     (is (= {:path "docs/spec.md" :text "- f returns x."} (:acceptance parts)))

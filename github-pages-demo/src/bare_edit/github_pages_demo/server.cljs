@@ -7,6 +7,7 @@
   `:unavailable`, so the editor shows why."
   (:require [bare-edit.protocol :as p]
             [bare-edit.search :as search]
+            [bare-edit.spar.protocol :as sp]
             [clojure.string :as str]))
 
 (def project-name
@@ -34,7 +35,7 @@
   (p/reply id :ok {:name project-name :read-only true}))
 
 (defmethod reply :config [_snapshot {:keys [id]}]
-  (p/reply id :ok {:config p/default-config :assistant (assoc p/default-assistant :has-key false) :problems []}))
+  (p/reply id :ok {:config p/default-config :assistant (assoc sp/default-settings :has-key false) :problems []}))
 
 (defmethod reply :paths [{:keys [files problem]} {:keys [id]}]
   (if problem

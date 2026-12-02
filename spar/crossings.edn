@@ -5,14 +5,9 @@
 {"spar/src/app/bare_edit/spar/pane.cljs" #{bare-edit.editor}
  "spar/src/app/bare_edit/spar/session.cljs" #{bare-edit.editor bare-edit.protocol}
  "spar/src/app/bare_edit/spar/steps.cljs" #{bare-edit.editor bare-edit.model bare-edit.protocol bare-edit.steps}
- "spar/src/server/bare_edit/spar/context.clj" #{bare-edit.paths}
- "spar/test/bare_edit/spar/calls_test.clj" #{bare-edit.config bare-edit.protocol bare-edit.server}
+ "spar/test/bare_edit/spar/calls_test.clj" #{bare-edit.config}
  "spar/test/bare_edit/spar/coding_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
- "spar/test/bare_edit/spar/context_test.clj" #{bare-edit.protocol}
- "spar/test/bare_edit/spar/fixtures.cljc" #{bare-edit.protocol}
- "spar/test/bare_edit/spar/index_test.clj" #{bare-edit.protocol}
  "spar/test/bare_edit/spar/openai_test.clj" #{bare-edit.config}
  "spar/test/bare_edit/spar/pane_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
- "spar/test/bare_edit/spar/privacy_test.cljc" #{bare-edit.protocol}
  "spar/test/bare_edit/spar/request_test.clj" #{bare-edit.config}
  "spar/test/bare_edit/spar/steps_test.cljs" #{bare-edit.editor bare-edit.protocol bare-edit.steps}}

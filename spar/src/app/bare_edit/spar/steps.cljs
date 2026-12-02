@@ -33,6 +33,7 @@
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.plan :as plan]
             [bare-edit.spar.privacy :as privacy]
+            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
@@ -797,7 +798,7 @@
   [{s :state :as r} call {:keys [code why]}]
   (let [defined (defines code)
         [secret pattern] (privacy/named-in code (get-in s [:assistant-settings :never-send]
-                                                        (:never-send p/default-assistant)))]
+                                                        (:never-send sp/default-settings)))]
     (cond
       secret
       (note r :experiment-never-send {:name secret :pattern pattern})
@@ -1171,7 +1172,7 @@
         reading (talk/files-now (:reads a))
         path (some-> path model/normalize-path)
         never (privacy/never-send (get-in s [:assistant-settings :never-send]
-                                          (:never-send p/default-assistant))
+                                          (:never-send sp/default-settings))
                                   path)]
     (case control
       :review  (if-let [why (refusal s)]

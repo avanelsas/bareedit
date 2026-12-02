@@ -1,11 +1,13 @@
 (ns bare-edit.spar.calls-test
-  "Tests the server's calls to the model, from request to events to reply.
-  They run against a fake API on this machine."
+  "Tests BareSpar's calls to the model, from request to events to reply.
+  They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]
+  with a context like the one BareEdit's server gives."
   (:require [bare-edit.config :as config]
-            [bare-edit.protocol :as p]
-            [bare-edit.server :as server]
-            [bare-edit.spar.index :as index]
+            [bare-edit.spar.config :as spar-config]
+            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
+            [bare-edit.spar.seam :as seam]
+            [bare-edit.spar.server :as spar]
             [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [are deftest is testing]]
@@ -15,31 +17,45 @@
   "A talk reply recorded from the real API."
   (slurp "spar/test/fixtures/spar/talk.sse"))
 
+(def ^:private settings
+  "BareSpar's settings as the server checks them when there is no settings file."
+  (:assistant (config/check nil)))
+
 (defn- context
-  "A server context for the connection `:c`, with the API at `url` and the key `key`.
-  Its messages go into the atom `sent`."
-  [sent url key]
-  (let [root (str (fs/create-temp-dir))]
-    (spit (str (fs/path root "idea.md")) "Cards.")
-    {:root            root
-     :config-file     (str (fs/path (fs/create-temp-dir) "config.edn"))
-     :channel         :c
-     :reply!          #(swap! sent conj %)
-     :assistant-calls (atom {})
-     :assistant-data  (delay (request/load-data))
-     :index-cache     (index/new-cache)
-     :assistant-url   url
-     :getenv          {"ANTHROPIC_API_KEY" key}}))
+  "BareSpar's state and a context for the page `:c`, with the API at `url` and the key `key`.
+  The replies and events it sends go into the atom `sent`, as the messages the page gets.
+  `settings-now` replaces the settings when given. Returns `[spar ctx]`."
+  ([sent url key] (context sent url key settings))
+  ([sent url key settings-now]
+   (let [root (str (fs/canonicalize (fs/create-temp-dir)))]
+     (spit (str (fs/path root "idea.md")) "Cards.")
+     [(spar/start)
+      {:page     :c
+       :settings settings-now
+       :reply!   (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))
+       :event!   (fn [kind m] (swap! sent conj (assoc m :event kind)))
+       :resolve  (seam/resolver root)
+       :paths    (constantly ["idea.md"])
+       :getenv   {"ANTHROPIC_API_KEY" key}
+       :api-url  url}])))
+
+(defn- answer
+  "The first message `handle` sends for the request `req`, with the state `spar` and `ctx`.
+  It is for requests that BareSpar answers at once."
+  [[spar ctx] req]
+  (let [sent (atom [])]
+    (spar/handle spar (assoc ctx :reply! (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))) req)
+    (first @sent)))
 
 (def ^:private entry
   "The default provider entry, as the browser copies it from the server's settings."
-  (get-in (config/check nil) [:assistant :providers "anthropic"]))
+  (get-in settings [:providers "anthropic"]))
 
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  (p/request :spar/call 7 {:assistant :exploration :recipe :talk :provider entry
-                                :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
-                                        :document "# Exploration\n" :pending []}}))
+  {:op :spar/call :id 7 :assistant :exploration :recipe :talk :provider entry
+   :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
+           :document "# Exploration\n" :pending []}})
 
 (defn- wait-for-reply
   "The reply with the id `id` among the messages in `sent`, once it is there."
@@ -54,97 +70,106 @@
                              {:status 200 :headers {"content-type" "text/event-stream"} :body talk-stream})
                            {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         sent (atom [])
-        ctx (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+        [spar ctx] (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
     (try
-      (testing "the request answers later"
-        (is (nil? (server/respond ctx (p/encode talk-request)))))
+      (spar/handle spar ctx talk-request)
       (let [reply (wait-for-reply sent 7)
             events (filter :event @sent)]
-        (testing "the events carry the call's id, and the reply is a well-formed :ok"
+        (testing "the events carry the call's id, and the reply is an :ok with every reply key"
           (is (seq events))
           (is (every? #(= 7 (:call %)) events))
-          (is (every? p/events (map :event events)))
+          (is (every? sp/events (map :event events)))
           (is (= :ok (:status reply)))
-          (is (nil? (p/reply-problems :spar/call reply))))
+          (is (every? #(contains? reply %) (get-in sp/ops [:spar/call :reply]))))
         (testing "the reply holds the newest turn as sent, and the file the call named"
           (is (= :user (get-in reply [:asked :role])))
           (is (some #(str/includes? % "<file path=\"idea.md\">\nCards.") (get-in reply [:asked :texts])))
           (is (str/includes? @seen "Cards.")))
         (testing "a call that ended is no longer running"
-          (is (empty? @(:assistant-calls ctx)))))
+          (is (empty? @(:calls spar)))))
       (finally (hk/server-stop! api)))))
 
 (deftest a-call-that-fails-at-once-is-not-left-running
   (let [api (hk/run-server (fn [_] {:status 401 :body "no"}) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         sent (atom [])
-        ctx (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+        [spar ctx] (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
     (try
-      (server/respond ctx (p/encode talk-request))
+      (spar/handle spar ctx talk-request)
       (is (= {:id 7 :status :error :message "The API key was not accepted."} (wait-for-reply sent 7)))
       (Thread/sleep 100)
-      (is (empty? @(:assistant-calls ctx)))
+      (is (empty? @(:calls spar)))
       (finally (hk/server-stop! api)))))
 
 (deftest an-unknown-recipe
   (is (= {:id 7 :status :error :message "Unknown recipe: :exploration :dance"}
-         (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                         (p/encode (assoc talk-request :recipe :dance)))))
+         (answer (context (atom []) "http://127.0.0.1:1" "k") (assoc talk-request :recipe :dance))))
   (testing "an assistant with no recipes is unknown too"
     (is (= {:id 7 :status :error :message "Unknown recipe: :poem :talk"}
-           (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                           (p/encode (assoc talk-request :assistant :poem)))))))
+           (answer (context (atom []) "http://127.0.0.1:1" "k") (assoc talk-request :assistant :poem))))))
 
-(deftest the-config-says-whether-there-is-a-key
-  (are [key has-key] (= has-key (get-in (server/respond (context (atom []) "http://127.0.0.1:1" key)
-                                                        (p/encode (p/request :config 1 {})))
-                                        [:assistant :has-key]))
-    "k" true
-    nil false
-    ""  false))
+(deftest whether-a-key-is-ready
+  (are [env ready] (= ready (spar/key-ready? env entry))
+    {"ANTHROPIC_API_KEY" "k"} true
+    {}                        false
+    {"ANTHROPIC_API_KEY" ""}  false)
+  (testing "an entry with no key variable needs none"
+    (is (spar/key-ready? {} (dissoc entry :key-env)))))
+
+(deftest why-a-call-is-refused
+  (let [data (request/load-data)
+        resolve (seam/resolver (str (fs/create-temp-dir)))
+        env {"ANTHROPIC_API_KEY" "k"}
+        refusal (fn [settings-now getenv req] (spar/refusal data settings-now resolve getenv req))]
+    (testing "a call that may be made has no refusal"
+      (is (nil? (refusal settings env (assoc-in talk-request [:parts :read :files] [])))))
+    (testing "each reason, as a status and a sentence, the first that holds"
+      (is (= [:error "Unknown recipe: :exploration :dance"] (refusal settings env (assoc talk-request :recipe :dance))))
+      (is (= [:conflict spar/settings-changed] (refusal settings env (assoc-in talk-request [:provider :model] "other"))))
+      (is (= [:error "Not a file in this project: ../secret"]
+             (refusal settings env (assoc-in talk-request [:parts :read :files] ["../secret"]))))
+      (is (= [:error ".env is never sent: it matches .env."]
+             (refusal settings env (assoc-in talk-request [:parts :read :files] [".env"]))))
+      (is (= :unavailable (first (refusal settings {} (assoc-in talk-request [:parts :read :files] []))))))))
 
 (deftest every-recipe-streams-known-events
   (doseq [[kind by-role] (:recipes (request/load-data))
           [role {:keys [stream]}] by-role
           ev (keep identity (mapcat (juxt :event :started) stream))]
-    (is (contains? p/events ev) (str kind " " role " " ev))))
+    (is (contains? sp/events ev) (str kind " " role " " ev))))
 
 (deftest no-key
-  (let [sent (atom [])
-        reply (server/respond (context sent "http://127.0.0.1:1" nil) (p/encode talk-request))]
+  (let [reply (answer (context (atom []) "http://127.0.0.1:1" nil) talk-request)]
     (is (= :unavailable (:status reply)))
     (is (str/includes? (:message reply) "ANTHROPIC_API_KEY"))))
 
 (deftest a-file-outside-the-project
-  (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                              (p/encode (assoc-in talk-request [:parts :read :files] ["../secret"])))]
-    (is (= :error (:status reply)))))
+  (let [reply (answer (context (atom []) "http://127.0.0.1:1" "k")
+                      (assoc-in talk-request [:parts :read :files] ["../secret"]))]
+    (is (= {:id 7 :status :error :message "Not a file in this project: ../secret"} reply))))
 
 (deftest a-missing-part
-  (let [reply (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                              (p/encode (update talk-request :parts dissoc :document)))]
+  (let [reply (answer (context (atom []) "http://127.0.0.1:1" "k")
+                      (update talk-request :parts dissoc :document))]
     (is (= {:id 7 :status :error :message "The call lacks the parts :document."} reply))))
 
 (deftest stopping-a-call-that-is-not-running
   (is (= {:id 8 :status :ok}
-         (server/respond (context (atom []) "http://127.0.0.1:1" "k")
-                         (p/encode (p/request :spar/stop 8 {:call 7}))))))
+         (answer (context (atom []) "http://127.0.0.1:1" "k") {:op :spar/stop :id 8 :call 7}))))
 
 (deftest an-entry-the-settings-no-longer-give
-  (let [sent (atom [])
-        ctx (context sent "http://127.0.0.1:1" "k")]
+  (let [sp+ctx (context (atom []) "http://127.0.0.1:1" "k")]
     (testing "a call whose entry differs from the settings file's is refused, and says to try again"
-      (is (= {:id 7 :status :conflict :message server/settings-changed}
-             (server/respond ctx (p/encode (assoc-in talk-request [:provider :model] "other"))))))
+      (is (= {:id 7 :status :conflict :message spar/settings-changed}
+             (answer sp+ctx (assoc-in talk-request [:provider :model] "other")))))
     (testing "an entry whose prices came back from the browser as whole numbers is the same entry"
-      (is (config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 4) entry))
-      (is (not (config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 5) entry))))
+      (is (spar-config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 4) entry))
+      (is (not (spar-config/same-entry? (assoc-in entry [:prices "claude-opus-5-5" :input] 5) entry))))
     (testing "so is a call to an entry the settings file does not have"
-      (is (= :conflict (:status (server/respond ctx (p/encode (assoc-in talk-request [:provider :name] "gone"))))))))
+      (is (= :conflict (:status (answer sp+ctx (assoc-in talk-request [:provider :name] "gone")))))))
   (testing "an entry with no key variable sends no key, and needs none"
     (let [sent (atom [])
-          ctx (context sent "http://127.0.0.1:1" nil)
-          local {:adapter :anthropic :model "m" :url "http://127.0.0.1:1/v1/messages"}]
-      (spit (:config-file ctx) (pr-str {:assistant {:provider "local" :providers {"local" local}}}))
-      (server/respond ctx (p/encode (assoc talk-request :provider (assoc (merge {:max-output 64000 :talk-limit 100000} local)
-                                                                         :name "local"))))
+          local {:adapter :anthropic :model "m" :url "http://127.0.0.1:1/v1/messages"}
+          resolved (assoc (merge {:max-output 64000 :talk-limit 100000} local) :name "local")
+          [spar ctx] (context sent nil nil (assoc settings :provider "local" :providers {"local" resolved}))]
+      (spar/handle spar ctx (assoc talk-request :provider resolved))
       (is (= "Could not reach the API." (:message (wait-for-reply sent 7)))))))

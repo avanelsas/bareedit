@@ -3,6 +3,7 @@
   It names every setting with the value the preset gives it, as comments, so the reader sees
   the whole file and saving it unchanged gives the same look as no file."
   (:require [bare-edit.protocol :as p]
+            [bare-edit.spar.settings :as spar-settings]
             [baredom.components.x-theme.model :as theme]
             [clojure.string :as str]))
 
@@ -74,48 +75,11 @@
    " ;; matches wherever it is, or \"./drafts\", which matches only at the root."
    (str " ;; :files {:show " (pr-str (:show p/default-files)) "}")])
 
-(def ^:private entry-keys
-  "The keys of a provider entry, in the order the settings file shows them."
-  [:adapter :model :key-env :options :prices])
-
-(defn- assistant-lines
-  "The lines of the settings file that show the assistant's default settings, as comments.
-  No line of the explanation starts with a keyword, so taking the comment marks off the
-  settings leaves the explanation a comment."
-  []
-  (let [{:keys [provider providers never-send]} p/default-assistant
-        [entry-name entry] (first providers)
-        width (apply max (map #(count (str %)) entry-keys))
-        open (str " ;;             :providers  {" (pr-str entry-name) " {")
-        indent (str " ;;" (apply str (repeat (- (count open) 3) " ")))
-        lines (for [k entry-keys] (str (.padEnd (str k) width) " " (pr-str (get entry k))))]
-    (concat
-     [" ;; The assistant, for explorations, specs and code. Its calls go to the entry of the"
-      " ;; providers that :provider names, so changing it switches the model. Each entry"
-      " ;; names its :adapter, the way its API is spoken to, and its :model. The"
-      " ;; adapter :anthropic is supported. The adapters for the Chat Completions API are"
-      " ;; experimental: :openai, :openrouter, :ollama, :lm-studio, and :openai-compatible,"
-      " ;; which needs its own :url. The key is read from the environment variable"
-      " ;; that :key-env names, never from this file, and an entry without :key-env sends no"
-      " ;; key. An entry may also set :url, :max-output and the :talk-limit, the input tokens"
-      " ;; the chat may send before its oldest turns are left out. Each is over its adapter's"
-      " ;; own. The options of :anthropic are :effort, one of low, medium, high, xhigh or"
-      " ;; max, and :cache-ttl, \"5m\" or \"1h\". The others take :reasoning_effort"
-      " ;; and :temperature. The prices are dollars per million tokens, by model, for the"
-      " ;; cost line, and the ones you set are added to these. The files in :never-send are"
-      " ;; never sent to the model: each is a pattern matched against a file's name, where *"
-      " ;; stands for any characters."
-      (str " ;; :assistant {:provider   " (pr-str provider))
-      (str open (first lines))]
-     (map #(str indent %) (butlast (rest lines)))
-     [(str indent (last lines) "}}")
-      (str " ;;             :never-send " (pr-str never-send) "}")])))
-
 (defn default-text
   "The text of a new settings file for the preset named `preset`.
   Without `preset`, it is BareDOM's default preset. Only `:preset` is set. Every other
   setting is a comment with the preset's value, since a set colour or font stays when the
-  preset changes. The settings of the file list and of the assistant follow, as comments
+  preset changes. The settings of the file list and of BareSpar follow, as comments
   with their defaults."
   ([] (default-text theme/default-preset))
   ([preset]
@@ -152,6 +116,6 @@
         ""]
        (show-lines)
        [""]
-       (assistant-lines)
+       (spar-settings/lines)
        ["}"
         ""])))))

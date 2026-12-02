@@ -1,6 +1,6 @@
 (ns bare-edit.spar.fixtures
   "Values the browser's assistant tests share."
-  (:require [bare-edit.protocol :as p]))
+  (:require [bare-edit.spar.protocol :as sp]))
 
 (def entry
   "A provider entry, as the server resolves it and a call carries it."
@@ -18,5 +18,5 @@
   "The assistant's settings as the server sends them, with [[entry]] in use."
   {:provider   "anthropic"
    :providers  {"anthropic" entry}
-   :never-send (:never-send p/default-assistant)
+   :never-send (:never-send sp/default-settings)
    :has-key    true})

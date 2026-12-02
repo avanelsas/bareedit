@@ -11,13 +11,9 @@
             [bare-edit.protocol :as p]
             [bare-edit.repl :as repl]
             [bare-edit.search :as search]
-            [bare-edit.spar.adapters :as adapters]
-            [bare-edit.spar.assistants :as assistants]
-            [bare-edit.spar.context :as context]
-            [bare-edit.spar.index :as index]
             [bare-edit.spar.privacy :as privacy]
-            [bare-edit.spar.request :as request]
-            [bare-edit.spar.transport :as transport]
+            [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.server :as spar]
             [babashka.fs :as fs]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -30,32 +26,22 @@
   "The reply to `req`, a well-formed request, dispatched on its `:op`.
   `ctx` holds the canonical project `:root` and the startup options, with the settings file
   at `:config-file`. Each request reads that file anew, see [[settings-now]], so it applies the
-  settings as they are when it runs. An operation without a method is answered
+  settings as they are when it runs. An operation that [[bare-edit.spar.protocol/ops]]
+  lists goes to BareSpar, see [[bare-edit.spar.server/handle]], and any other without a
+  method is answered
   `:unavailable`."
   (fn [_ctx req] (:op req)))
-
-(defmethod handle :default [_ctx {:keys [id op]}]
-  (p/failure id :unavailable (str "Operation " op " is not available yet.")))
 
 (defn- outside
   "The first of `rels` that is not a file path inside the project at `root`, or `nil`."
   [root rels]
   (first (remove #(paths/resolve-in root %) rels)))
 
-(defn- api-key
-  "The API key in the environment variable the provider entry `entry` names, or `nil`.
-  An entry with no `:key-env` sends no key. The environment is read through `:getenv` in
-  `ctx` when tests give one."
-  [ctx entry]
-  (when-let [var-name (:key-env entry)]
-    (let [k ((or (:getenv ctx) #(System/getenv %)) var-name)]
-      (when-not (str/blank? k) k))))
-
-(defn- key-ready?
-  "Whether the provider entry `entry` can be called: it needs no key, or its key is set.
-  The key is read as [[api-key]] reads it, with `ctx`."
-  [ctx entry]
-  (or (nil? (:key-env entry)) (some? (api-key ctx entry))))
+(defn- getenv
+  "The function that reads an environment variable for the server in `ctx`.
+  It is `:getenv` in `ctx` when tests give one."
+  [ctx]
+  (or (:getenv ctx) #(System/getenv %)))
 
 (defn- settings-now
   "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now.
@@ -66,7 +52,7 @@
 (defmethod handle :config [ctx {:keys [id]}]
   (let [{:keys [config assistant problems]} (settings-now ctx)]
     (p/reply id :ok {:config    config
-                     :assistant (assoc assistant :has-key (key-ready? ctx (get-in assistant [:providers (:provider assistant)])))
+                     :assistant (assoc assistant :has-key (spar/key-ready? (getenv ctx) (get-in assistant [:providers (:provider assistant)])))
                      :problems  (mapv config/problem-text problems)})))
 
 (defn- settings-place
@@ -176,12 +162,6 @@
 (defmethod handle :eval      [ctx req] (evaluate ctx req repl/eval-message))
 (defmethod handle :load-file [ctx req] (evaluate ctx req repl/load-file-message))
 
-(defmethod handle :spar/scratch-ns [_ctx {:keys [id path text]}]
-  (let [{:keys [problem] :as r} (index/reading path text)]
-    (if (or problem (nil? (:ns r)))
-      (p/failure id :error (str "Could not read the namespace of " path "."))
-      (p/reply id :ok (index/scratch-ns r)))))
-
 (defmethod handle :completions [ctx {:keys [id prefix ns]}]
   ;; the browser asks only for .clj and .cljc files; a .cljs file completes from its words
   (repl-request! ctx :clj id {"op" "completions" "prefix" prefix "ns" (or ns "user")} repl/fold-completions))
@@ -202,83 +182,33 @@
     (p/reply id :ok)))
 
 
-;; ── The assistant ──────────────────────────────────────────────────────────
-;; A call to the model answers later, through the connection's `:reply!`, and sends its
-;; events as they arrive. The running calls are kept by channel and id, to stop them.
+;; ── BareSpar ───────────────────────────────────────────────────────────────
+;; Every operation that bare-edit.spar.protocol/ops lists goes to BareSpar, see
+;; bare-edit.spar.server.
 
-(defn- call-reply
-  "The reply to the call `id` from the transport's result `r`.
-  `asked` is the newest turn, and `body` the body that was sent. A failure keeps its
-  `:cause`, when there is one."
-  [id asked body r]
-  (if (:error r)
-    (cond-> (p/failure id :error (:error r)) (:cause r) (assoc :cause (:cause r)))
-    (p/reply id :ok (assoc (select-keys r [:value :answered :model :usage :stop-reason :stopped :problem])
-                           :asked asked
-                           :sent body))))
+(defn- spar-context
+  "The context BareSpar answers the request from the connection in `ctx` with.
+  It holds the page, BareSpar's settings as they are now, the functions that send a
+  reply and an event to the page as messages, BareEdit's rule that keeps a path inside
+  the project, the listing of the project's files, the reading of the environment, and
+  the API address that tests give.
+  See [[bare-edit.spar.server]] for what each one is."
+  [{:keys [root channel reply!] :as ctx}]
+  (let [checked (settings-now ctx)]
+    {:page     channel
+     :settings (:assistant checked)
+     :reply!   (fn [id status extra] (reply! (p/reply id status extra)))
+     :event!   (fn [kind m] (reply! (p/event kind m)))
+     :resolve  #(paths/resolve-in root %)
+     :paths    #(:paths (files/listing root (shown checked)))
+     :getenv   (getenv ctx)
+     :api-url  (:assistant-url ctx)}))
 
-(defn- start-call!
-  "Starts the call `id` from the connection in `ctx` with the request `built`.
-  The adapter the request's provider entry names makes the body from the neutral request. It is sent with the API key `key`,
-  and streamed as `stream`, the recipe's stream description. The call is among the
-  running calls before it starts, so even one that ends at once is added before it is
-  removed. Its entry stops it once the transport has given its stop function."
-  [{:keys [reply! channel assistant-calls assistant-url]} id built key stream]
-  (let [stop (promise)
-        k [channel id]
-        {:keys [request asked]} built
-        adapter (get adapters/by-name (get-in request [:provider :adapter]))
-        url (get-in request [:provider :url])
-        body ((:body adapter) adapter request)]
-    (swap! assistant-calls assoc k #((deref stop)))
-    (deliver stop (transport/start!
-                   {:adapter  adapter
-                    :url      (or assistant-url url)
-                    :key      key
-                    :body     body
-                    :schema   (:schema request)
-                    :stream   stream
-                    :on-event #(reply! (p/event (:event %) (assoc (dissoc % :event) :call id)))
-                    :on-done  (fn [r]
-                                (swap! assistant-calls dissoc k)
-                                (reply! (call-reply id asked body r)))}))))
-
-(def settings-changed
-  "The sentence for a call whose provider entry is no longer the one the settings file gives."
-  "The settings changed since this call was made. They are read again, so try again.")
-
-(defmethod handle :spar/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts provider]}]
-  (let [checked (settings-now ctx)
-        settings (:assistant checked)
-        key (api-key ctx provider)
-        data @assistant-data
-        never-send (:never-send settings)
-        [bad why] (context/refused root parts never-send)]
-    (if-let [problem (cond
-                       (nil? (get-in data [:recipes assistant recipe])) [:error (str "Unknown recipe: " assistant " " recipe)]
-                       (not (config/same-entry? provider (get-in settings [:providers (:name provider)]))) [:conflict settings-changed]
-                       (= :outside why)                        [:error (str "Not a file in this project: " bad)]
-                       bad                                     [:error (str bad " is never sent: it matches " why ".")]
-                       (not (key-ready? ctx provider))         [:unavailable (str "No API key. Set the environment variable "
-                                                                                  (:key-env provider)
-                                                                                  " to your key, then start the editor again.")])]
-      (apply p/failure id problem)
-      (let [read-text (context/reader root (:buffers parts))
-            project {:paths (when (assistants/levels? assistant) (:paths (files/listing root (shown checked))))
-                     :cache index-cache}
-            built (request/build assistant recipe
-                                 (context/fill parts assistant read-text never-send project
-                                               (get-in data [:recipes assistant recipe :parts]))
-                                 provider data)]
-        (if (:missing built)
-          (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
-          (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
-              nil))))))
-
-(defmethod handle :spar/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]
-  (when-let [stop! (get @assistant-calls [channel (:call req)])]
-    (stop!))
-  (p/reply id :ok))
+(defmethod handle :default [ctx {:keys [id op] :as req}]
+  ;; BareSpar answers through :reply!, so nothing is returned to answer with
+  (if (contains? sp/ops op)
+    (do (spar/handle (:spar ctx) (spar-context ctx) req) nil)
+    (p/failure id :unavailable (str "Operation " op " is not available yet."))))
 
 (defn respond
   "The reply to `text`, one incoming frame, or `nil` when there is nothing to answer now.
@@ -405,7 +335,7 @@
                        (some-> (respond (assoc ctx :channel ch :reply! reply!) text) reply!)))
        :on-close   (fn [ch _status]
                      (nrepl/forget-channel! (:repl ctx) ch)
-                     (doseq [[[c _] stop!] @(:assistant-calls ctx) :when (= c ch)] (stop!))
+                     (spar/close! (:spar ctx) ch)
                      (page-closed! ctx ch))})))
 
 (defn- app
@@ -429,15 +359,13 @@
   `:close-wait-ms` the wait after the last page closes, [[bare-edit.protocol/close-wait-ms]]
   unless given.
   Returns the context: `opts` with the canonical `:root`, and `:port`, `:token`, `:repl`,
-  the client for the project's nREPLs, `:assistant-data`, the data requests to the model
-  are built from, `:url`, and `:stop`, a function that stops the server and closes the
-  REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests, replace the
-  model's API address and the reading of the environment. Four entries are places, not
-  values: `:pages`, an atom of the open pages that each connection changes as it opens and
-  closes, `:assistant-calls`, an atom of the running calls to the model by channel and
-  id, `:index-cache`, an atom of the readings of the project's code, kept until a file's
-  text changes, and `:stopping`, a promise delivered once the last page has closed and
-  none opened in the wait."
+  the client for the project's nREPLs, `:spar`, BareSpar's state, see
+  [[bare-edit.spar.server/start]], `:url`, and `:stop`, a function that stops the server
+  and closes the REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests,
+  replace the model's API address and the reading of the environment. Two entries are
+  places, not values: `:pages`, an atom of the open pages that each connection changes as
+  it opens and closes, and `:stopping`, a promise delivered once the last page has closed
+  and none opened in the wait."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
@@ -449,9 +377,7 @@
                             :config-file (or (:config-file opts) config/default-file)
                             :close-wait-ms (or (:close-wait-ms opts) p/close-wait-ms)
                             :pages (atom {:open #{} :closes 0})
-                            :assistant-calls (atom {})
-                            :assistant-data (delay (request/load-data))
-                            :index-cache (index/new-cache)
+                            :spar (spar/start)
                             :stopping (promise)))
     (assoc @ctx
            :url (str "http://127.0.0.1:" port "/?token=" token)
