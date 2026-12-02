@@ -9,6 +9,7 @@
          :task (let [nss '[bare-edit.protocol-test bare-edit.paths-test bare-edit.files-test bare-edit.server-test
                            bare-edit.docstrings-test bare-edit.repl-test bare-edit.nrepl-test bare-edit.shadow-test
                            bare-edit.config-test bare-edit.main-test bare-edit.search-test bare-edit.folders-test
+                           bare-edit.spar-boundary-test
                            bare-edit.github-pages-demo.snapshot-test
                            bare-edit.spar.anchors-test bare-edit.spar.anthropic-test bare-edit.spar.assistants-test
                            bare-edit.spar.calls-test bare-edit.spar.context-test bare-edit.spar.diff-test
@@ -45,6 +46,9 @@
   docstrings {:doc "Check every docstring against .claude/rules/docstrings.md; exits 1 on a problem"
               :extra-paths ["dev"]
               :task (apply (requiring-resolve 'bare-edit.docstrings/-main) *command-line-args*)}
+  spar-boundary {:doc "Check that BareSpar requires no editor namespace beyond spar/crossings.edn; exits 1 on a problem"
+                 :extra-paths ["dev"]
+                 :task (apply (requiring-resolve 'bare-edit.spar-boundary/-main) *command-line-args*)}
   fake-assistant {:doc "Run BareEdit against a fake model API, on an optional project folder"
                   :extra-paths ["dev"]
                   :task (apply (requiring-resolve 'bare-edit.fake-assistant/-main) *command-line-args*)}}}
