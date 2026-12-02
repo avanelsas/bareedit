@@ -1,11 +1,13 @@
 (ns bare-edit.assistant.openai-test
   "Tests the adapter for the Chat Completions API: the body it sends, and the pieces it reads.
-  Its stream is written by hand in the documented format, as its first line says."
+  Its stream was recorded from OpenAI, as its first line says, and the request that got it is
+  kept beside it, so a change to the body shows as a test that fails."
   (:require [bare-edit.assistant.adapters :as adapters]
             [bare-edit.assistant.openai :as openai]
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [bare-edit.assistant.transport :as transport]
+            [bare-edit.config :as config]
             [cheshire.core :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -68,14 +70,29 @@
 (deftest a-stream-as-pieces
   (let [ps (pieces events)]
     (testing "each chunk names the model"
-      (is (= #{[:model "gpt-5"]} (set (filter #(= :model (first %)) ps)))))
-    (testing "the text arrives in pieces, then why it ended, then the usage with the cached tokens apart"
+      (is (= #{[:model "gpt-5-2025-08-07"]} (set (filter #(= :model (first %)) ps)))))
+    ;; OpenAI counts the reasoning in completion_tokens and bills it as output: 320 of these 400
+    (testing "the text arrives in pieces, then why it ended, then the usage, with the reasoning in the output"
       (is (str/starts-with? (apply str (keep (fn [[k x]] (when (= :text k) x)) ps)) "{\"move\""))
-      (is (= [[:stop :end] [:usage {:input 1409 :cache-read 1024 :output 205}]]
+      (is (= [[:stop :end] [:usage {:input 2158 :cache-read 0 :output 400}]]
              (take-last 2 (remove #(= :model (first %)) ps)))))
+    (testing "the tokens read from the cache are taken out of the input"
+      (is (= [[:usage {:input 1134 :cache-read 1024 :output 5}]]
+             (pieces [{:choices [] :usage {:prompt_tokens 2158 :completion_tokens 5
+                                           :prompt_tokens_details {:cached_tokens 1024}}}]))))
     (testing "a reply cut off at the limit, and an error in the stream"
       (is (= [[:stop :limit]] (pieces [{:choices [{:delta {} :finish_reason "length"}]}])))
       (is (= [[:problem "The API reported an error: Rate limited"]] (pieces [{:error {:message "Rate limited"}}]))))))
+
+(deftest the-recorded-request
+  (testing "the first talk call of an exploration is, byte for byte, the body OpenAI answered with the recorded stream"
+    (let [a (:openai adapters/by-name)
+          entry (config/resolved "openai" {:adapter :openai :model "gpt-5" :key-env "OPENAI_API_KEY"
+                                           :options {:reasoning_effort "low"}})
+          parts {:talk [] :result nil :text "I want flashcards." :document "# Exploration\n" :pending [] :files []}
+          {built :request} (request/build :exploration :talk parts entry data)]
+      (is (= (slurp "test/fixtures/assistant/openai-talk.json")
+             (json/generate-string ((:body a) a built)))))))
 
 (deftest a-whole-reply
   (testing "read through the stream, the reply has its value, the model that answered and its usage"
@@ -84,9 +101,9 @@
                      events)
           r (stream/result st)]
       (is (= "restate" (get-in r [:value :move])))
-      (is (= "gpt-5" (:model r)))
+      (is (= "gpt-5-2025-08-07" (:model r)))
       (is (= :end (:stop-reason r)))
-      (is (= {:input 1409 :cache-read 1024 :output 205} (:usage r)))
+      (is (= {:input 2158 :cache-read 0 :output 400} (:usage r)))
       (is (not (contains? (:answered r) :provider-data)))
       (is (nil? (:problem r))))))
 
