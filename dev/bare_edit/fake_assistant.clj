@@ -4,13 +4,17 @@
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away. Run it with `bb fake-assistant` and an optional folder, the project. Without
-  one, it makes a temporary project with a note in it."
-  (:require [bare-edit.server :as server]
+  one, it makes a temporary project with a note in it. The fake API speaks only
+  Anthropic's stream, so BareSpar uses its default provider, whatever the developer's
+  settings name, see [[settings-text]]."
+  (:require [bare-edit.config :as config]
+            [bare-edit.server :as server]
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.principles :as principles]
             [bare-edit.spar.request :as request]
             [babashka.fs :as fs]
             [cheshire.core :as json]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [org.httpkit.server :as hk]))
 
@@ -281,12 +285,26 @@
         (spit (str (fs/path root "notes" "idea.md")) "# Idea\n\nFlashcards from my Markdown notes.\n")
         root)))
 
+(defn settings-text
+  "The settings the fake editor starts with: the settings file's text `text` without BareSpar's.
+  The look and the file list stay the developer's. BareSpar's settings, under `:spar` or
+  the old `:assistant`, are left out, so it uses its default provider, Anthropic's, the
+  only one the fake API speaks. Text that is not a map of settings gives none, and the
+  editor uses its defaults."
+  [text]
+  (let [data (try (edn/read-string (or text "")) (catch Exception _ nil))]
+    (if (map? data) (pr-str (dissoc data :spar :assistant)) "")))
+
 (defn -main
   "Starts the fake API and BareEdit on the project `folder`, prints the URL, and waits.
-  It stops once the last browser tab on it has closed."
+  BareEdit reads a temporary settings file, see [[settings-text]], so Open settings edits
+  that file, not the developer's. It stops once the last browser tab on it has closed."
   [& [folder]]
   (let [[url stop-api] (fake-api replies)
+        settings-file (str (fs/path (fs/create-temp-dir {:prefix "bareedit-fake-settings-"}) "config.edn"))
+        _ (spit settings-file (settings-text (config/read-file config/default-file)))
         {:keys [url stopping stop]} (server/start! {:root (project folder)
+                                                    :config-file settings-file
                                                     :assistant-url url
                                                     :getenv {"ANTHROPIC_API_KEY" "fake"}})]
     (println "BareEdit with a fake model API:")
