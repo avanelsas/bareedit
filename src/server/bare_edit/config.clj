@@ -187,11 +187,21 @@
   [base entry]
   (merge-with (fn [a b] (if (and (map? a) (map? b)) (merge a b) b)) base entry))
 
+(defn resolved
+  "The provider entry `entry` named `name`, as a call carries it.
+  The adapter's `:url`, `:max-output` and `:talk-limit` are filled in where the entry sets
+  none, and `:name` is the entry's name, so the entry is the whole value a call needs."
+  [name entry]
+  (merge (select-keys (get adapters/by-name (:adapter entry)) [:url :max-output :talk-limit])
+         entry
+         {:name name}))
+
 (defn- check-providers
   "The provider entries `entries` of the file, each checked and laid over its default.
   The default of an entry is the default entry of its name, if any, and the default
   entries stay, so `\"anthropic\"` is always there. An entry is checked by the rules of
-  its adapter, see [[entry-rules]], and is left out when it has no adapter or no model.
+  its adapter, see [[entry-rules]], and is left out when it has no adapter, or when it has
+  no model or no address once [[resolved]].
   Returns `{:value providers :problems problems}`."
   [entries]
   (reduce (fn [acc [name entry]]
@@ -200,7 +210,8 @@
                   adapter (get adapters/by-name (:adapter entry) (get adapters/by-name (:adapter base)))
                   {:keys [value problems]} (check-map (entry-rules adapter) entry path)
                   merged (over base value)
-                  complete? (and adapter (:model merged))]
+                  whole (resolved name merged)
+                  complete? (and adapter (:model whole) (:url whole))]
               (if complete?
                 (-> acc (update :problems into problems) (assoc-in [:value name] merged))
                 (update acc :problems into (conj problems {:problem :incomplete :path path})))))
@@ -212,15 +223,6 @@
   [old]
   (cond-> (select-keys old [:model :key-env :talk-limit :prices])
     (some #(contains? old %) [:effort :cache-ttl]) (assoc :options (select-keys old [:effort :cache-ttl]))))
-
-(defn resolved
-  "The provider entry `entry` named `name`, as a call carries it.
-  The adapter's `:url`, `:max-output` and `:talk-limit` are filled in where the entry sets
-  none, and `:name` is the entry's name, so the entry is the whole value a call needs."
-  [name entry]
-  (merge (select-keys (get adapters/by-name (:adapter entry)) [:url :max-output :talk-limit])
-         entry
-         {:name name}))
 
 (defn same-entry?
   "Whether the provider entry `a` is the entry `b`, as a call carries it.
@@ -278,7 +280,7 @@
   named by `:problem`: `:not-edn` and `:not-a-map` fall back to all the defaults,
   `:unknown-key` names its `:path` in the file, `:invalid` names the `:path`, the `:value`
   and what it `:must` be, `:incomplete` names the `:path` of a provider entry with no
-  adapter or no model, `:old-shape` names the old `:keys` read as the entry
+  adapter, no model or no address, `:old-shape` names the old `:keys` read as the entry
   `\"anthropic\"`, and `:old-key` the `:path` of an old key that `:providers` makes
   unread. See [[problem-text]] for the words."
   [text]
@@ -309,7 +311,8 @@
     :unknown-key (str "Ignored the unknown key " (last path)
                       (when (next path) (str " under " (path-text (butlast path)))) " in config.edn.")
     :invalid     (str "Ignored " (path-text path) " " (pr-str value) " in config.edn: it must be " must ".")
-    :incomplete  (str "Ignored the provider " (pr-str (last path)) " in config.edn: it needs :adapter and :model.")
+    :incomplete  (str "Ignored the provider " (pr-str (last path)) " in config.edn: it needs :adapter and :model, "
+                      "and :url when its adapter has none.")
     :old-shape   (str "Read " (str/join ", " keys) " under :assistant in config.edn as the provider \"anthropic\". "
                       "Move them into :providers, as the settings file shows.")
     :old-key     (str "Ignored " (path-text path) " in config.edn: with :providers, it belongs in a provider entry.")))

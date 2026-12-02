@@ -92,15 +92,19 @@
     (concat
      [" ;; The assistant, for explorations, specs and code. Its calls go to the entry of the"
       " ;; providers that :provider names, so changing it switches the model. Each entry"
-      " ;; names its :adapter, the way its API is spoken to, and its :model. The key is read"
-      " ;; from the environment variable that :key-env names, never from this file, and an"
-      " ;; entry without :key-env sends no key. An entry may also set :url, :max-output and"
-      " ;; the :talk-limit, the input tokens the chat may send before its oldest turns are"
-      " ;; left out. Each is over its adapter's own. The options of :anthropic are :effort,"
-      " ;; one of low, medium, high, xhigh or max, and :cache-ttl, \"5m\" or \"1h\". The prices"
-      " ;; are dollars per million tokens, by model, for the cost line, and the ones you set"
-      " ;; are added to these. The files in :never-send are never sent to the model: each is"
-      " ;; a pattern matched against a file's name, where * stands for any characters."
+      " ;; names its :adapter, the way its API is spoken to, and its :model. The"
+      " ;; adapter :anthropic is supported. The adapters for the Chat Completions API are"
+      " ;; experimental: :openai, :openrouter, :ollama, :lm-studio, and :openai-compatible,"
+      " ;; which needs its own :url. The key is read from the environment variable"
+      " ;; that :key-env names, never from this file, and an entry without :key-env sends no"
+      " ;; key. An entry may also set :url, :max-output and the :talk-limit, the input tokens"
+      " ;; the chat may send before its oldest turns are left out. Each is over its adapter's"
+      " ;; own. The options of :anthropic are :effort, one of low, medium, high, xhigh or"
+      " ;; max, and :cache-ttl, \"5m\" or \"1h\". The others take :reasoning_effort"
+      " ;; and :temperature. The prices are dollars per million tokens, by model, for the"
+      " ;; cost line, and the ones you set are added to these. The files in :never-send are"
+      " ;; never sent to the model: each is a pattern matched against a file's name, where *"
+      " ;; stands for any characters."
       (str " ;; :assistant {:provider   " (pr-str provider))
       (str open (first lines))]
      (map #(str indent %) (butlast (rest lines)))

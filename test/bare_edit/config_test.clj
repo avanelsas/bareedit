@@ -156,6 +156,16 @@
               [:invalid [:assistant :providers "b" :adapter]] [:incomplete [:assistant :providers "b"]]
               [:incomplete [:assistant :providers "c"]]]
              (map (juxt :problem :path) problems)))))
+  (testing "an entry of the base Chat Completions adapter needs its own address, a variant has one"
+    (let [{:keys [assistant problems]}
+          (config/check (str "{:assistant {:providers {\"vllm\" {:adapter :openai-compatible :model \"m\"}"
+                             " \"local\" {:adapter :ollama :model \"qwen3\"}"
+                             " \"own\" {:adapter :openai-compatible :model \"m\" :url \"http://localhost:8000/v1/chat/completions\"}}}}"))]
+      (is (= [[:incomplete [:assistant :providers "vllm"]]] (map (juxt :problem :path) problems)))
+      (is (= {:name "local" :adapter :ollama :model "qwen3" :url "http://localhost:11434/v1/chat/completions"
+              :max-output 16384 :talk-limit 30000}
+             (get-in assistant [:providers "local"])))
+      (is (= "http://localhost:8000/v1/chat/completions" (get-in assistant [:providers "own" :url])))))
   (testing "a provider that names no entry falls back to the default one"
     (let [{:keys [assistant problems]} (config/check "{:assistant {:provider \"gone\"}}")]
       (is (= "anthropic" (:provider assistant)))
@@ -164,7 +174,7 @@
 (deftest provider-problems-in-words
   (are [problem text] (= text (config/problem-text problem))
     {:problem :incomplete :path [:assistant :providers "a"]}
-    "Ignored the provider \"a\" in config.edn: it needs :adapter and :model."
+    "Ignored the provider \"a\" in config.edn: it needs :adapter and :model, and :url when its adapter has none."
     {:problem :old-shape :keys [:effort :model]}
     "Read :effort, :model under :assistant in config.edn as the provider \"anthropic\". Move them into :providers, as the settings file shows."
     {:problem :old-key :path [:assistant :model]}

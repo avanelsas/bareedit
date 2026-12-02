@@ -1,0 +1,111 @@
+(ns bare-edit.assistant.openai-test
+  "Tests the adapter for the Chat Completions API: the body it sends, and the pieces it reads.
+  Its stream is written by hand in the documented format, as its first line says."
+  (:require [bare-edit.assistant.adapters :as adapters]
+            [bare-edit.assistant.openai :as openai]
+            [bare-edit.assistant.request :as request]
+            [bare-edit.assistant.stream :as stream]
+            [bare-edit.assistant.transport :as transport]
+            [cheshire.core :as json]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [org.httpkit.server :as hk]))
+
+(def ^:private sse-text
+  "A talk reply in the Chat Completions format."
+  (slurp "test/fixtures/assistant/openai-talk.sse"))
+
+(def ^:private events
+  "The chunks of [[sse-text]], parsed, up to the line that ends the stream."
+  (keep #(let [d (stream/data-line %)] (when (and d (not= "[DONE]" d)) (json/parse-string d true)))
+        (str/split-lines sse-text)))
+
+(def ^:private data
+  "The recipes and schemas from the resources."
+  (request/load-data))
+
+(def ^:private schema
+  "The schema of a talk reply."
+  (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) {:kind :exploration :stage :exploration}))
+
+(defn- pieces
+  "The pieces the base adapter reads from `evs`, in order."
+  [evs]
+  (second (reduce (fn [[state out] ev]
+                    (let [[state ps] (openai/read-event openai/adapter state ev)]
+                      [state (into out ps)]))
+                  [nil []]
+                  evs)))
+
+(def ^:private request
+  "A neutral request with one earlier exchange and the newest turn."
+  {:system   [{:text "Be brief." :stable true} {:text "Answer in JSON."}]
+   :turns    [{:role :user :texts ["Hi" "<document>"]}
+              {:role :assistant :text "{}" :provider-data {:content ["ignored"]}}
+              {:role :user :texts ["Go on."]}]
+   :schema   {:type "object"}
+   :provider {:model "gpt-5" :max-output 1000 :options {:reasoning_effort "low"}}})
+
+(deftest the-body
+  (let [body (openai/body openai/adapter request)]
+    (testing "the system prompt goes first as one message, then each turn as text"
+      (is (= [{:role "system" :content "Be brief.\n\nAnswer in JSON."}
+              {:role "user" :content "Hi\n\n<document>"}
+              {:role "assistant" :content "{}"}
+              {:role "user" :content "Go on."}]
+             (:messages body))))
+    (testing "the reply keeps to the schema strictly, streams with its usage, and the options go in as they are"
+      (is (= {:type "json_schema" :json_schema {:name "reply" :strict true :schema {:type "object"}}} (:response_format body)))
+      (is (= {:include_usage true} (:stream_options body)))
+      (is (= "low" (:reasoning_effort body)))
+      (is (= 1000 (:max_tokens body)))))
+  (testing "OpenAI's variant takes the most tokens under its own name"
+    (let [a (:openai adapters/by-name)
+          body ((:body a) a request)]
+      (is (= 1000 (:max_completion_tokens body)))
+      (is (not (contains? body :max_tokens))))))
+
+(deftest a-stream-as-pieces
+  (let [ps (pieces events)]
+    (testing "each chunk names the model"
+      (is (= #{[:model "gpt-5"]} (set (filter #(= :model (first %)) ps)))))
+    (testing "the text arrives in pieces, then why it ended, then the usage with the cached tokens apart"
+      (is (str/starts-with? (apply str (keep (fn [[k x]] (when (= :text k) x)) ps)) "{\"move\""))
+      (is (= [[:stop :end] [:usage {:input 1409 :cache-read 1024 :output 205}]]
+             (take-last 2 (remove #(= :model (first %)) ps)))))
+    (testing "a reply cut off at the limit, and an error in the stream"
+      (is (= [[:stop :limit]] (pieces [{:choices [{:delta {} :finish_reason "length"}]}])))
+      (is (= [[:problem "The API reported an error: Rate limited"]] (pieces [{:error {:message "Rate limited"}}]))))))
+
+(deftest a-whole-reply
+  (testing "read through the stream, the reply has its value, the model that answered and its usage"
+    (let [st (reduce (fn [st ev] (first (stream/event st openai/adapter ev)))
+                     (stream/start (get-in data [:recipes :exploration :talk :stream]) schema)
+                     events)
+          r (stream/result st)]
+      (is (= "restate" (get-in r [:value :move])))
+      (is (= "gpt-5" (:model r)))
+      (is (= :end (:stop-reason r)))
+      (is (= {:input 1409 :cache-read 1024 :output 205} (:usage r)))
+      (is (not (contains? (:answered r) :provider-data)))
+      (is (nil? (:problem r))))))
+
+(deftest over-http
+  (let [seen (atom nil)
+        server (hk/run-server (fn [req] (reset! seen req)
+                                {:status 200 :headers {"content-type" "text/event-stream"} :body sse-text})
+                              {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        a (:ollama adapters/by-name)
+        done (promise)]
+    (try
+      (transport/start! {:adapter a :url (str "http://127.0.0.1:" (hk/server-port server) "/v1/chat/completions")
+                         :key nil :body ((:body a) a request) :schema schema
+                         :stream (get-in data [:recipes :exploration :talk :stream])
+                         :on-event identity :on-done #(deliver done %)})
+      (let [r (deref done 5000 ::timeout)]
+        (testing "the stream ends at its done line, which is not JSON, and the reply is read"
+          (is (= "restate" (get-in r [:value :move])))
+          (is (nil? (:error r))))
+        (testing "a local server gets no key"
+          (is (not (contains? (:headers @seen) "authorization")))))
+      (finally (hk/server-stop! server)))))
