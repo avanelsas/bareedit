@@ -1,14 +1,14 @@
 (ns bare-edit.fake-assistant
-  "Runs BareEdit against a fake model API on this machine, to try the assistant pane.
+  "Runs BareEdit against a fake model API on this machine, to try BareSpar's pane.
   Each assistant gets its own replies, see [[replies]]: talk calls get the talk
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
   sent away. Run it with `bb fake-assistant` and an optional folder, the project. Without
   one, it makes a temporary project with a note in it."
-  (:require [bare-edit.assistant.lenses :as lenses]
-            [bare-edit.assistant.principles :as principles]
-            [bare-edit.assistant.request :as request]
-            [bare-edit.server :as server]
+  (:require [bare-edit.server :as server]
+            [bare-edit.spar.lenses :as lenses]
+            [bare-edit.spar.principles :as principles]
+            [bare-edit.spar.request :as request]
             [babashka.fs :as fs]
             [cheshire.core :as json]
             [clojure.string :as str]
@@ -48,7 +48,7 @@
   The first is recorded from the real API and adds the idea to its section. The second
   replaces part of the idea, and the third deletes part of it. Those two expect the first
   to be accepted."
-  [(slurp "spar/test/fixtures/assistant/talk.sse")
+  [(slurp "spar/test/fixtures/spar/talk.sse")
    (reply-stream {:move "challenge"
                   :text "\"My Markdown notes\" is wide. Is it all of them, or **only the parts you mark**?"
                   :suggestion {:section "The idea as first stated" :op "replace"

@@ -541,7 +541,7 @@
 (defn suggestions-effect
   "The effect that makes an editor state show the suggestion marks `marks`.
   Each is `{:id :op :text :status :from :to}`, with `:why` for one that is not pending,
-  see [[bare-edit.assistant.session/marks]]."
+  see [[bare-edit.spar.session/marks]]."
   [marks]
   (.of set-suggestions marks))
 

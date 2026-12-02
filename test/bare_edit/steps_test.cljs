@@ -2,11 +2,11 @@
   "Tests the event steps as values in and values out, with no browser, socket or page."
   (:require ["@codemirror/commands" :refer [undo]]
             ["@codemirror/language" :refer [syntaxTree]]
-            [bare-edit.assistant.steps]
             [bare-edit.editor :as editor]
             [bare-edit.keys :as keys]
             [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]
+            [bare-edit.spar.steps]
             [bare-edit.steps :as steps]
             [clojure.test :refer [deftest is testing]]))
 

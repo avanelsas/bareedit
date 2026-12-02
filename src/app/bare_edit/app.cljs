@@ -3,14 +3,14 @@
   All state lives in one atom. Every event goes through [[dispatch!]], which asks
   [[bare-edit.steps/advance]] for the new state and the effects, stores the state once, so the
   page renders once, and then runs the effects."
-  (:require [bare-edit.assistant.pane :as pane]
-            [bare-edit.assistant.session :as session]
-            [bare-edit.assistant.steps]
-            [bare-edit.editor :as editor]
+  (:require [bare-edit.editor :as editor]
             [bare-edit.keys :as keys]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
             [bare-edit.render :as render]
+            [bare-edit.spar.pane :as pane]
+            [bare-edit.spar.session :as session]
+            [bare-edit.spar.steps]
             [bare-edit.steps :as steps]
             [baredom.exports.x-button :as x-button]
             [baredom.exports.x-checkbox :as x-checkbox]
@@ -189,7 +189,7 @@
 (defn follow-transcript!
   "Scrolls the assistant pane's transcript in `app` to its newest text.
   It does so unless the developer scrolled up: the transcript marks itself as following
-  while it is scrolled to the bottom, see [[bare-edit.assistant.pane/pane-view]]."
+  while it is scrolled to the bottom, see [[bare-edit.spar.pane/pane-view]]."
   [^js app]
   (when-let [^js t (.querySelector app ".transcript")]
     (when-not (false? (.-stick t))
@@ -213,7 +213,7 @@
   from the one the view marks. The marks are all the editor takes from that copy: each
   find command gets its query in its effect. The same goes for the suggestions of the
   assistant's session in the file of the active tab, see
-  [[bare-edit.assistant.session/marks]]: the view is given them when they differ from
+  [[bare-edit.spar.session/marks]]: the view is given them when they differ from
   those it shows."
   [s]
   (let [{^js v :view shown :shown} @editor-view
