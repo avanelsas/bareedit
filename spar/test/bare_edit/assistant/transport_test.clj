@@ -10,7 +10,7 @@
 
 (def ^:private talk-stream
   "A talk reply recorded from the real API."
-  (slurp "test/fixtures/assistant/talk.sse"))
+  (slurp "spar/test/fixtures/assistant/talk.sse"))
 
 (def ^:private data
   "The recipes and schemas from the resources."

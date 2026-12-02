@@ -1,10 +1,10 @@
-{:paths ["src/server" "src/shared" "resources"]
+{:paths ["src/server" "src/shared" "resources" "spar/src/server" "spar/src/shared" "spar/resources"]
  :tasks
  {:requires ([babashka.fs :as fs])
   start {:doc "Start the editor for the current folder"
          :task (apply (requiring-resolve 'bare-edit.main/-main) *command-line-args*)}
   test  {:doc "Run the server and shared tests under bb"
-         :extra-paths ["test" "dev" "github-pages-demo/src" "github-pages-demo/test"]
+         :extra-paths ["test" "spar/test" "dev" "github-pages-demo/src" "github-pages-demo/test"]
          :requires ([clojure.test :as t])
          :task (let [nss '[bare-edit.protocol-test bare-edit.paths-test bare-edit.files-test bare-edit.server-test
                            bare-edit.docstrings-test bare-edit.repl-test bare-edit.nrepl-test
@@ -43,4 +43,7 @@
                               "." (str out "/github-pages-demo.edn")))}
   docstrings {:doc "Check every docstring against .claude/rules/docstrings.md; exits 1 on a problem"
               :extra-paths ["dev"]
-              :task (apply (requiring-resolve 'bare-edit.docstrings/-main) *command-line-args*)}}}
+              :task (apply (requiring-resolve 'bare-edit.docstrings/-main) *command-line-args*)}
+  fake-assistant {:doc "Run BareEdit against a fake model API, on an optional project folder"
+                  :extra-paths ["dev"]
+                  :task (apply (requiring-resolve 'bare-edit.fake-assistant/-main) *command-line-args*)}}}

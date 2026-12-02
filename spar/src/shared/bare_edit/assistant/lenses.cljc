@@ -18,7 +18,7 @@
   - `:lens`, its key, and `:word`, what is typed after `review` to choose it
   - `:title`, how the pane names it, as a heading
   - `:against`, how a sentence names it, as in \"Reviewing save! against common bugs\"
-  - `:prompt`, the file that opens its prompt, in `resources/assistant/`, where
+  - `:prompt`, the file that opens its prompt, in `spar/resources/assistant/`, where
     `{{ASKS}}` stands for its entries, see [[asks-text]]
   - `:asks`, its entries, each `{:name :asks}`: the name a point gives as its `why`, and
     what it asks of the code. An entry that is a design principle has `:principle` true,

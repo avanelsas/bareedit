@@ -43,7 +43,7 @@ jobs:
         run: npm ci
 
       - name: Lint
-        run: clj-kondo --lint src test dev github-pages-demo
+        run: clj-kondo --lint src test spar dev github-pages-demo
 
       - name: Docstrings
         run: bb docstrings

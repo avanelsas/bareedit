@@ -1,6 +1,6 @@
 (ns bare-edit.assistant.request
   "Building a request to the model from a recipe and the parts of a call, as pure functions.
-  What a call holds is data in `resources/assistant/`: the recipes, the reply schemas, the
+  What a call holds is data in `spar/resources/assistant/`: the recipes, the reply schemas, the
   wording of each part, and the system prompts. A recipe is found by the assistant, then
   the role of the call. One builder makes every request. It never branches on a
   kind or a role, so a new kind of call is a new recipe, not new code."
@@ -16,7 +16,7 @@
             [clojure.walk :as walk]))
 
 (defn- resource-text
-  "The text of the file `name` in `resources/assistant/`."
+  "The text of the file `name` in `spar/resources/assistant/`."
   [name]
   (slurp (io/resource (str "assistant/" name))))
 

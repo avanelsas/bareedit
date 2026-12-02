@@ -31,7 +31,7 @@
 
 (deftest a-recorded-reply-as-pieces
   (let [events (keep #(some-> (stream/data-line %) (json/parse-string true))
-                     (str/split-lines (slurp "test/fixtures/assistant/talk.sse")))
+                     (str/split-lines (slurp "spar/test/fixtures/assistant/talk.sse")))
         ps (pieces events)
         kinds (map first ps)]
     (testing "the usage and the model come first, with the price kinds"

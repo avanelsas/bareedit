@@ -13,7 +13,7 @@
 
 (def ^:private talk-stream
   "A talk reply recorded from the real API."
-  (slurp "test/fixtures/assistant/talk.sse"))
+  (slurp "spar/test/fixtures/assistant/talk.sse"))
 
 (defn- context
   "A server context for the connection `:c`, with the API at `url` and the key `key`.

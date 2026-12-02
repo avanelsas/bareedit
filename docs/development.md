@@ -21,7 +21,7 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 |---|---|
 | Server and shared tests (bb) | `bb test` |
 | Browser and shared tests (Node) | `bb cljs-test` |
-| Lint | `clj-kondo --lint src test dev github-pages-demo` |
+| Lint | `clj-kondo --lint src test spar dev github-pages-demo` |
 | Check docstrings | `bb docstrings` |
 | Build the browser bundle | `bb build` |
 | Build the jar, or install it in `~/.m2` | `bb jar`, `bb install` |
@@ -31,8 +31,8 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 
 The server and the browser app run on different runtimes, so each needs its own REPL.
 
-- **Server and shared code** (`src/server`, `src/shared`) run on Babashka. Start its nREPL in the clone with `bb nrepl-server 0`. It picks a free port and writes it to `.nrepl-port`, where BareEdit finds it. It reads `bb.edn`, so `babashka.fs`, `babashka.process` and http-kit are there. A JVM nREPL started from `deps.edn` cannot load the server code, since that file is only for the browser build.
-- **Browser code** (`src/app`, `src/shared`) is ClojureScript. Run `npx shadow-cljs watch app`. It writes the bundle to `resources/public/js`, which `bb start` serves, so the editor started from the clone is the JavaScript runtime that connects, and reloads each change.
+- **Server and shared code** (`src/server`, `src/shared`, and the same folders under `spar/src`) run on Babashka. Start its nREPL in the clone with `bb nrepl-server 0`. It picks a free port and writes it to `.nrepl-port`, where BareEdit finds it. It reads `bb.edn`, so `babashka.fs`, `babashka.process` and http-kit are there. A JVM nREPL started from `deps.edn` cannot load the server code, since that file is only for the browser build.
+- **Browser code** (`src/app`, `src/shared`, and the same folders under `spar/src`) is ClojureScript. Run `npx shadow-cljs watch app`. It writes the bundle to `resources/public/js`, which `bb start` serves, so the editor started from the clone is the JavaScript runtime that connects, and reloads each change.
 
 ## Layout
 
@@ -40,6 +40,7 @@ The server and the browser app run on different runtimes, so each needs its own 
 - `src/app` holds the browser app.
 - `src/shared` holds the protocol that both use.
 - `test` holds the tests.
+- `spar` holds BareSpar, the four assistants and what they share: its code in `spar/src/app`, `spar/src/server` and `spar/src/shared`, its recipes, prompts and schemas in `spar/resources`, and its tests in `spar/test`. Each build reads the `spar` folder of its own source paths.
 - `github-pages-demo` holds the read-only demo. It runs the browser app with a stand-in for the server, and it is not part of the editor.
 
 ## Releases
