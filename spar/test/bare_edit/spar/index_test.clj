@@ -1,8 +1,9 @@
 (ns bare-edit.spar.index-test
   "Tests the static reading of a project's code, and the signatures a file uses."
-  (:require [bare-edit.protocol :as p]
-            [bare-edit.spar.context :as context]
+  (:require [bare-edit.spar.context :as context]
             [bare-edit.spar.index :as index]
+            [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.seam :as seam]
             [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -63,13 +64,13 @@
     (write "src/app/files.cljc" files-src)
     (let [paths {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
           parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
-                              (context/reader root {}) (:never-send p/default-assistant) paths [:signatures])]
+                              (context/reader (seam/resolver root) {}) (:never-send sp/default-settings) paths [:signatures])]
       (is (str/includes? (:signatures parts) "app.paths/inside? [root rel]")))
     (testing "with a form asked about, only what the forms on its lines use"
       (let [ask (fn [lines text]
                   (:signatures (context/fill {:read {:source "src/app/files.cljc" :files []}
                                               :focus {:path "src/app/files.cljc" :name "" :lines lines :text text}}
-                                             :coding (context/reader root {}) (:never-send p/default-assistant)
+                                             :coding (context/reader (seam/resolver root) {}) (:never-send sp/default-settings)
                                              {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
                                              [:signatures])))]
         (is (nil? (ask [10 10] "(defn host [] :jvm)")))
@@ -81,8 +82,8 @@
     (testing "an unsaved buffer is read as it shows, so a new call shows up at once"
       (let [edited (str/replace paths-src "[root rel]" "[root rel opts]")
             parts (context/fill {:read {:source "src/app/files.cljc" :files []}} :coding
-                                (context/reader root {"src/app/paths.clj" edited})
-                                (:never-send p/default-assistant)
+                                (context/reader (seam/resolver root) {"src/app/paths.clj" edited})
+                                (:never-send sp/default-settings)
                                 {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
                                 [:signatures])]
         (is (str/includes? (:signatures parts) "app.paths/inside? [root rel opts]"))))))
@@ -114,7 +115,7 @@
         fill (fn [wanted]
                (context/fill {:read {:source "src/app/paths.clj" :files []}
                               :focus {:path "src/app/paths.clj" :name "inside?" :lines [4 8] :text "(defn inside? ...)"}}
-                             :coding (context/reader root {}) (:never-send p/default-assistant)
+                             :coding (context/reader (seam/resolver root) {}) (:never-send sp/default-settings)
                              {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
                              wanted))]
     (is (str/includes? (:callers (fill [:source :callers])) "src/app/files.cljc lines 5-8"))

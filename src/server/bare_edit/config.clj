@@ -10,9 +10,9 @@
   (:require [bare-edit.folders :as folders]
             [bare-edit.protocol :as p]
             [bare-edit.spar.adapters :as adapters]
+            [bare-edit.spar.protocol :as sp]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
-            [clojure.walk :as walk]
             [clojure.string :as str]))
 
 (def presets
@@ -206,7 +206,7 @@
   [entries]
   (reduce (fn [acc [name entry]]
             (let [path [:assistant :providers name]
-                  base (get-in p/default-assistant [:providers name])
+                  base (get-in sp/default-settings [:providers name])
                   adapter (get adapters/by-name (:adapter entry) (get adapters/by-name (:adapter base)))
                   {:keys [value problems]} (check-map (entry-rules adapter) entry path)
                   merged (over base value)
@@ -215,7 +215,7 @@
               (if complete?
                 (-> acc (update :problems into problems) (assoc-in [:value name] merged))
                 (update acc :problems into (conj problems {:problem :incomplete :path path})))))
-          {:value (:providers p/default-assistant) :problems []}
+          {:value (:providers sp/default-settings) :problems []}
           (sort-by key entries)))
 
 (defn- old-entry
@@ -223,14 +223,6 @@
   [old]
   (cond-> (select-keys old [:model :key-env :talk-limit :prices])
     (some #(contains? old %) [:effort :cache-ttl]) (assoc :options (select-keys old [:effort :cache-ttl]))))
-
-(defn same-entry?
-  "Whether the provider entry `a` is the entry `b`, as a call carries it.
-  Numbers are compared by value, since the browser has one kind of number: a price of
-  `4.0` comes back from it as `4`."
-  [a b]
-  (let [plain (fn [x] (walk/postwalk #(if (number? %) (double %) %) x))]
-    (= (plain a) (plain b))))
 
 (defn- assistant-settings
   "The assistant's settings from `checked`, the `:assistant` map of the file as checked.
@@ -243,13 +235,13 @@
         providers? (contains? checked :providers)
         {:keys [value problems]} (if providers?
                                    (check-providers (:providers checked))
-                                   {:value (update (:providers p/default-assistant) "anthropic" over (old-entry old))
+                                   {:value (update (:providers sp/default-settings) "anthropic" over (old-entry old))
                                     :problems []})
-        provider (get checked :provider (:provider p/default-assistant))
+        provider (get checked :provider (:provider sp/default-settings))
         known? (contains? value provider)]
-    {:value    {:provider   (if known? provider (:provider p/default-assistant))
+    {:value    {:provider   (if known? provider (:provider sp/default-settings))
                 :providers  (into {} (for [[name entry] value] [name (resolved name entry)]))
-                :never-send (get checked :never-send (:never-send p/default-assistant))}
+                :never-send (get checked :never-send (:never-send sp/default-settings))}
      :problems (cond-> problems
                  (and (seq old) providers?)
                  (into (for [k (sort (keys old))] {:problem :old-key :path [:assistant k]}))

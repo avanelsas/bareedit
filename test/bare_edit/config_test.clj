@@ -2,6 +2,7 @@
   "Tests checking the settings file, as text in and a value out."
   (:require [bare-edit.config :as config]
             [bare-edit.protocol :as p]
+            [bare-edit.spar.protocol :as sp]
             [clojure.test :refer [are deftest is testing]]))
 
 (defn- theme-check
@@ -95,7 +96,7 @@
       (let [assistant (:assistant (config/check text))]
         (is (= "anthropic" (:provider assistant)))
         (is (= {"anthropic" anthropic} (:providers assistant)))
-        (is (= (:never-send p/default-assistant) (:never-send assistant)))))))
+        (is (= (:never-send sp/default-settings) (:never-send assistant)))))))
 
 (deftest provider-entries
   (let [{:keys [assistant problems]}

@@ -2,6 +2,7 @@
   "Tests the text of a new settings file against BareDOM's own preset values."
   (:require [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]
+            [bare-edit.spar.protocol :as sp]
             [cljs.reader :as reader]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
@@ -21,7 +22,7 @@
         (is (= "#ff7b72" (get-in theme [:syntax :dark :keyword])))
         (is (= 16 (:font-size theme)))))
     (testing "with the comment marks taken off, it holds the assistant's default settings"
-      (is (= p/default-assistant (:assistant (reader/read-string (uncommented text))))))
+      (is (= sp/default-settings (:assistant (reader/read-string (uncommented text))))))
     (testing "with the comment marks taken off, it shows no folder git ignores"
       (is (= p/default-files (:files (reader/read-string (uncommented text))))))
     (testing "it names every preset"

@@ -3,8 +3,7 @@
   One rule holds for every file: a file open in a buffer is sent as the buffer, which the
   browser sends with the call, and any other as it is on disk. So a call is one snapshot,
   and a file with unsaved edits goes as it shows in the editor."
-  (:require [bare-edit.paths :as paths]
-            [bare-edit.spar.anchors :as anchors]
+  (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.index :as index]
@@ -19,11 +18,12 @@
 
 (defn reader
   "A function from a project path to its text, as a call sees it, or `nil` without a file.
-  It takes the text of `buffers`, `{path text}`, over the file under `root` on disk."
-  [root buffers]
+  It takes the text of `buffers`, `{path text}`, over the file on disk that `resolve`
+  gives for the path, a function that gives `nil` for a path outside the project."
+  [resolve buffers]
   (fn [rel]
     (or (get buffers rel)
-        (when-let [f (paths/resolve-in root rel)]
+        (when-let [f (resolve rel)]
           (try (when (.isFile (java.io.File. (str f))) (slurp (str f)))
                (catch Exception _ nil))))))
 
@@ -114,14 +114,14 @@
 
 (defn refused
   "The first of the paths a call asks for in `parts` that it may not send, as `[path why]`.
-  It is `nil` when there is none. A path is refused when it is outside the project at
-  `root`, or when the path or the file it resolves to matches one of the `never-send`
-  patterns, which `why` then names. The file it resolves to counts too, so a symlink with
-  another name does not carry a file that is never sent."
-  [root parts never-send]
+  It is `nil` when there is none. A path is refused when `resolve` gives no file for it,
+  since it is outside the project, or when the path or the file it resolves to matches
+  one of the `never-send` patterns, which `why` then names. The file it resolves to counts
+  too, so a symlink with another name does not carry a file that is never sent."
+  [resolve parts never-send]
   (first (for [rel (cons (get-in parts [:read :source]) (get-in parts [:read :files]))
                :when rel
-               :let [file (paths/resolve-in root rel)
+               :let [file (resolve rel)
                      why (cond (nil? file) :outside
                                :else (or (privacy/never-send never-send rel)
                                          (privacy/never-send never-send (str (fs/file-name file)))))]

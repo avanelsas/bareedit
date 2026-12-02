@@ -3,6 +3,7 @@
   (:require [bare-edit.protocol :as p]
             [bare-edit.search :as search]
             [bare-edit.server :as server]
+            [bare-edit.spar.protocol :as sp]
             [babashka.fs :as fs]
             [babashka.process :as process]
             [babashka.http-client :as http]
@@ -60,8 +61,8 @@
         (is (= {:id 1 :status :ok :config {:preset "default"} :problems []}
                (select-keys r [:id :status :config :problems])))
         (testing "the assistant's settings come without the key, and say whether it is set"
-          (is (= (:provider p/default-assistant) (get-in r [:assistant :provider])))
-          (is (= (get-in p/default-assistant [:providers "anthropic" :model])
+          (is (= (:provider sp/default-settings) (get-in r [:assistant :provider])))
+          (is (= (get-in sp/default-settings [:providers "anthropic" :model])
                  (get-in r [:assistant :providers "anthropic" :model])))
           (is (boolean? (get-in r [:assistant :has-key])))))
       (spit (:config-file *srv*) "{:theme {:preset \"ocean\" :font-size \"big\"}}")
@@ -111,6 +112,26 @@
 (deftest an-operation-without-a-method
   (is (= {:id 1 :status :unavailable :message "Operation :nothing is not available yet."}
          (server/handle {} {:op :nothing :id 1}))))
+
+(deftest barespar-requests-go-to-barespar
+  (let [c (connect *srv*)]
+    (testing "a request of BareSpar's is answered by BareSpar, with one well-formed reply"
+      (let [r (ask c (p/request :spar/stop 3 {:call 99}))]
+        (is (= {:id 3 :status :ok} r))
+        (is (nil? (p/reply-problems :spar/stop r)))
+        (is (nil? (.poll ^java.util.concurrent.LinkedBlockingQueue (:inbox c) 300 java.util.concurrent.TimeUnit/MILLISECONDS)))))
+    (testing "and so is one BareSpar refuses, with its reason"
+      (let [r (ask c (p/request :spar/call 4 {:assistant :exploration :recipe :dance :parts {} :provider {}}))]
+        (is (= {:id 4 :status :error :message "Unknown recipe: :exploration :dance"} r))
+        (is (nil? (p/reply-problems :spar/call r)))))
+    (testing "a call keeps to the project by the server's own rule"
+      (let [entry (get-in (ask c (p/request :config 5 {})) [:assistant :providers "anthropic"])
+            r (ask c (p/request :spar/call 6 {:assistant :exploration :recipe :talk :provider entry
+                                              :parts {:talk [] :result nil :text "Hi" :read {:files ["../secret"]}
+                                                      :document "# Exploration\n" :pending []}}))]
+        (is (= {:id 6 :status :error :message "Not a file in this project: ../secret"} r))))
+    (testing "BareSpar's state is made when the server starts"
+      (is (= #{:calls :index :data} (set (keys (:spar *srv*))))))))
 
 (deftest searching-the-project
   (let [root (fs/create-temp-dir)
