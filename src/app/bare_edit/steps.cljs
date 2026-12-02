@@ -22,6 +22,7 @@
             [bare-edit.search :as search]
             [bare-edit.settings :as settings]
             [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar-host :as spar-host]
             [bare-edit.spar.session :as session]
             [clojure.string :as str]))
 
@@ -1363,11 +1364,13 @@
   "Returns the result `r` after `event`: the [[step]], and what follows from the change.
   An edit to the exploration document becomes a change of the session, made by the
   developer when the event is an edit in the editor, and by the disk otherwise, see
-  [[bare-edit.spar.session/observed]]. When the project on disk changed and the find
+  [[bare-edit.spar.session/observed]], with the texts of [[bare-edit.spar-host/documents]].
+  When the project on disk changed and the find
   bar shows matches of the project, the project is searched again, so the matches follow
   the disk, see [[disk-moved?]]."
   [{old :state :as r} event]
   (let [{s :state :as r} (-> (step r event)
-                             (change session/observed (if (= :editor-state (first event)) :developer :disk)))]
+                             (change #(session/observed % (spar-host/documents %)
+                                                        (if (= :editor-state (first event)) :developer :disk))))]
     (cond-> r
       (and (get-in s [:find :results :found]) (disk-moved? old s)) refresh-project)))

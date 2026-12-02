@@ -3,7 +3,7 @@
 ;; fails on a crossing that is not here, and on one here that the file no longer has,
 ;; so this list can only get shorter. It is empty when BareSpar stands on its own.
 {"spar/src/app/bare_edit/spar/pane.cljs" #{bare-edit.editor}
- "spar/src/app/bare_edit/spar/session.cljs" #{bare-edit.editor bare-edit.protocol}
+ "spar/src/app/bare_edit/spar/session.cljs" #{bare-edit.protocol}
  "spar/src/app/bare_edit/spar/steps.cljs" #{bare-edit.editor bare-edit.model bare-edit.protocol bare-edit.steps}
  "spar/test/bare_edit/spar/coding_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
  "spar/test/bare_edit/spar/pane_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
