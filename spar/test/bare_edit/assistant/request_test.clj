@@ -342,7 +342,7 @@
     (stream/result (reduce (fn [st ev] (first (stream/event st anthropic/adapter ev)))
                            (stream/start (get-in data [:recipes :exploration recipe :stream]) schema)
                            (keep #(some-> (stream/data-line %) (json/parse-string true))
-                                 (str/split-lines (slurp (str "test/fixtures/assistant/" name ".sse"))))))))
+                                 (str/split-lines (slurp (str "spar/test/fixtures/assistant/" name ".sse"))))))))
 
 (deftest the-body-is-the-same-as-before
   (let [first-parts {:talk [] :result nil :text "I want flashcards." :files [] :document "# Exploration\n" :pending []}
@@ -353,7 +353,7 @@
                        :replies [(assoc (select-keys reply [:answered :model :usage :stop-reason])
                                         :t 2 :call 1 :asked (:asked first-call) :stopped false)])
         body-text (fn [role parts] (json/generate-string (:body (build :exploration role parts entry data))))
-        fixture #(slurp (str "test/fixtures/assistant/" % ".json"))]
+        fixture #(slurp (str "spar/test/fixtures/assistant/" % ".json"))]
     (testing "the next talk call sends the recorded reply back with its thinking, byte for byte as the API got it before"
       (is (= (fixture "talk-next")
              (body-text :talk (assoc first-parts :talk (vec (talk/earlier-turns session {:prompt :talk :from 1 :provider "anthropic" :model "claude-opus-5-5"} identity))

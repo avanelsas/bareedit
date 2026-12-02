@@ -39,7 +39,7 @@
 (defn- fixture
   "The recorded stream in the fixture `name`."
   [name]
-  (api-events (slurp (str "test/fixtures/assistant/" name ".sse"))))
+  (api-events (slurp (str "spar/test/fixtures/assistant/" name ".sse"))))
 
 (deftest a-talk-reply
   (let [{:keys [events result]} (read-all :talk (fixture "talk"))

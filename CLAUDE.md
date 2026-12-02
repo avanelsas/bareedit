@@ -13,7 +13,7 @@ A small, local, browser-based editor for Clojure and ClojureScript. A Babashka s
 
 All six pass locally before any push; CI runs the same ones on every pull request.
 
-    clj-kondo --lint src test dev github-pages-demo
+    clj-kondo --lint src test spar dev github-pages-demo
     bb docstrings
     bb test
     bb cljs-test

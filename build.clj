@@ -27,7 +27,9 @@
   A folder is copied with all its files."
   [["src/server" ""]
    ["src/shared" ""]
-   ["resources/assistant" "assistant"]
+   ["spar/src/server" ""]
+   ["spar/src/shared" ""]
+   ["spar/resources/assistant" "assistant"]
    ["resources/public/index.html" "public/index.html"]
    [bundle "public/js/main.js"]])
 

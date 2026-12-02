@@ -3,10 +3,8 @@
   Each assistant gets its own replies, see [[replies]]: talk calls get the talk
   replies in turn, and the last one again after that, and each other role gets one reply.
   Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
-  sent away.
-  Run it with `bb -cp src/server:src/shared:resources:dev -m bare-edit.fake-assistant`
-  and an optional folder, the project. Without one, it makes a temporary project with a
-  note in it."
+  sent away. Run it with `bb fake-assistant` and an optional folder, the project. Without
+  one, it makes a temporary project with a note in it."
   (:require [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.request :as request]
@@ -50,7 +48,7 @@
   The first is recorded from the real API and adds the idea to its section. The second
   replaces part of the idea, and the third deletes part of it. Those two expect the first
   to be accepted."
-  [(slurp "test/fixtures/assistant/talk.sse")
+  [(slurp "spar/test/fixtures/assistant/talk.sse")
    (reply-stream {:move "challenge"
                   :text "\"My Markdown notes\" is wide. Is it all of them, or **only the parts you mark**?"
                   :suggestion {:section "The idea as first stated" :op "replace"

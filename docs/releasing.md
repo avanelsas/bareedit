@@ -61,7 +61,7 @@ A release is a version tag on `main`. The tag starts a workflow that runs the ch
 
 - `.github/workflows/release.yml` runs on a tag such as `v0.2.0`. It calls `ci.yml` for the checks, then runs `bb build` and `clojure -T:build deploy`.
 - `build.clj` has three functions, `jar`, `install` and `deploy`. `jar` and `deploy` build the jar for the version of the tag on `HEAD`, without its `v`. `jar` uses `0.0.0-SNAPSHOT` when there is no tag, and `deploy` refuses to run. `install` always uses `0.0.0-SNAPSHOT`, so a local build never replaces a released version in `~/.m2`. `bb jar` and `bb install` make the release bundle first, and the build refuses a development bundle.
-- The jar holds what `contents` in `build.clj` lists: `src/server`, `src/shared`, the page and the bundle. Its pom has no dependencies. `bareedit --version` reads the version from the jar's `pom.properties`.
+- The jar holds what `contents` in `build.clj` lists: `src/server`, `src/shared`, the same two under `spar/src`, BareSpar's recipes and prompts, the page and the bundle. Its pom has no dependencies. `bareedit --version` reads the version from the jar's `pom.properties`.
 - bbin runs the namespace `avanelsas.bareedit`, after the group and the artifact, and names the command `bareedit`, after the artifact.
 - bbin 0.2.5 ignores `BABASHKA_BBIN_BIN_DIR` when the old folder `~/.babashka/bbin/bin` exists and `XDG_DATA_HOME` is not set. That is why the checks run the jar with `bb -Sdeps` instead of installing it.
 - bbin 0.2.5 has no `upgrade` command. A user upgrades with the install command and the new version, which replaces the old one.

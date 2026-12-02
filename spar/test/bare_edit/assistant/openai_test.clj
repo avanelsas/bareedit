@@ -15,7 +15,7 @@
 
 (def ^:private sse-text
   "A talk reply in the Chat Completions format."
-  (slurp "test/fixtures/assistant/openai-talk.sse"))
+  (slurp "spar/test/fixtures/assistant/openai-talk.sse"))
 
 (def ^:private events
   "The chunks of [[sse-text]], parsed, up to the line that ends the stream."
@@ -91,7 +91,7 @@
                                            :options {:reasoning_effort "low"}})
           parts {:talk [] :result nil :text "I want flashcards." :document "# Exploration\n" :pending [] :files []}
           {built :request} (request/build :exploration :talk parts entry data)]
-      (is (= (slurp "test/fixtures/assistant/openai-talk.json")
+      (is (= (slurp "spar/test/fixtures/assistant/openai-talk.json")
              (json/generate-string ((:body a) a built)))))))
 
 (deftest a-whole-reply
