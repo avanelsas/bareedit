@@ -40,7 +40,7 @@ The server and the browser app run on different runtimes, so each needs its own 
 - `src/server` holds the Babashka server.
 - `src/app` holds the browser app.
 - `src/shared` holds the protocol that both use.
-- `test` holds the tests.
+- `test` holds the tests. `bb test` runs every `_test.clj` and `_test.cljc` file in the folders its task in `bb.edn` puts on the classpath, found by its name, except those `bare-edit.test-runner/browser-only` names, which test browser code and run in `bb cljs-test`.
 - `spar` holds BareSpar, the four assistants and what they share: its code in `spar/src/app`, `spar/src/server` and `spar/src/shared`, its recipes, prompts and schemas in `spar/resources`, and its tests in `spar/test`. Each build reads the `spar` folder of its own source paths.
 - `github-pages-demo` holds the read-only demo. It runs the browser app with a stand-in for the server, and it is not part of the editor.
 
