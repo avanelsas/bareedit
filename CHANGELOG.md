@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
+The assistants are BareSpar now, with their own folder, settings key and name, and they can
+speak to other models than Anthropic's, through the Chat Completions API, as an experiment.
+
 ### Added
 
 - **Other models, experimental.** A provider entry can use the Chat Completions API, which
@@ -29,6 +34,14 @@ the command's options and the keys may still change.
   its own call. It says when the cost is partial.
 - **A call keeps the settings it was made with.** When the settings change before the call
   is sent, it is refused, the settings are read again, and the pane says to try again.
+
+### Fixed
+
+- **A busy service says why.** When the API answers that it is busy and says why, such as an
+  account with no credit left, the pane shows its reason after the usual sentence.
+- **A dated snapshot of a model has its prices.** A reply from a snapshot, such as
+  `gpt-5-2025-08-07` for `gpt-5`, is priced as the model it was asked for, so the cost line
+  counts it.
 
 ## [0.6.1] - 2026-12-01
 
@@ -214,7 +227,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.7.0
 [0.6.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.1
 [0.6.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.0
 [0.5.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.5.0
