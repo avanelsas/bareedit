@@ -18,7 +18,7 @@ A small, local, browser-based editor for Clojure and ClojureScript, with a file 
 
 - [Babashka](https://babashka.org), [bbin](https://github.com/babashka/bbin) and Java. Babashka uses Java to fetch the editor from Clojars the first time it runs.
 - To evaluate code: an nREPL in your project for Clojure, or shadow-cljs for ClojureScript.
-- For the assistants: an Anthropic API key.
+- For the assistants: an API key from Anthropic, or another provider, or a local model server such as Ollama.
 
 ## Install
 
@@ -65,18 +65,18 @@ Code is evaluated in its file's namespace. When that namespace is not loaded yet
 
 ## Assistants
 
-Four assistants help you go from an idea to working code, in a pane under the editor where you chat with Claude:
+BareSpar is BareEdit's sparring partner. It tests your work against the design principles of Clojure, and it only proposes: you decide, and you make every change. Its four assistants help you go from an idea to working code, in a pane under the editor where you chat with a model:
 
 - **Exploration** explores an idea for a new project, in `docs/exploration.md`.
 - **Spec** writes the spec, in `docs/spec.md`, and can start from the exploration.
 - **Plan** turns the spec into the steps to build it, in `docs/plan.md`.
 - **Coding** answers questions about your code, reviews it, and says what to do next in the plan.
 
-Start and end each one from the command palette. A change Claude proposes shows in the file as a suggestion, and nothing is written until you type `yes`.
+Start and end each one from the command palette. A change the model proposes shows in the file as a suggestion, and nothing is written until you type `yes`.
 
-The assistants use your own Anthropic API key. Set it in `ANTHROPIC_API_KEY` in the shell you start `bareedit` from. The key is never written to a file or sent to the browser. The pane shows what each session costs.
+The assistants use Anthropic's API by default, with your own key. Set it in `ANTHROPIC_API_KEY` in the shell you start `bareedit` from. OpenAI, OpenRouter, Ollama, LM Studio and any server of the Chat Completions API work too, and are experimental. The key is never written to a file or sent to the browser. The pane shows what each session costs.
 
-How to use them, what you can type and what is sent are in [docs/usage.md](docs/usage.md#the-assistants).
+How to use them, what you can type and what is sent are in [docs/usage.md](docs/usage.md#barespar-the-assistants).
 
 ## Settings
 

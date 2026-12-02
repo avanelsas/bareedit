@@ -29,7 +29,7 @@
    ["src/shared" ""]
    ["spar/src/server" ""]
    ["spar/src/shared" ""]
-   ["spar/resources/assistant" "assistant"]
+   ["spar/resources/spar" "spar"]
    ["resources/public/index.html" "public/index.html"]
    [bundle "public/js/main.js"]])
 

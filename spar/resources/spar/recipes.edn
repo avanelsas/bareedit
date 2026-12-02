@@ -1,0 +1,100 @@
+;; What each call to the model holds, by the assistant, then by the role of the call.
+;; :prompt is the system prompt, as files next to this one, joined in order: the kind's own
+;; part first, then the rules its role shares with every kind. :schema names the shape of the
+;; reply in schemas.edn. :prefix names what goes before the newest turn, where the
+;; cache holds it. :parts names the texts of the newest turn, in order, worded by
+;; parts.edn. A part that is nil is left out. :schema-by, when there is one, picks another
+;; schema by the value of a part, such as the coding chat's level, so what a reply may hold
+;; is data the API holds the model to, not only words in the prompt. In :prompt, :ref/lens
+;; stands for the prompt of the lens a review call names, from bare-edit.spar.lenses, and
+;; :ref/principles for the design principles at the assistant's stage, which every prompt opens with. :stream names what the page sees while the
+;; reply arrives: for each top-level key, whether it is sent once :complete, in pieces as
+;; it is :growing, or as its :items complete, under which event, and an event sent as soon
+;; as the value has :started.
+{:exploration {:talk       {:prompt [:ref/principles "exploration-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :spar/move}
+                                     {:key :text :send :growing :event :spar/text}
+                                     {:key :suggestion :send :complete :event :spar/suggestion
+                                      :started :spar/suggestion-follows}]}
+               :review     {:prompt [:ref/principles "exploration-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :exit-check {:prompt [:ref/principles "exploration-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :spar/point}]}}
+ :spec        {:talk       {:prompt [:ref/principles "spec-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :spar/move}
+                                     {:key :text :send :growing :event :spar/text}
+                                     {:key :suggestion :send :complete :event :spar/suggestion
+                                      :started :spar/suggestion-follows}]}
+               :review     {:prompt [:ref/principles "spec-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :exit-check {:prompt [:ref/principles "spec-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :skeleton   {:prompt [:ref/principles "spec-skeleton.txt"]
+                            :schema :points
+                            :prefix []
+                            :parts  [:files :document]
+                            :stream [{:key :points :send :items :event :spar/point}]}}
+ :plan        {:talk       {:prompt [:ref/principles "plan-talk.txt" "talk-rules.txt"]
+                            :schema :reply
+                            :prefix [:talk]
+                            :parts  [:result :text :files :document :pending]
+                            :stream [{:key :move :send :complete :event :spar/move}
+                                     {:key :text :send :growing :event :spar/text}
+                                     {:key :suggestion :send :complete :event :spar/suggestion
+                                      :started :spar/suggestion-follows}]}
+               :review     {:prompt [:ref/principles "plan-review.txt" "review-rules.txt"]
+                            :schema :review
+                            :prefix []
+                            :parts  [:scope :files :document :diff]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :exit-check {:prompt [:ref/principles "plan-exit-check.txt" "exit-check-rules.txt"]
+                            :schema :points
+                            :prefix [:talk]
+                            :parts  [:request :document :pending]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :skeleton   {:prompt [:ref/principles "plan-skeleton.txt"]
+                            :schema :points
+                            :prefix []
+                            :parts  [:files :document]
+                            :stream [{:key :points :send :items :event :spar/point}]}}
+ :coding      {:review-changes {:prompt [:ref/principles :ref/lens "coding-review-changes-rules.txt"]
+                                :schema :coding-review-changes
+                                :prefix []
+                                :parts  [:deps :spec :plan-step :commit-diff :files :review-changes-ask]
+                                :stream [{:key :points :send :items :event :spar/point}]}
+               :review     {:prompt [:ref/principles :ref/lens "coding-review-rules.txt"]
+                            :schema :coding-review
+                            :prefix []
+                            :parts  [:deps :spec :plan-step :signatures :callers :files :source :focus :review-ask]
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :what-next  {:prompt [:ref/principles "coding-what-next.txt"]
+                            :schema :what-next
+                            :prefix []
+                            :parts  [:deps :acceptance :outline :plan :plan-step :files :what-next-ask]
+                            :stream []}
+               :talk       {:prompt [:ref/principles "coding-talk.txt"]
+                            :schema :coding-reply
+                            :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
+                            :prefix [:talk]
+                            :parts  [:result :deps :spec :plan-step :signatures :files :source :evaluations :focus :level :text]
+                            :stream [{:key :text :send :growing :event :spar/text}
+                                     {:key :suggestion :send :complete :event :spar/suggestion
+                                      :started :spar/suggestion-follows}]}}}

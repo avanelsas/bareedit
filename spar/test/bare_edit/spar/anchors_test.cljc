@@ -1,0 +1,177 @@
+(ns bare-edit.spar.anchors-test
+  "Tests placing suggestions, following them through changes, their status, and accepting."
+  (:require [bare-edit.spar.anchors :as anchors]
+            [clojure.test :refer [are deftest is testing]]))
+
+(def ^:private doc
+  "A small exploration document."
+  (str "# Exploration\n\n"
+       "## The problem\n\nNotes never become cards.\n\n"
+       "## Assumptions\n\n- My notes hold good questions.\n- I review.\n\n"
+       "## Unknowns\n\n"))
+
+(defn- at
+  "The index of the first occurrence of `s` in [[doc]]."
+  [s]
+  (.indexOf ^String doc ^String s))
+
+(defn- apply-edits
+  "The text `s` after the `edits` of one change, given in the coordinates before it."
+  [s edits]
+  (reduce (fn [t [from to inserted]] (str (subs t 0 from) inserted (subs t to)))
+          s
+          (reverse (sort-by first edits))))
+
+(deftest sections
+  (testing "a section's body runs from after its heading to the next level-two heading"
+    (let [[from to] (anchors/section-range doc "Assumptions")]
+      (is (= "\n- My notes hold good questions.\n- I review.\n\n" (subs doc from to)))))
+  (testing "the last section runs to the end, and a missing one is nil"
+    (is (= [(dec (count doc)) (count doc)] (anchors/section-range doc "Unknowns")))
+    (is (nil? (anchors/section-range doc "Tensions")))))
+
+(deftest placing
+  (are [s want] (= want (anchors/place doc s))
+    {:section "Assumptions" :op :replace :find "good questions"}
+    {:at [(at "good questions") (+ (at "good questions") 14)]}
+
+    {:section "Assumptions" :op :add :find "I review."}
+    {:at [(at "I review.") (+ (at "I review.") 9)]}
+
+    {:section "Assumptions" :op :add :find ""}
+    {:at [(+ (at "I review.") 9) (+ (at "I review.") 9)]}
+
+    {:section "Unknowns" :op :add :find ""}
+    {:at [(dec (count doc)) (dec (count doc))]})
+  (testing "text that is missing from the section, or occurs twice, is not placed"
+    (is (= {:problem {:reason :not-found :count 0}}
+           (anchors/place doc {:section "Assumptions" :op :replace :find "Notes never"})))
+    (is (= {:problem {:reason :not-found :count 2}}
+           (anchors/place doc {:section "Assumptions" :op :delete :find "- "})))
+    (is (= {:problem {:reason :no-section :count 0}}
+           (anchors/place doc {:section "Tensions" :op :add :find ""})))))
+
+(deftest following
+  (let [r [10 20]]
+    (are [edits want] (= want (anchors/follow r {:version 1 :by :developer :edits edits}))
+      [[0 0 "abc"]]    {:range [13 23]}
+      [[30 35 ""]]     {:range [10 20]}
+      [[0 5 ""]]       {:range [5 15]}
+      [[10 10 "x"]]    {:range [11 21]}
+      [[20 20 "x"]]    {:range [10 20]}
+      [[5 10 "yy"]]    {:range [7 17]}
+      [[0 0 "a"] [30 30 "b"]] {:range [11 21]}))
+  (testing "a change inside, across an end, or an insertion strictly inside touches it"
+    (doseq [edits [[[12 14 "x"]] [[5 11 ""]] [[19 25 ""]] [[15 15 "x"]]]]
+      (is (:touched (anchors/follow [10 20] {:version 1 :by :developer :edits edits}))
+          (pr-str edits))))
+  (testing "an empty range moves past text inserted where it is, and is touched only from both sides"
+    (is (= {:range [13 13]} (anchors/follow [10 10] {:edits [[10 10 "abc"]]})))
+    (is (:touched (anchors/follow [10 10] {:edits [[8 12 ""]]})))))
+
+(deftest anchors-now
+  (let [s {:id 1 :version 2 :at [10 20]}
+        changes [{:version 1 :by :developer :edits [[0 0 "zzz"]]}
+                 {:version 2 :by :developer :edits [[0 0 "zzz"]]}
+                 {:version 3 :by :developer :edits [[0 0 "a"]]}
+                 {:version 4 :by [7] :edits [[30 31 ""]]}]]
+    (testing "only changes after the suggestion's version move it"
+      (is (= {:range [11 21]} (anchors/anchor-now s changes))))
+    (testing "the first change that touches it is named"
+      (is (= 5 (:version (:touched (anchors/anchor-now s (conj changes {:version 5 :by :developer
+                                                                        :edits [[12 13 ""]]})))))))
+    (testing "a suggestion with no place stays unplaced"
+      (is (= {:unplaced true} (anchors/anchor-now {:version 0 :at nil} changes))))))
+
+(deftest statuses
+  (let [s {:id 3 :version 0 :at [10 20]}
+        touch [{:version 1 :by [9] :edits [[12 13 ""]]}]]
+    (are [decision changes earlier want] (= want (anchors/status s decision changes earlier))
+      {:decision :accepted} touch [] {:status :accepted}
+      {:decision :rejected} []    [] {:status :rejected}
+      nil                   touch [] {:status :stale :by [9] :version 1}
+      nil                   []    [{:id 2 :at [15 25]}] {:status :conflicting :with 2}
+      nil                   []    [{:id 2 :at [20 25]}] {:status :pending :range [10 20]})
+    (is (= {:status :unplaced} (anchors/status (assoc s :at nil) nil [] [])))))
+
+(deftest accepting
+  (let [replace {:id 1 :op :replace :text "Only marked parts hold good questions."}
+        add     {:id 2 :op :add :text "- Cards get reviewed."}
+        delete  {:id 3 :op :delete}
+        r1 [(at "My notes") (+ (at "My notes") 29)]
+        r2 [(+ (at "I review.") 9) (+ (at "I review.") 9)]
+        r3 [(at "Notes never") (+ (at "Notes never") 25)]]
+    (testing "one edit per kind"
+      (is (= [(first r1) (second r1) (:text replace)] (anchors/edit-for doc replace r1)))
+      (is (= [(second r2) (second r2) "\n- Cards get reviewed."] (anchors/edit-for doc add r2)))
+      (is (= [(first r3) (second r3) ""] (anchors/edit-for doc delete r3))))
+    (testing "several, in document order, as one change"
+      (let [{:keys [edits ids skipped]} (anchors/edits-for doc [{:suggestion add :range r2}
+                                                            {:suggestion replace :range r1}
+                                                            {:suggestion delete :range r3}])]
+        (is (= [3 1 2] ids))
+        (is (= [] skipped))
+        (is (= (str "# Exploration\n\n## The problem\n\n\n\n"
+                    "## Assumptions\n\n- Only marked parts hold good questions.\n- I review.\n- Cards get reviewed.\n\n"
+                    "## Unknowns\n\n")
+               (apply-edits doc edits)))))
+    (testing "one that overlaps an earlier one is skipped"
+      (is (= {:edits [(anchors/edit-for doc replace r1)] :ids [1] :skipped [4]}
+             (anchors/edits-for doc [{:suggestion replace :range r1}
+                                 {:suggestion {:id 4 :op :delete} :range [(+ 5 (first r1)) (second r1)]}]))))))
+
+(deftest the-edit-between-two-texts
+  (are [old new edit] (= edit (anchors/edit-between old new))
+    "abc"  "abc"  nil
+    "abc"  "abXc" [2 2 "X"]
+    "abc"  "ac"   [1 2 ""]
+    "abc"  "aYc"  [1 2 "Y"]
+    ""     "new"  [0 0 "new"]
+    "aaa"  "aaaa" [3 3 "a"])
+  (testing "the edit turns the old text into the new"
+    (let [old "## A\n\nsome text\n" new "## A\n\nsome other text\n"
+          [from to inserted] (anchors/edit-between old new)]
+      (is (= new (str (subs old 0 from) inserted (subs old to)))))))
+
+(deftest adding-a-paragraph
+  (let [accept (fn [d s]
+                 (let [{:keys [at]} (anchors/place d s)]
+                   (apply-edits d [(anchors/edit-for d s at)])))
+        add (fn [section text] {:op :add :section section :find "" :text text})]
+    (are [d s result] (= result (accept d s))
+      ;; an empty section, followed by a heading
+      "## A\n\n## B\n"            (add "A" "Idea.")           "## A\n\nIdea.\n\n## B\n"
+      ;; a section with a paragraph: the new one does not join it
+      "## A\n\nOne.\n\n## B\n"  (add "A" "Two.")            "## A\n\nOne.\n\nTwo.\n\n## B\n"
+      ;; a list item after a list item stays in the list
+      "## A\n\n- a\n\n## B\n"   (add "A" "- b")             "## A\n\n- a\n- b\n\n## B\n"
+      ;; a paragraph after a list is a paragraph of its own
+      "## A\n\n- a\n\n## B\n"   (add "A" "Then.")           "## A\n\n- a\n\nThen.\n\n## B\n"
+      ;; the last section, at the end of the document
+      "## A\n\nOne.\n"            (add "A" "Two.")            "## A\n\nOne.\n\nTwo.\n"
+      ;; after an item in the middle of a list
+      "## A\n\n- a\n- c\n"       {:op :add :section "A" :find "- a" :text "- b"}
+      "## A\n\n- a\n- b\n- c\n")))
+
+(deftest the-point-of-a-stale-suggestion
+  (let [s {:at [10 20] :version 0}]
+    (are [changes p] (= p (anchors/point-now s changes))
+      []                                              10
+      [{:version 1 :edits [[0 0 "abc"]]}]             13
+      [{:version 1 :edits [[12 15 "x"]]}]             10
+      [{:version 1 :edits [[5 12 "x"]]}]              6
+      [{:version 1 :edits [[0 2 ""]] } {:version 2 :edits [[30 31 ""]]}] 8)
+    (is (nil? (anchors/point-now {:at nil :version 0} [])))))
+
+(deftest placing-and-accepting-code
+  (let [code "(defn f\n  [x]\n  (inc x))\n\n(defn g [y] (inc y))\n"
+        f [0 23]]
+    (testing "an edit is placed within the form asked about, not elsewhere in the file"
+      (is (= {:at [16 23]} (anchors/place-in code f {:op :replace :find "(inc x)"})))
+      (is (= {:problem {:reason :not-found :count 0}} (anchors/place-in code f {:op :replace :find "(inc y)"}))))
+    (testing "an addition with no find goes after the form, as a form of its own"
+      (is (= {:at [23 23]} (anchors/place-in code f {:op :add :find ""})))
+      (is (= [23 23 "\n\n(defn h [])"] (anchors/edit-for code {:op :add :find "" :text "(defn h [])"} [23 23] :clojure))))
+    (testing "an addition after code inside the form goes on the next line"
+      (is (= [12 12 "\n  ;; why"] (anchors/edit-for code {:op :add :find "[x]" :text "  ;; why"} [9 12] :clojure))))))
+

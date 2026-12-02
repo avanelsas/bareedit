@@ -16,13 +16,13 @@
 
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
-  (:require [bare-edit.assistant.session :as session]
-            [bare-edit.assistants :as assistants]
-            [bare-edit.editor :as editor]
+  (:require [bare-edit.editor :as editor]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
             [bare-edit.search :as search]
             [bare-edit.settings :as settings]
+            [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.session :as session]
             [clojure.string :as str]))
 
 (def initial-state
@@ -43,7 +43,7 @@
   last thing heard from the REPL of each session kind, see [[record-repl]]. `:unreadable`
   holds the folders the last path list could not read. `:find` is the open find bar, see
   [[find-defaults]], or `nil`. `:assistant` is the open exploration session, see
-  [[bare-edit.assistant.session]], or `nil`, `:assistant-pane` how its pane shows, and
+  [[bare-edit.spar.session]], or `nil`, `:assistant-pane` how its pane shows, and
   `:assistant-settings` the assistant's settings from the server, or `nil` until they
   arrive. `:settings-problems` holds the sentences the settings file's problems last gave,
   so each shows once. `:privacy-noted?` says whether the
@@ -197,7 +197,7 @@
   The buffers keep their text, their unsaved changes and their undo history. When `to`
   is in another language, such as `.md` renamed to `.clj`, their editor states change to
   it, see [[bare-edit.model/language-of]]. What the rename means to the assistant's
-  session, the session decides, see [[bare-edit.assistant.session/renamed]]."
+  session, the session decides, see [[bare-edit.spar.session/renamed]]."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
@@ -240,7 +240,7 @@
     starting from its own.
   - `{:kind :new-document :assistant assistant :path path}` asks for the path of a new
     document of the assistant `assistant`, of the kind it is bound to, see
-    [[bare-edit.assistants/assistants]].
+    [[bare-edit.spar.assistants/assistants]].
   - `{:kind :experiment :experiment id}` asks whether to run the experiment `id` of the
     assistant session, after showing its code.
 
@@ -509,7 +509,7 @@
   [[bare-edit.editor/command?]].
   [[bare-edit.keys/key-index]] reads this list, the command palette shows it, and
   [[run-command]] runs its entries. The commands that start and end each assistant are made
-  from [[bare-edit.assistants/assistants]], one pair per assistant, holding the assistant as
+  from [[bare-edit.spar.assistants/assistants]], one pair per assistant, holding the assistant as
   `:start` or `:exit`."
   (vec (concat
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
@@ -797,7 +797,7 @@
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
   It fills in the results entry and records what the reply says about the REPL. What the
   evaluation means to the assistant's session, the session decides, see
-  [[bare-edit.assistant.session/evaluation-ended]]."
+  [[bare-edit.spar.session/evaluation-ended]]."
   [r path reply]
   (-> r (fill-entry reply) (change record-repl path reply) (change session/evaluation-ended reply)))
 
@@ -1363,7 +1363,7 @@
   "Returns the result `r` after `event`: the [[step]], and what follows from the change.
   An edit to the exploration document becomes a change of the session, made by the
   developer when the event is an edit in the editor, and by the disk otherwise, see
-  [[bare-edit.assistant.session/observed]]. When the project on disk changed and the find
+  [[bare-edit.spar.session/observed]]. When the project on disk changed and the find
   bar shows matches of the project, the project is searched again, so the matches follow
   the disk, see [[disk-moved?]]."
   [{old :state :as r} event]

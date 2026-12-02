@@ -98,7 +98,7 @@
   environment variable that holds the API key, never the key. `:options` are the
   adapter's own, such as the effort. `:prices` are dollars per million tokens, by model,
   for each kind of token. `:never-send` names the files never sent to the model, as globs
-  matched against a file's name, see [[bare-edit.assistant.privacy/never-send]]."
+  matched against a file's name, see [[bare-edit.spar.privacy/never-send]]."
   {:provider   "anthropic"
    :providers  {"anthropic" {:adapter :anthropic
                              :model   "claude-opus-5-5"
@@ -132,20 +132,20 @@
                  :optional {:read-only :boolean}}
    :search      {:request {:query :query}
                  :reply #{:matches :more}}
-   :assistant/call {:request {:assistant :keyword :recipe :keyword :parts :map :provider :map}
-                    :reply #{:value :asked :answered :model :usage :stop-reason :sent}}
-   :scratch-ns   {:request {:path :string :text :string}                :reply #{:ns :form}}
-   :git/changes  {:request {}                                         :reply #{:paths :diff :texts}}
-   :assistant/stop {:request {:call :int}                                :reply #{}}})
+   :spar/call   {:request {:assistant :keyword :recipe :keyword :parts :map :provider :map}
+                 :reply #{:value :asked :answered :model :usage :stop-reason :sent}}
+   :spar/scratch-ns {:request {:path :string :text :string}              :reply #{:ns :form}}
+   :git/changes {:request {}                                             :reply #{:paths :diff :texts}}
+   :spar/stop   {:request {:call :int}                                   :reply #{}}})
 
 (def events
   "The events the server sends unasked.
-  The events of the assistant each hold the `:call` they belong to, the id of
-  its `:assistant/call` request: `:assistant/move` with `:move`, `:assistant/text` with the
-  next piece of `:text`, `:assistant/suggestion-follows`, `:assistant/suggestion` with
-  `:suggestion`, and `:assistant/point` with `:point`."
-  #{:out :assistant/move :assistant/text :assistant/suggestion-follows
-    :assistant/suggestion :assistant/point})
+  The events of BareSpar each hold the `:call` they belong to, the id of
+  its `:spar/call` request: `:spar/move` with `:move`, `:spar/text` with the
+  next piece of `:text`, `:spar/suggestion-follows`, `:spar/suggestion` with
+  `:suggestion`, and `:spar/point` with `:point`."
+  #{:out :spar/move :spar/text :spar/suggestion-follows
+    :spar/suggestion :spar/point})
 
 ;; ── Building messages ───────────────────────────────────────────────────────
 

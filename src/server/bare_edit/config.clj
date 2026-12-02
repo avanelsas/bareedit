@@ -7,9 +7,9 @@
   of the assistant. A missing file or
   key falls back to the default. A wrong value is left out and named in a
   problem, a sentence the browser shows once, so the editor always starts."
-  (:require [bare-edit.assistant.adapters :as adapters]
-            [bare-edit.folders :as folders]
+  (:require [bare-edit.folders :as folders]
             [bare-edit.protocol :as p]
+            [bare-edit.spar.adapters :as adapters]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.walk :as walk]
@@ -70,7 +70,7 @@
    :must   "a number of tokens from 1000 to 1000000, such as 100000"})
 
 (def ^:private adapter-rule
-  "The rule for the adapter an entry names, see [[bare-edit.assistant.adapters/by-name]]."
+  "The rule for the adapter an entry names, see [[bare-edit.spar.adapters/by-name]]."
   {:valid? #(contains? adapters/by-name %)
    :must   (str "one of " (str/join ", " (sort (keys adapters/by-name))))})
 

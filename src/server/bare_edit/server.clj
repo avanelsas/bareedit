@@ -3,14 +3,7 @@
   It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
-  (:require [bare-edit.assistant.adapters :as adapters]
-            [bare-edit.assistant.context :as context]
-            [bare-edit.assistant.index :as index]
-            [bare-edit.assistant.privacy :as privacy]
-            [bare-edit.assistant.request :as request]
-            [bare-edit.assistant.transport :as transport]
-            [bare-edit.assistants :as assistants]
-            [bare-edit.config :as config]
+  (:require [bare-edit.config :as config]
             [bare-edit.files :as files]
             [bare-edit.folders :as folders]
             [bare-edit.nrepl :as nrepl]
@@ -18,6 +11,13 @@
             [bare-edit.protocol :as p]
             [bare-edit.repl :as repl]
             [bare-edit.search :as search]
+            [bare-edit.spar.adapters :as adapters]
+            [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.context :as context]
+            [bare-edit.spar.index :as index]
+            [bare-edit.spar.privacy :as privacy]
+            [bare-edit.spar.request :as request]
+            [bare-edit.spar.transport :as transport]
             [babashka.fs :as fs]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -176,7 +176,7 @@
 (defmethod handle :eval      [ctx req] (evaluate ctx req repl/eval-message))
 (defmethod handle :load-file [ctx req] (evaluate ctx req repl/load-file-message))
 
-(defmethod handle :scratch-ns [_ctx {:keys [id path text]}]
+(defmethod handle :spar/scratch-ns [_ctx {:keys [id path text]}]
   (let [{:keys [problem] :as r} (index/reading path text)]
     (if (or problem (nil? (:ns r)))
       (p/failure id :error (str "Could not read the namespace of " path "."))
@@ -247,7 +247,7 @@
   "The sentence for a call whose provider entry is no longer the one the settings file gives."
   "The settings changed since this call was made. They are read again, so try again.")
 
-(defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts provider]}]
+(defmethod handle :spar/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts provider]}]
   (let [checked (settings-now ctx)
         settings (:assistant checked)
         key (api-key ctx provider)
@@ -275,7 +275,7 @@
           (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
               nil))))))
 
-(defmethod handle :assistant/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]
+(defmethod handle :spar/stop [{:keys [channel assistant-calls]} {:keys [id] :as req}]
   (when-let [stop! (get @assistant-calls [channel (:call req)])]
     (stop!))
   (p/reply id :ok))

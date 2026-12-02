@@ -3,14 +3,14 @@
   Every handler on the page does one thing: it calls `dispatch` with an event vector, see
   [[bare-edit.steps/step]]. The page reads nothing else and changes nothing, so a test can
   render it from a state value and check which event each control sends."
-  (:require [bare-edit.assistant.pane :as pane]
-            [bare-edit.assistants :as assistants]
-            [bare-edit.documents :as documents]
-            [bare-edit.editor :as editor]
+  (:require [bare-edit.editor :as editor]
             [bare-edit.keys :as keymap]
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
             [bare-edit.search :as search]
+            [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.documents :as documents]
+            [bare-edit.spar.pane :as pane]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
@@ -556,7 +556,7 @@
   on the page, so the editor never moves; when closed, its pane takes no room. The same
   holds for the assistant pane under the editor, which shows while a session is open
   and not minimized, with its bar below it while a session is open, see
-  [[bare-edit.assistant.pane]]."
+  [[bare-edit.spar.pane]]."
   [{:keys [tabs buffers active paths expanded conn results-open? config assistant] :as s} dispatch]
   (let [active-b   (get buffers active)
         fonts      (font-style config)
@@ -601,7 +601,7 @@
           (when (empty? tabs)
             [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
          [:div {:class "slot"} (find-bar s dispatch)]]
-        [:div {:slot "end" :class "assistant-pane" :style fonts} (when pane-open? (pane/pane-view s dispatch))]]
+        [:div {:slot "end" :class "spar-pane" :style fonts} (when pane-open? (pane/pane-view s dispatch))]]
        [:div {:class "slot"} (when assistant (pane/bar-view s dispatch))]]
       [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)
