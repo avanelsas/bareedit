@@ -3,13 +3,13 @@
   The session is the map under `:assistant`: the facts of
   [[bare-edit.spar.talk/empty-session]], and also `:kind`, the assistant it is, see
   [[bare-edit.spar.assistants/assistants]], `:path`, the document's project path, or `nil` for
-  an assistant bound to no document, `:seen`, the editor state the changes of each file
-  it watches lead to, by the file, see [[file-state]], `:scratch`, the move and the text
+  an assistant bound to no document, `:seen`, the text each file it watches had when the
+  session last saw it, by the file, see [[file-state]], so its changes are counted from
+  there, `:scratch`, the move and the text
   that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`, the
   request body of the latest call that ended, and `:queued`, a message that waits for the running reply to
   end. Only the facts are history. The rest is kept for a short time and may be replaced."
-  (:require [bare-edit.editor :as editor]
-            [bare-edit.protocol]
+  (:require [bare-edit.protocol]
             [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
@@ -17,20 +17,20 @@
 
 (defn start
   "Returns the state `s` with a new session of the assistant `kind`, on the document `path`.
-  `editor-state` is the document's editor state now, from which its changes are counted.
-  An assistant bound to no document has no `path`, and watches no file yet."
-  [s kind path editor-state]
+  `text` is the document's text now, from which its changes are counted. An assistant
+  bound to no document has no `path`, and watches no file yet."
+  [s kind path text]
   (assoc s :assistant (merge talk/empty-session
-                             {:kind kind :path path :seen (if path {:document editor-state} {})
+                             {:kind kind :path path :seen (if path {:document text} {})
                               :scratch {} :last-sent nil :queued nil})))
 
 (defn watching
-  "Returns the session `a` watching the file `path`, whose editor state is `editor-state` now.
+  "Returns the session `a` watching the file `path`, whose text is `text` now.
   Its changes are counted from then on. A file it watches already is unchanged, since its
   changes are counted from earlier."
-  [a path editor-state]
+  [a path text]
   (cond-> a
-    (and path editor-state (not (contains? (:seen a) path))) (assoc-in [:seen path] editor-state)))
+    (and path text (not (contains? (:seen a) path))) (assoc-in [:seen path] text)))
 
 (declare document-state state-of)
 
@@ -124,23 +124,31 @@
   [s]
   (state-of s (get-in s [:assistant :path])))
 
+(defn wanted
+  "The files whose texts the session `a` needs to see, as a set.
+  They are each file it has seen, with its document as `:document`, and each code file it
+  has suggestions in, which it watches once a tab holds it, see [[watch-opened]]. BareEdit
+  gives their texts to [[observed]]."
+  [a]
+  (into (set (keys (:seen a))) (filter string? (map :file (:suggestions a)))))
+
 (defn- watch-opened
   "Returns the session `a` watching each code file with suggestions that it did not watch.
   Such a file was in no tab when its suggestions came, as after a review of changes. Once
-  a tab in the state `s` holds it, its changes are counted from then, and what differs
+  `documents` holds its text, its changes are counted from then, and what differs
   from the text the latest call about it saw, by when its suggestions arrived, is a change
   of its own, made by the disk, so its suggestions follow it. A suggestion whose call saw
   another text cannot be followed through that change, so it is lost, a fact, and shows as
   changed, not in a wrong place."
-  [s a]
+  [documents a]
   (reduce (fn [a [file suggs]]
-            (let [now (state-of s file)]
+            (let [now (get-in documents [file :text])]
               (if (or (nil? now) (contains? (:seen a) file))
                 a
                 (let [text-of (fn [sugg] (get-in (first (filter #(= (:call sugg) (:id %)) (:calls a))) [:code file]))
                       ;; by when the points arrived: a closed file's disk edits change no version
                       base (text-of (last (sort-by :t suggs)))
-                      edit (when base (anchors/edit-between base (editor/text now)))
+                      edit (when base (anchors/edit-between base now))
                       version (inc (talk/version a))
                       a (cond-> (assoc-in a [:seen file] now)
                           edit (add-fact :changes {:file file :version version :by :disk :edits [edit]}))]
@@ -153,26 +161,27 @@
 
 (defn observed
   "Returns the state `s` with the latest edit to each file the session watches as a change.
-  For each file of `:seen`, the edit is what turns the text seen into the file's text now,
-  as one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, see
-  [[file-state]]. Nothing
-  changes for a file in no tab, or whose editor state is the one seen. An editor state
-  with the same text is only seen. A code file with suggestions that opened since is
-  watched from now on, see [[watch-opened]]."
-  [s by]
+  `documents` holds the text of each file now, `{file {:text}}`, as BareEdit gives them for
+  the files the session [[wanted]], with its document as `:document`. For
+  each file of `:seen`, the edit is what turns the text seen into the file's text now, as
+  one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, see
+  [[file-state]]. Nothing changes for a file `documents` lacks, since no tab holds it, or
+  whose text is the one seen. A code file with suggestions that opened since is watched
+  from now on, see [[watch-opened]]."
+  [s documents by]
   (if-let [a (:assistant s)]
     (assoc s :assistant
            (reduce (fn [a [path seen]]
-                     (let [now (file-state s path)]
-                       (if (or (nil? now) (identical? now seen))
+                     (let [now (get-in documents [path :text])]
+                       (if (or (nil? now) (= now seen))
                          a
-                         (let [edit (anchors/edit-between (editor/text seen) (editor/text now))]
+                         (let [edit (anchors/edit-between seen now)]
                            (cond-> (assoc-in a [:seen path] now)
                              edit (add-fact :changes {:file path
                                                       :version (inc (talk/version a))
                                                       :by by
                                                       :edits [edit]}))))))
-                   (watch-opened s a)
+                   (watch-opened documents a)
                    (sort-by (comp str key) (:seen a))))
     s))
 

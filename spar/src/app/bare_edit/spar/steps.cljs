@@ -78,11 +78,12 @@
 
 (defn- begin
   "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
-  Its pane opens. `editor-state` is the document's editor state now. The privacy note
+  Its pane opens. `editor-state` is the document's editor state now, whose text the
+  session counts its changes from. The privacy note
   comes first, once per page."
   [r kind path editor-state]
   (-> r
-      (steps/change session/start kind path editor-state)
+      (steps/change session/start kind path (some-> editor-state editor/text))
       (steps/change assoc :assistant-pane pane-defaults)
       privacy))
 
@@ -311,7 +312,7 @@
           state (session/state-of s (:path scope))
           code? (= :code (threads/level a (:id (threads/current a))))]
       (-> r
-          (cond-> code? (steps/change update :assistant session/watching (:path scope) state))
+          (cond-> code? (steps/change update :assistant session/watching (:path scope) (some-> state editor/text)))
           (call-model :talk #(coding-parts s text scope %)
                       (cond-> {:scope-path (:path scope)
                                :level      (threads/level a (:id (threads/current a)))}
@@ -465,7 +466,7 @@
       (if-let [[kind values] (cannot-call s)]
         (note r kind values)
         (-> r
-            (steps/change update :assistant session/watching (:path scope) state)
+            (steps/change update :assistant session/watching (:path scope) (some-> state editor/text))
             (note :reviewing (merge {:lens (:lens lens)} (select-keys scope [:name :path])))
             (call-model :review
                         (fn [{:keys [files]}]
@@ -504,7 +505,7 @@
       ;; the changed files as the developer sees them: an open buffer over the disk
       (let [texts (merge texts (open-buffers s paths))
             k (:lens req)
-            watch (fn [a] (reduce (fn [a p] (session/watching a p (session/state-of s p))) a paths))]
+            watch (fn [a] (reduce (fn [a p] (session/watching a p (some-> (session/state-of s p) editor/text))) a paths))]
         (-> r
             (steps/change update :assistant watch)
             (note :reviewing {:lens k :changes (count paths)})
@@ -667,7 +668,7 @@
       (empty? (plan/steps plan-text)) (note r :no-steps {:path plan})
       :else
       (-> r
-          (steps/change update :assistant session/watching plan (session/state-of s plan))
+          (steps/change update :assistant session/watching plan (some-> (session/state-of s plan) editor/text))
           (note :checking-plan {:path plan})
           (call-model :what-next
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
@@ -1053,7 +1054,7 @@
           version (inc (talk/version (:assistant s)))
           r (-> r
                 (steps/change assoc-in [:buffers (if (= :document file) (session/buffer-id s) (session/buffer-of s file)) :state] now)
-                (steps/change assoc-in [:assistant :seen file] now)
+                (steps/change assoc-in [:assistant :seen file] (editor/text now))
                 (add :changes {:file file :version version :by ids :edits edits}))]
       (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
         (seq ids)     (note :accepted {:ids ids})
