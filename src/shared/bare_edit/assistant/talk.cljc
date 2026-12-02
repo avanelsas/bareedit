@@ -30,7 +30,8 @@
   Every fact holds `:t`, its place in the session. Nothing here is stored: a mode, the
   running call, the cut, the current files, the usage and the latest review are all
   computed. A session starts as [[empty-session]]."
-  (:require [bare-edit.assistant.anchors :as anchors]))
+  (:require [bare-edit.assistant.anchors :as anchors]
+            [clojure.string :as str]))
 
 (def empty-session
   "A session with no facts yet: every key of a session, each with an empty list."
@@ -366,16 +367,29 @@
     (/ (reduce + (map (fn [[kind n]] (* n (get prices kind 0))) usage))
        1e6)))
 
+(defn- prices-for
+  "The prices in the provider entry `provider` for the model `model` that answered.
+  They are the prices of `model`, or else those of the model the entry asked for when
+  `model` is that name and a suffix after `-`, since an API may name the dated snapshot it
+  served, as `gpt-5-2025-08-07` for `gpt-5`. Another model that answered in its place has
+  no prices here, so it is never priced as the one asked for."
+  [provider model]
+  (let [{asked :model prices :prices} provider]
+    (or (get prices model)
+        (when (some-> model (str/starts-with? (str asked "-")))
+          (get prices asked)))))
+
 (defn spent
   "What the session `session` cost, each reply at the prices its call carried.
-  A reply is priced for the model that answered it. Returns `{:dollars :partial?}`, where
-  `:partial?` says some usage is not in `:dollars`: a reply whose model has no prices, or
-  tokens of a kind its prices lack. Returns `nil` when no reply has prices."
+  A reply is priced for the model that answered it, see [[prices-for]]. Returns
+  `{:dollars :partial?}`, where `:partial?` says some usage is not in `:dollars`: a reply
+  whose model has no prices, or tokens of a kind its prices lack. Returns `nil` when no
+  reply has prices."
   [session]
   (let [calls (into {} (map (juxt :id identity)) (:calls session))
         priced (for [{:keys [call model usage]} (:replies session)
                      :when (seq usage)
-                     :let [prices (get-in calls [call :provider :prices model])]]
+                     :let [prices (prices-for (get-in calls [call :provider]) model)]]
                  {:dollars  (cost usage prices)
                   :partial? (or (nil? prices)
                                 (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]

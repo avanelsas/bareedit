@@ -73,12 +73,21 @@
     529 [10] false [:retry 10]
     503 [10] false [:retry 10]
     429 [10] false [:retry 10]
-    529 []   false [:fail "The service is busy. Try again in a moment."]
+    529 []   false :fail
     529 [10] true  :stopped
     200 [10] true  :stopped
-    401 [10] false [:fail "The API key was not accepted."]
-    404 [10] false [:fail "The API answered with status 404."]
-    nil [10] false [:fail "Could not reach the API."]))
+    401 [10] false :fail
+    404 [10] false :fail
+    nil [10] false :fail))
+
+(deftest the-words-of-a-failure
+  (are [status detail want] (= want (transport/problem-text busy status detail))
+    nil nil   "Could not reach the API."
+    401 "Bad" "The API key was not accepted."
+    529 nil   "The service is busy. Try again in a moment."
+    429 "No credit." "The service is busy. Try again in a moment. The API said: No credit."
+    404 nil   "The API answered with status 404."
+    400 "Bad." "The API answered with status 400: Bad."))
 
 (deftest a-busy-service-is-tried-again
   (let [tries (atom 0)]
@@ -104,6 +113,13 @@
   (with-api (fn [_] {:status 529 :body "overloaded"})
     (fn [url]
       (is (= {:error "The service is busy. Try again in a moment."} (deref (:done (call url)) 5000 ::timeout)))))
+  (testing "a busy service that says why keeps its words, since a wait may not help"
+    (with-api (fn [_] {:status 429
+                       :body (json/generate-string {:error {:message "You exceeded your current quota."
+                                                            :code    "insufficient_quota"}})})
+      (fn [url]
+        (is (= {:error "The service is busy. Try again in a moment. The API said: You exceeded your current quota."}
+               (deref (:done (call url)) 5000 ::timeout))))))
   (testing "a refused request says what the API said was wrong"
     (with-api (fn [_] {:status 400
                        :body (json/generate-string {:type "error"

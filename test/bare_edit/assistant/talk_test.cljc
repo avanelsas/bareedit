@@ -185,7 +185,13 @@
         (is (true? (:partial? (talk/spent session)))))
       (is (near? (talk/spent priced)))
       (is (false? (:partial? (talk/spent priced))))
-      (is (true? (:partial? (talk/spent (assoc-in priced [:replies 0 :model] "other"))))))
+      (is (true? (:partial? (talk/spent (assoc-in priced [:replies 0 :model] "other")))))
+      (testing "a dated snapshot of the model asked for has its prices, another model has none"
+        (let [asked (get-in priced [:calls 0 :provider :model])
+              as (fn [m] (talk/spent (update priced :replies (fn [rs] (mapv #(assoc % :model m) rs)))))]
+          (is (= (talk/spent priced) (as (str asked "-2025-08-07"))))
+          (is (nil? (as (str asked "x-2025-08-07"))))
+          (is (nil? (as (str "x-" asked)))))))
     (is (nil? (talk/spent (update session :calls (fn [cs] (mapv #(update % :provider dissoc :prices) cs)))))))
   (testing "the usage of a session sums the kinds its replies report"
     (is (= {:input 3 :output 4 :reasoning 2}

@@ -7,6 +7,14 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Other models, experimental.** A provider entry can use the Chat Completions API, which
+  OpenAI, OpenRouter, Ollama, LM Studio and other servers serve: `:adapter` is `:openai`,
+  `:openrouter`, `:ollama`, `:lm-studio`, or `:openai-compatible` with its own `:url`. The
+  reply keeps to the same strict schema. These adapters are experimental until they have
+  been tried in real sessions.
+
 ### Changed
 
 - **The assistant's settings name providers.** `:assistant` now holds `:providers`, a map of
