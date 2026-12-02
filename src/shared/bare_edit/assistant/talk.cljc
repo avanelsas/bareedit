@@ -10,14 +10,15 @@
   - `:calls`, `{:t :id :recipe :version :document :files :from}` for each call to the
     model, with `:from` the id of the first talk call whose turns it sent, its own id
     when it sent no earlier one
-  - `:replies`, one for each call that ended: `{:t :call :asked :answered :usage
+  - `:replies`, one for each call that ended: `{:t :call :asked :answered :model :usage
     :stop-reason :stopped}`, with `:asked` the newest turn as the server sent it,
     `{:role :user :texts}`, and `:answered` the reply, `{:role :assistant :text
     :provider-data}`, both in the shape a request sends them, with `:provider-data`
-    what only the server reads, such as the content blocks exactly as returned. It holds
-    `:problem` when the reply could not be used. `:stop-reason` is `:end`, `:limit` or
-    `nil`, and `:stopped` says the developer stopped the call. A call that failed has
-    `{:t :call :error}` only
+    what only the server reads, such as the content blocks exactly as returned. `:model`
+    is the model that answered, when the provider names it. `:usage` maps each kind of
+    token to its count. It holds `:problem` when the reply could not be used.
+    `:stop-reason` is `:end`, `:limit` or `nil`, and `:stopped` says the developer stopped
+    the call. A call that failed has `{:t :call :error}` only
   - `:suggestions`, the suggestions in the order they arrived
   - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
   - `:reviews`, `{:t :id :call :checks :principles}` for each review that ended, with
@@ -274,10 +275,11 @@
   [calls id]
   (or (first (keep-indexed #(when (= id (:id %2)) %1) calls)) 0))
 
-(defn- input-tokens
-  "All input tokens of `usage`, read from the cache or not."
+(defn input-tokens
+  "All input tokens of `usage`, read from the cache or not.
+  Every kind of token other than `:output` is input, whatever kinds the provider reports."
   [usage]
-  (reduce + (map #(get usage % 0) [:input :cache-read :cache-write :cache-write-1h])))
+  (reduce + (vals (dissoc usage :output))))
 
 (defn next-from
   "The cut for the new talk call with the id `id` in `session`.
@@ -336,23 +338,20 @@
 
 ;; ── Usage and cost ─────────────────────────────────────────────────────
 
-(def usage-keys
-  "The kinds of tokens in a usage map, which are also the keys of a price map."
-  [:input :cache-read :cache-write :cache-write-1h :output])
-
 (defn usage
-  "The usage of the whole session in `session`: the sum of the usage of every reply."
+  "The usage of the whole session in `session`: the sum of the usage of every reply.
+  A usage maps each kind of token to its count, and the kinds are those the provider
+  reports."
   [session]
-  (reduce (fn [total u] (merge-with + total (select-keys u usage-keys)))
-          (zipmap usage-keys (repeat 0))
-          (map :usage (:replies session))))
+  (apply merge-with + {} (map :usage (:replies session))))
 
 (defn cost
   "The cost in dollars of `usage` at `prices`, or `nil` when there are no prices.
-  `prices` maps each of [[usage-keys]] to dollars per million tokens."
+  `prices` maps kinds of token to dollars per million tokens, and a kind it lacks costs
+  nothing."
   [usage prices]
   (when prices
-    (/ (reduce + (map #(* (get usage % 0) (get prices % 0)) usage-keys))
+    (/ (reduce + (map (fn [[kind n]] (* n (get prices kind 0))) usage))
        1e6)))
 
 ;; ── Exit ───────────────────────────────────────────────────────────────

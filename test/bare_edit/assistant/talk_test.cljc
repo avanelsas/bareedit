@@ -162,7 +162,15 @@
     (let [prices {:input 4.0 :cache-read 0.2 :cache-write 5.0 :cache-write-1h 8.0 :output 20.0}
           want (+ (* 12 4.0) (* 6000 0.2) (* 300 5.0) (* 900 20.0))]
       (is (< (Math/abs (- want (* 1e6 (talk/cost u prices)))) 1e-6)))
-    (is (nil? (talk/cost u nil)))))
+    (is (nil? (talk/cost u nil))))
+  (testing "usage is an open map: every kind but output is input, and a kind without a price costs nothing"
+    (let [u {:input 10 :cache-read 5 :reasoning 7 :output 3}]
+      (is (= 22 (talk/input-tokens u)))
+      (is (= 0 (talk/input-tokens nil)))
+      (is (< (Math/abs (- (+ (* 10 1.0) (* 3 2.0)) (* 1e6 (talk/cost u {:input 1.0 :output 2.0})))) 1e-6))))
+  (testing "the usage of a session sums the kinds its replies report"
+    (is (= {:input 3 :output 4 :reasoning 2}
+           (talk/usage {:replies [{:usage {:input 1 :output 2}} {:usage {:input 2 :output 2 :reasoning 2}} {:call 9 :error "busy"}]})))))
 
 (deftest exit
   (testing "with a suggestion pending, the exit asks, and counts the new ones"

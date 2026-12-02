@@ -482,10 +482,11 @@
 (defn cost-text
   "The cost line of the bar for `usage`, the session's usage, at `prices`.
   It names the tokens read and written, such as `48k in, 6k out`, and the cost, such as
-  `~$0.41`. Every kind of input token counts as in. Without `prices` for the model, it
-  names the tokens only. See [[bare-edit.assistant.talk/cost]]."
+  `~$0.41`. Every kind of token other than `:output` counts as in, see
+  [[bare-edit.assistant.talk/input-tokens]]. Without `prices` for the model, it names the
+  tokens only. See [[bare-edit.assistant.talk/cost]]."
   [usage prices]
-  (let [in (reduce + (map #(get usage % 0) [:input :cache-read :cache-write :cache-write-1h]))
+  (let [in (talk/input-tokens usage)
         out (get usage :output 0)
         cost (talk/cost usage prices)]
     (str (tokens-text in) " in, " (tokens-text out) " out"

@@ -1,12 +1,14 @@
 (ns bare-edit.assistant.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
-  (:require [bare-edit.assistant.lenses :as lenses]
+  (:require [bare-edit.assistant.anthropic :as anthropic]
+            [bare-edit.assistant.lenses :as lenses]
             [bare-edit.assistant.principles :as principles]
             [bare-edit.assistant.request :as request]
             [bare-edit.assistant.stream :as stream]
             [bare-edit.assistant.talk :as talk]
             [bare-edit.assistant.threads :as threads]
             [bare-edit.assistants :as assistants]
+            [bare-edit.config :as config]
             [bare-edit.documents :as documents]
             [bare-edit.plan :as plan]
             [bare-edit.protocol :as p]
@@ -37,6 +39,16 @@
   [{:role "user" :content [{:type "text" :text "Hi"}]}
    {:role "assistant" :content [{:type "thinking" :thinking "" :signature "s"} {:type "text" :text "{}"}]}])
 
+(defn- build
+  "The request for a call of `assistant` in the role `role` with `parts`, as the server builds it.
+  The provider entry is made from the assistant's `settings`, and `data` is what
+  [[request/load-data]] gives. The request also holds `:body`, the body the Anthropic
+  adapter makes of it."
+  [assistant role parts settings data]
+  (let [built (request/build assistant role parts (config/provider-entry settings) data)]
+    (cond-> built
+      (:request built) (assoc :body ((:body anthropic/adapter) anthropic/adapter (:request built))))))
+
 (defn- texts-of
   "The texts of the newest turn of the request `built`."
   [built]
@@ -52,7 +64,7 @@
    :pending  [{:id 13 :op :add :section "Unknowns" :text "- Would I review?"}]})
 
 (deftest talk
-  (let [{:keys [body] :as built} (request/build :exploration :talk talk-parts p/default-assistant data)]
+  (let [{:keys [body] :as built} (build :exploration :talk talk-parts p/default-assistant data)]
     (testing "the newest turn holds the parts in the recipe's order, worded from the data"
       (is (= ["(Your suggestion #12 is accepted.)"
               "Maybe only the parts I mark."
@@ -78,18 +90,20 @@
       (is (= "high" (get-in body [:output_config :effort])))
       (is (not (contains? body :tools))))))
 
-(deftest turns-as-messages
-  (testing "a developer's turn gives a text block for each text"
-    (is (= {:role "user" :content [{:type "text" :text "a"} {:type "text" :text "b"}]}
-           (request/message {:role :user :texts ["a" "b"]}))))
-  (testing "a reply gives its content blocks as returned, or its text alone without provider data"
-    (is (= (second earlier-messages) (request/message (second earlier))))
-    (is (= {:role "assistant" :content [{:type "text" :text "{}"}]}
-           (request/message (dissoc (second earlier) :provider-data))))))
+(deftest a-neutral-request
+  (let [{:keys [request asked]} (request/build :exploration :talk talk-parts (config/provider-entry p/default-assistant) data)]
+    (testing "it holds the system prompt, the turns with the newest last, the schema and the provider entry"
+      (is (= #{:system :turns :schema :provider} (set (keys request))))
+      (is (:stable (first (:system request))))
+      (is (= (conj earlier asked) (:turns request)))
+      (is (= "claude-opus-5-5" (get-in request [:provider :model])))
+      (is (= :anthropic (get-in request [:provider :adapter]))))
+    (testing "its turns hold the neutral keys only"
+      (is (every? #(every? #{:role :texts :text :provider-data} (keys %)) (:turns request))))))
 
 (deftest optional-parts
   (testing "no result, no files and no pending suggestions leave out what they would say"
-    (let [built (request/build :exploration :talk (assoc talk-parts :result nil :files [] :pending [])
+    (let [built (build :exploration :talk (assoc talk-parts :result nil :files [] :pending [])
                                (assoc p/default-assistant :cache-ttl "5m") data)]
       (is (= ["Maybe only the parts I mark." "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\nNone.\n</pending-suggestions>"]
@@ -97,10 +111,10 @@
 
 (deftest a-five-minute-cache
   (is (= {:type "ephemeral"}
-         (:cache_control (:body (request/build :exploration :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
+         (:cache_control (:body (build :exploration :talk talk-parts (assoc p/default-assistant :cache-ttl "5m") data))))))
 
 (deftest review
-  (let [{:keys [body] :as built} (request/build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
+  (let [{:keys [body] :as built} (build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}
                                                 p/default-assistant data)]
     (testing "a review sends no talk, only its own turn"
       (is (= 1 (count (:messages body)))))
@@ -109,7 +123,7 @@
     (is (= #{:points :checks :principles} (set (keys (get-in body [:output_config :format :schema :properties])))))))
 
 (deftest exit-check
-  (let [{:keys [body] :as built} (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
+  (let [{:keys [body] :as built} (build :exploration :exit-check {:talk earlier :document "# E\n" :pending []}
                                                 p/default-assistant data)]
     (testing "the exit check sends the talk, then a fixed request and the document"
       (is (= 3 (count (:messages body))))
@@ -120,10 +134,10 @@
 (deftest missing-parts
   (testing "a part the recipe names, or the talk it sends, must be there"
     (is (= {:missing [:document :pending :talk]}
-           (request/build :exploration :exit-check {} p/default-assistant data)))))
+           (build :exploration :exit-check {} p/default-assistant data)))))
 
 (deftest a-spec-has-its-own-sections
-  (let [{:keys [body]} (request/build :spec :talk talk-parts p/default-assistant data)
+  (let [{:keys [body]} (build :spec :talk talk-parts p/default-assistant data)
         schema (get-in body [:output_config :format :schema])]
     (testing "a spec's suggestion can name only a spec's sections"
       (is (= (documents/headings :spec)
@@ -136,7 +150,7 @@
       (is (contains? (get-in data [:recipes :spec]) :skeleton)))))
 
 (deftest a-skeleton-reads-the-files-and-the-spec
-  (let [{:keys [body] :as built} (request/build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
+  (let [{:keys [body] :as built} (build :spec :skeleton {:files [{:path "docs/exploration.md" :text "# Exploration"}]
                                                                  :document "# Spec\n"}
                                                 p/default-assistant data)]
     (testing "it sends no earlier turns, only the exploration among the files and the new spec"
@@ -148,7 +162,7 @@
 
 (deftest a-review-asks-for-the-kinds-checks
   (doseq [kind [:exploration :spec]]
-    (let [{:keys [body]} (request/build kind :review {:scope "whole" :files [] :document "# D\n" :diff nil}
+    (let [{:keys [body]} (build kind :review {:scope "whole" :files [] :document "# D\n" :diff nil}
                                         p/default-assistant data)
           system (get-in body [:system 0 :text])]
       (testing (str kind ": the prompt lists its checks, and a check can be only one of them")
@@ -159,7 +173,7 @@
 
 (deftest a-shared-rule-is-written-once
   (let [prompt (fn [kind role parts]
-                 (get-in (request/build kind role parts p/default-assistant data) [:body :system 0 :text]))
+                 (get-in (build kind role parts p/default-assistant data) [:body :system 0 :text]))
         talk #(prompt % :talk talk-parts)
         review #(prompt % :review {:scope "whole" :files [] :document "# E\n" :diff nil})]
     (testing "each kind's talk prompt has its own part, then the rules every kind shares"
@@ -186,13 +200,13 @@
                :evaluations [{:repl :clj :path "src/a.clj" :status :error :older true
                               :form "(f nil)" :value "" :out "" :err "NPE" :message "threw"}]
                :spec nil :files []}
-        {:keys [body] :as built} (request/build :coding :talk parts p/default-assistant data)
+        {:keys [body] :as built} (build :coding :talk parts p/default-assistant data)
         text (str/join "\n" (texts-of built))]
     (testing "below Code the reply holds text and maybe an experiment, never an edit"
       (is (= ["text" "experiment"] (get-in body [:output_config :format :schema :required])))
       (is (nil? (get-in body [:output_config :format :schema :properties :suggestion]))))
     (testing "at Code the reply may hold one edit, with no section"
-      (let [schema (get-in (request/build :coding :talk (assoc parts :level "Code") p/default-assistant data)
+      (let [schema (get-in (build :coding :talk (assoc parts :level "Code") p/default-assistant data)
                            [:body :output_config :format :schema])]
         (is (= ["text" "suggestion"] (:required schema)))
         (is (= ["op" "find" "text" "principle"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
@@ -203,7 +217,7 @@
       (is (str/includes? text "<evaluation repl=\"clj\" path=\"src/a.clj\" status=\"error\" older=\"true\">\n(f nil)\nvalue: \nout: \nerr: NPE"))
       (testing "an evaluation whose file could not be compared says so, and a current one says nothing"
         (let [worded (fn [older] (some #(when (str/includes? % "<evaluation") %)
-                                       (texts-of (request/build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
+                                       (texts-of (build :coding :talk (assoc-in parts [:evaluations 0 :older] older)
                                                                 p/default-assistant data))))]
           (is (str/includes? (worded :unknown) "older=\"unknown\""))
           (is (not (str/includes? (worded false) "older")))))
@@ -218,13 +232,13 @@
   (let [parts {:lens "bugs" :deps [] :spec nil :plan-step nil :signatures nil :callers nil :files []
                :source {:path "src/a.clj" :text "(ns a)"}
                :focus {:path "src/a.clj" :lines [3 5] :name "f" :text "(defn f [x] x)"}}
-        {:keys [body] :as built} (request/build :coding :review parts p/default-assistant data)
+        {:keys [body] :as built} (build :coding :review parts p/default-assistant data)
         system (get-in body [:system 0 :text])]
     (testing "the prompt is the lens's, then the rules every review shares"
       (is (str/starts-with? (role-prompt :coding system) "You review code for whether it works."))
       (is (str/includes? system "# Your answer")))
     (testing "the default lens is the Clojure principles"
-      (let [principles (request/build :coding :review (assoc parts :lens "principles") p/default-assistant data)
+      (let [principles (build :coding :review (assoc parts :lens "principles") p/default-assistant data)
             system (get-in principles [:body :system 0 :text])]
         (is (str/starts-with? (role-prompt :coding system) "You review code against the design principles of Clojure above"))
         (testing "with the lens's practices, from its data, and each principle once, in the opening"
@@ -242,8 +256,8 @@
       (is (= "Review the asked-about code." (last (texts-of built)))))))
 
 (deftest a-plan-has-its-own-prompts
-  (let [talk (request/build :plan :talk (assoc talk-parts :document "# Plan\n") p/default-assistant data)
-        review (request/build :plan :review {:scope "whole" :read {:files []} :files [] :document "# Plan\n" :diff nil}
+  (let [talk (build :plan :talk (assoc talk-parts :document "# Plan\n") p/default-assistant data)
+        review (build :plan :review {:scope "whole" :read {:files []} :files [] :document "# Plan\n" :diff nil}
                               p/default-assistant data)]
     (testing "the chat plans the build, and names the plan's sections"
       (is (str/starts-with? (role-prompt :plan (get-in talk [:body :system 0 :text])) "You help a developer plan how to build from their spec."))
@@ -258,7 +272,7 @@
              (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
 
 (deftest a-what-next-call
-  (let [{:keys [body]} (request/build :coding :what-next
+  (let [{:keys [body]} (build :coding :what-next
                                       {:deps [] :acceptance nil :outline "a\n  f [x]" :plan {:path "docs/plan.md" :text "# Plan"}
                                        :plan-step {:path "docs/plan.md" :text "- **1. A** (doing)"}
                                        :files []}
@@ -289,7 +303,7 @@
 
 (deftest a-review-of-a-document-names-a-principle-or-a-practice
   (doseq [kind [:exploration :spec :plan]]
-    (let [review (request/build kind :review {:scope "whole" :read {:files []} :files [] :document "# D\n" :diff nil}
+    (let [review (build kind :review {:scope "whole" :read {:files []} :files [] :document "# D\n" :diff nil}
                                 p/default-assistant data)
           system (get-in review [:body :system 0 :text])]
       (testing (str kind ": a point's why is one of the labels")
@@ -301,18 +315,18 @@
 
 (deftest results-name-the-principles
   (testing "a talk suggestion names one principle, or none"
-    (let [{:keys [body]} (request/build :spec :talk (assoc talk-parts :document "# Spec\n") p/default-assistant data)]
+    (let [{:keys [body]} (build :spec :talk (assoc talk-parts :document "# Spec\n") p/default-assistant data)]
       (is (= [{:type "string" :enum (principles/names)} {:type "null"}]
              (get-in body [:output_config :format :schema :properties :suggestion :anyOf 0 :properties :principle :anyOf])))))
   (testing "so does an edit to code"
-    (let [{:keys [body]} (request/build :coding :talk {:result nil :deps [] :spec nil :plan-step nil :signatures nil :files []
+    (let [{:keys [body]} (build :coding :talk {:result nil :deps [] :spec nil :plan-step nil :signatures nil :files []
                                                        :source {:path "a.clj" :text "(ns a)"} :evaluations [] :focus nil
                                                        :level "Code" :text "Fix it." :talk []}
                                         p/default-assistant data)]
       (is (= (principles/names)
              (get-in body [:output_config :format :schema :properties :suggestion :anyOf 0 :properties :principle :anyOf 0 :enum])))))
   (testing "a review scores the document against each principle, in three states"
-    (let [{:keys [body]} (request/build :plan :review {:scope "whole" :files [] :document "# Plan\n" :diff nil} p/default-assistant data)
+    (let [{:keys [body]} (build :plan :review {:scope "whole" :files [] :document "# Plan\n" :diff nil} p/default-assistant data)
           item (get-in body [:output_config :format :schema :properties :principles :items])]
       (is (= (principles/names) (get-in item [:properties :principle :enum])))
       (is (= ["holds" "bent" "concern"] (get-in item [:properties :state :enum]))))))
@@ -323,20 +337,20 @@
   [recipe name]
   (let [schema (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema])
                                {:kind :exploration :stage :exploration})]
-    (stream/result (reduce (fn [st ev] (first (stream/step st ev)))
+    (stream/result (reduce (fn [st ev] (first (stream/event st anthropic/adapter ev)))
                            (stream/start (get-in data [:recipes :exploration recipe :stream]) schema)
                            (keep #(some-> (stream/data-line %) (json/parse-string true))
                                  (str/split-lines (slurp (str "test/fixtures/assistant/" name ".sse"))))))))
 
 (deftest the-body-is-the-same-as-before
   (let [first-parts {:talk [] :result nil :text "I want flashcards." :files [] :document "# Exploration\n" :pending []}
-        first-call (request/build :exploration :talk first-parts p/default-assistant data)
+        first-call (build :exploration :talk first-parts p/default-assistant data)
         reply (recorded-reply :talk "talk")
         session (assoc talk/empty-session
                        :calls [{:t 1 :id 1 :recipe :talk :from 1}]
                        :replies [(assoc (select-keys reply [:answered :usage :stop-reason])
                                         :t 2 :call 1 :asked (:asked first-call) :stopped false)])
-        body-text (fn [role parts] (json/generate-string (:body (request/build :exploration role parts p/default-assistant data))))
+        body-text (fn [role parts] (json/generate-string (:body (build :exploration role parts p/default-assistant data))))
         fixture #(slurp (str "test/fixtures/assistant/" % ".json"))]
     (testing "the next talk call sends the recorded reply back with its thinking, byte for byte as the API got it before"
       (is (= (fixture "talk-next")

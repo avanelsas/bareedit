@@ -3,7 +3,8 @@
   It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
   A WebSocket is accepted only from the editor's own page and with the startup token, and
   no path in a request may lead outside the project."
-  (:require [bare-edit.assistant.context :as context]
+  (:require [bare-edit.assistant.adapters :as adapters]
+            [bare-edit.assistant.context :as context]
             [bare-edit.assistant.index :as index]
             [bare-edit.assistant.privacy :as privacy]
             [bare-edit.assistant.request :as request]
@@ -198,34 +199,40 @@
 ;; events as they arrive. The running calls are kept by channel and id, to stop them.
 
 (defn- call-reply
-  "The reply to the call `id` from the transport's result `r`, and the request `built`.
-  A failure keeps its `:cause`, when there is one."
-  [id built r]
+  "The reply to the call `id` from the transport's result `r`.
+  `asked` is the newest turn, and `body` the body that was sent. A failure keeps its
+  `:cause`, when there is one."
+  [id asked body r]
   (if (:error r)
     (cond-> (p/failure id :error (:error r)) (:cause r) (assoc :cause (:cause r)))
-    (p/reply id :ok (assoc (select-keys r [:value :answered :usage :stop-reason :stopped :problem])
-                           :asked (:asked built)
-                           :sent (:body built)))))
+    (p/reply id :ok (assoc (select-keys r [:value :answered :model :usage :stop-reason :stopped :problem])
+                           :asked asked
+                           :sent body))))
 
 (defn- start-call!
   "Starts the call `id` from the connection in `ctx` with the request `built`.
-  It is sent with the API key `key`, and streamed as `stream`, the recipe's stream
-  description. The call is among the running calls before it starts, so even one that
-  ends at once is added before it is removed. Its entry stops it once the transport has
-  given its stop function."
+  The adapter the request's provider entry names makes the body from the neutral request. It is sent with the API key `key`,
+  and streamed as `stream`, the recipe's stream description. The call is among the
+  running calls before it starts, so even one that ends at once is added before it is
+  removed. Its entry stops it once the transport has given its stop function."
   [{:keys [reply! channel assistant-calls assistant-url]} id built key stream]
   (let [stop (promise)
-        k [channel id]]
+        k [channel id]
+        {:keys [request asked]} built
+        adapter (get adapters/by-name (get-in request [:provider :adapter]))
+        body ((:body adapter) adapter request)]
     (swap! assistant-calls assoc k #((deref stop)))
     (deliver stop (transport/start!
-                   {:url      (or assistant-url transport/api-url)
+                   {:adapter  adapter
+                    :url      (or assistant-url (:url adapter))
                     :key      key
-                    :body     (:body built)
+                    :body     body
+                    :schema   (:schema request)
                     :stream   stream
                     :on-event #(reply! (p/event (:event %) (assoc (dissoc % :event) :call id)))
                     :on-done  (fn [r]
                                 (swap! assistant-calls dissoc k)
-                                (reply! (call-reply id built r)))}))))
+                                (reply! (call-reply id asked body r)))}))))
 
 (defmethod handle :assistant/call [{:keys [root assistant-data index-cache] :as ctx} {:keys [id assistant recipe parts]}]
   (let [checked (settings-now ctx)
@@ -248,7 +255,7 @@
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project
                                                (get-in data [:recipes assistant recipe :parts]))
-                                 settings data)]
+                                 (config/provider-entry settings) data)]
         (if (:missing built)
           (p/failure id :error (str "The call lacks the parts " (str/join ", " (:missing built)) "."))
           (do (start-call! ctx id built key (get-in data [:recipes assistant recipe :stream]))
