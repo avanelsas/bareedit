@@ -90,98 +90,121 @@
    :options {:effort "high" :cache-ttl "1h"}
    :prices {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}}})
 
-(deftest assistant-defaults
+(deftest spar-defaults
   (testing "with nothing set, calls go to the default entry, filled in from its adapter"
     (doseq [text [nil "" "{}" "{:theme"]]
-      (let [assistant (:assistant (config/check text))]
-        (is (= "anthropic" (:provider assistant)))
-        (is (= {"anthropic" anthropic} (:providers assistant)))
-        (is (= (:never-send sp/default-settings) (:never-send assistant)))))))
+      (let [spar (:spar (config/check text))]
+        (is (= "anthropic" (:provider spar)))
+        (is (= {"anthropic" anthropic} (:providers spar)))
+        (is (= (:never-send sp/default-settings) (:never-send spar)))))))
 
 (deftest provider-entries
-  (let [{:keys [assistant problems]}
-        (config/check (str "{:assistant {:provider \"local\""
+  (let [{:keys [spar problems]}
+        (config/check (str "{:spar {:provider \"local\""
                            " :providers {\"local\" {:adapter :anthropic :model \"m\" :url \"http://localhost:8080/v1/messages\""
                            "                          :talk-limit 30000}"
                            "             \"anthropic\" {:options {:effort \"medium\"}"
                            "                              :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}}}"))]
     (is (= [] problems))
     (testing "the provider names the entry in use, and an entry sets its own address and talk limit"
-      (is (= "local" (:provider assistant)))
+      (is (= "local" (:provider spar)))
       (is (= {:name "local" :adapter :anthropic :model "m" :url "http://localhost:8080/v1/messages"
               :max-output 64000 :talk-limit 30000}
-             (get-in assistant [:providers "local"]))))
+             (get-in spar [:providers "local"]))))
     (testing "an entry of a default's name is laid over it: options and prices by model are added"
-      (is (= {:effort "medium" :cache-ttl "1h"} (get-in assistant [:providers "anthropic" :options])))
-      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (get-in assistant [:providers "anthropic" :prices]))))))))
+      (is (= {:effort "medium" :cache-ttl "1h"} (get-in spar [:providers "anthropic" :options])))
+      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (get-in spar [:providers "anthropic" :prices]))))))
+    (testing "an entry that names no adapter is checked by the adapter of the default entry of its name"
+      (let [{:keys [problems]} (config/check "{:spar {:providers {\"anthropic\" {:options {:effort \"huge\"}}}}}")]
+        (is (= [[:invalid [:spar :providers "anthropic" :options :effort]]] (map (juxt :problem :path) problems)))))))
+
+(deftest the-old-name
+  (testing ":assistant is read as :spar, with a problem that asks to rename it"
+    (let [{:keys [spar problems]} (config/check "{:assistant {:provider \"anthropic\" :never-send [\".env\"]}}")]
+      (is (= [".env"] (:never-send spar)))
+      (is (= [{:owner :spar :problem :old-name}] problems))))
+  (testing "with :spar there too, :spar is read and :assistant is ignored"
+    (let [{:keys [spar problems]} (config/check "{:spar {:never-send [\"a\"]} :assistant {:never-send [\"b\"]}}")]
+      (is (= ["a"] (:never-send spar)))
+      (is (= [{:owner :spar :problem :old-name-ignored}] problems))))
+  (testing "the problems of the old name are in its own words"
+    (is (= ["Read :assistant in config.edn as :spar, BareSpar's settings. Rename the key to :spar, as the settings file shows."
+            "Ignored :assistant in config.edn: :spar is read instead."]
+           (map config/problem-text [{:owner :spar :problem :old-name} {:owner :spar :problem :old-name-ignored}])))))
 
 (deftest the-old-shape
-  (testing "the old keys are read as the entry anthropic, and a problem says so"
-    (let [{:keys [assistant problems]}
+  (testing "the old keys, under :assistant, are read as the entry anthropic, and a problem says so"
+    (let [{:keys [spar problems]}
           (config/check (str "{:assistant {:model \"claude-sonnet-5-5\" :effort \"medium\" :talk-limit 50000"
                              " :cache-ttl \"5m\" :key-env \"MY_KEY\""
                              " :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}"))
-          entry (get-in assistant [:providers "anthropic"])]
+          entry (get-in spar [:providers "anthropic"])]
       (is (= {:model "claude-sonnet-5-5" :talk-limit 50000 :key-env "MY_KEY" :options {:effort "medium" :cache-ttl "5m"}}
              (select-keys entry [:model :talk-limit :key-env :options])))
       (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (:prices entry)))))
-      (is (= [{:problem :old-shape :keys [:cache-ttl :effort :key-env :model :prices :talk-limit]}] problems))))
+      (is (= [{:owner :spar :problem :old-name}
+              {:owner :spar :problem :old-shape :keys [:cache-ttl :effort :key-env :model :prices :talk-limit]}]
+             problems))))
   (testing "with :providers, the old keys are not read, and each is a problem"
-    (let [{:keys [assistant problems]} (config/check "{:assistant {:providers {} :model \"x\"}}")]
-      (is (= anthropic (get-in assistant [:providers "anthropic"])))
-      (is (= [[:old-key [:assistant :model]]] (map (juxt :problem :path) problems))))))
+    (let [{:keys [spar problems]} (config/check "{:assistant {:providers {} :model \"x\"}}")]
+      (is (= anthropic (get-in spar [:providers "anthropic"])))
+      (is (= [[:old-name nil] [:old-key [:assistant :model]]] (map (juxt :problem :path) problems)))))
+  (testing "under :spar, the old keys are not read: they are unknown keys"
+    (let [{:keys [spar problems]} (config/check "{:spar {:model \"x\"}}")]
+      (is (= anthropic (get-in spar [:providers "anthropic"])))
+      (is (= [[:unknown-key [:spar :model]]] (map (juxt :problem :path) problems))))))
 
 (deftest wrong-values-fall-back
-  (testing "a wrong old value is left out"
-    (let [{:keys [assistant problems]}
+  (testing "a wrong old value, under :assistant, is left out"
+    (let [{:keys [spar problems]}
           (config/check (str "{:assistant {:effort \"huge\" :talk-limit 10 :cache-ttl \"2h\""
                              " :key-env \"sk-ant-x y\" :prices {\"m\" {:input -1}} :modle 1}}"))]
-      (is (= {"anthropic" anthropic} (:providers assistant)))
-      (is (= [[:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
+      (is (= {"anthropic" anthropic} (:providers spar)))
+      (is (= [[:old-name nil]
+              [:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
               [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
              (map (juxt :problem :path) problems)))))
   (testing "an entry's options and prices are checked by the rules of its adapter"
     (let [{:keys [problems]}
-          (config/check (str "{:assistant {:providers {\"x\" {:adapter :anthropic :model \"m\""
+          (config/check (str "{:spar {:providers {\"x\" {:adapter :anthropic :model \"m\""
                              " :options {:effort \"huge\" :tone \"warm\"}"
                              " :prices {\"m\" {:input 1.0 :reasoning 2.0}}}}}}"))]
-      (is (= [[:invalid [:assistant :providers "x" :options :effort]]
-              [:unknown-key [:assistant :providers "x" :options :tone]]
-              [:invalid [:assistant :providers "x" :prices]]]
+      (is (= [[:invalid [:spar :providers "x" :options :effort]]
+              [:unknown-key [:spar :providers "x" :options :tone]]
+              [:invalid [:spar :providers "x" :prices]]]
              (map (juxt :problem :path) problems)))))
   (testing "an entry with no adapter or no model is left out"
-    (let [{:keys [assistant problems]}
-          (config/check "{:assistant {:providers {\"a\" {:model \"m\"} \"b\" {:adapter :nope :model \"m\"} \"c\" {:adapter :anthropic}}}}")]
-      (is (= #{"anthropic"} (set (keys (:providers assistant)))))
-      (is (= [[:incomplete [:assistant :providers "a"]]
-              [:invalid [:assistant :providers "b" :adapter]] [:incomplete [:assistant :providers "b"]]
-              [:incomplete [:assistant :providers "c"]]]
+    (let [{:keys [spar problems]}
+          (config/check "{:spar {:providers {\"a\" {:model \"m\"} \"b\" {:adapter :nope :model \"m\"} \"c\" {:adapter :anthropic}}}}")]
+      (is (= #{"anthropic"} (set (keys (:providers spar)))))
+      (is (= [[:invalid [:spar :providers "b" :adapter]]
+              [:incomplete [:spar :providers "a"]] [:incomplete [:spar :providers "b"]] [:incomplete [:spar :providers "c"]]]
              (map (juxt :problem :path) problems)))))
   (testing "an entry of the base Chat Completions adapter needs its own address, a variant has one"
-    (let [{:keys [assistant problems]}
-          (config/check (str "{:assistant {:providers {\"vllm\" {:adapter :openai-compatible :model \"m\"}"
+    (let [{:keys [spar problems]}
+          (config/check (str "{:spar {:providers {\"vllm\" {:adapter :openai-compatible :model \"m\"}"
                              " \"local\" {:adapter :ollama :model \"qwen3\"}"
                              " \"own\" {:adapter :openai-compatible :model \"m\" :url \"http://localhost:8000/v1/chat/completions\"}}}}"))]
-      (is (= [[:incomplete [:assistant :providers "vllm"]]] (map (juxt :problem :path) problems)))
+      (is (= [[:incomplete [:spar :providers "vllm"]]] (map (juxt :problem :path) problems)))
       (is (= {:name "local" :adapter :ollama :model "qwen3" :url "http://localhost:11434/v1/chat/completions"
               :max-output 16384 :talk-limit 30000}
-             (get-in assistant [:providers "local"])))
-      (is (= "http://localhost:8000/v1/chat/completions" (get-in assistant [:providers "own" :url])))))
+             (get-in spar [:providers "local"])))
+      (is (= "http://localhost:8000/v1/chat/completions" (get-in spar [:providers "own" :url])))))
   (testing "a provider that names no entry falls back to the default one"
-    (let [{:keys [assistant problems]} (config/check "{:assistant {:provider \"gone\"}}")]
-      (is (= "anthropic" (:provider assistant)))
-      (is (= [[:invalid [:assistant :provider]]] (map (juxt :problem :path) problems))))))
+    (let [{:keys [spar problems]} (config/check "{:spar {:provider \"gone\"}}")]
+      (is (= "anthropic" (:provider spar)))
+      (is (= [[:invalid [:spar :provider]]] (map (juxt :problem :path) problems))))))
 
 (deftest provider-problems-in-words
   (are [problem text] (= text (config/problem-text problem))
-    {:problem :incomplete :path [:assistant :providers "a"]}
+    {:owner :spar :problem :incomplete :path [:spar :providers "a"]}
     "Ignored the provider \"a\" in config.edn: it needs :adapter and :model, and :url when its adapter has none."
-    {:problem :old-shape :keys [:effort :model]}
+    {:owner :spar :problem :old-shape :keys [:effort :model]}
     "Read :effort, :model under :assistant in config.edn as the provider \"anthropic\". Move them into :providers, as the settings file shows."
-    {:problem :old-key :path [:assistant :model]}
-    "Ignored :assistant :model in config.edn: with :providers, it belongs in a provider entry."
-    {:problem :unknown-key :path [:assistant :providers "x" :options :tone]}
-    "Ignored the unknown key :tone under :assistant :providers \"x\" :options in config.edn."))
+    {:owner :spar :problem :old-key :path [:assistant :model]}
+    "Ignored :model under :assistant in config.edn: with :providers, it belongs in a provider entry."
+    {:problem :unknown-key :path [:spar :providers "x" :options :tone]}
+    "Ignored the unknown key :tone under :spar :providers \"x\" :options in config.edn."))
 
 (deftest shown-folders
   (testing "with nothing set, the file shows no ignored folder"

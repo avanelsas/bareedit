@@ -60,11 +60,11 @@
       (let [r (ask c (p/request :config 1 {}))]
         (is (= {:id 1 :status :ok :config {:preset "default"} :problems []}
                (select-keys r [:id :status :config :problems])))
-        (testing "the assistant's settings come without the key, and say whether it is set"
-          (is (= (:provider sp/default-settings) (get-in r [:assistant :provider])))
+        (testing "BareSpar's settings come under :spar, without the key, and say whether it is set"
+          (is (= (:provider sp/default-settings) (get-in r [:spar :provider])))
           (is (= (get-in sp/default-settings [:providers "anthropic" :model])
-                 (get-in r [:assistant :providers "anthropic" :model])))
-          (is (boolean? (get-in r [:assistant :has-key])))))
+                 (get-in r [:spar :providers "anthropic" :model])))
+          (is (boolean? (get-in r [:spar :has-key])))))
       (spit (:config-file *srv*) "{:theme {:preset \"ocean\" :font-size \"big\"}}")
       (let [r (ask c (p/request :config 1 {}))]
         (is (= {:preset "ocean"} (:config r)))
@@ -125,7 +125,7 @@
         (is (= {:id 4 :status :error :message "Unknown recipe: :exploration :dance"} r))
         (is (nil? (p/reply-problems :spar/call r)))))
     (testing "a call keeps to the project by the server's own rule"
-      (let [entry (get-in (ask c (p/request :config 5 {})) [:assistant :providers "anthropic"])
+      (let [entry (get-in (ask c (p/request :config 5 {})) [:spar :providers "anthropic"])
             r (ask c (p/request :spar/call 6 {:assistant :exploration :recipe :talk :provider entry
                                               :parts {:talk [] :result nil :text "Hi" :read {:files ["../secret"]}
                                                       :document "# Exploration\n" :pending []}}))]

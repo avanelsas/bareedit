@@ -56,7 +56,7 @@
     (testing "it is asked for on connecting"
       (is (some #{[:send {:op :config :id 2}]} (:fx r))))
     (let [r2 (run s (reply-to (update r :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
-                              :ok {:config {:preset "ocean" :font-size 14} :assistant {:model "m"}
+                              :ok {:config {:preset "ocean" :font-size 14} :spar {:model "m"}
                                    :problems ["one" "two"]}))]
       (testing "the reply is stored, and each problem is a warning toast"
         (is (= {:preset "ocean" :font-size 14} (get-in r2 [:state :config])))
@@ -65,13 +65,13 @@
         (let [r3 (run (:state r2) [:focus])
               again (fn [problems]
                       (:fx (run (:state r3) (reply-to (update r3 :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
-                                                      :ok {:config {:preset "ocean"} :assistant {:model "m"}
+                                                      :ok {:config {:preset "ocean"} :spar {:model "m"}
                                                            :problems problems}))))]
           (is (some #(= :config (:op (second %))) (:fx r3)))
           (is (= [] (again ["one" "two"])))
           (testing "changed problems show"
             (is (= [[:toast :warning "three"]] (again ["three"]))))))
-      (testing "the assistant's settings are stored with it"
+      (testing "BareSpar's settings, sent under :spar, are stored with it"
         (is (= {:model "m"} (get-in r2 [:state :assistant-settings])))))
     (testing "a page that carries the look still asks, for the assistant's settings"
       (let [r4 (run steps/initial-state [:page-config {:preset "ocean"}] [:connected])]

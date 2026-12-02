@@ -17,11 +17,13 @@ the command's options and the keys may still change.
 
 ### Changed
 
-- **The assistant's settings name providers.** `:assistant` now holds `:providers`, a map of
-  named entries, each with its `:adapter`, `:model`, `:key-env`, `:options` and `:prices`,
-  and `:provider`, the entry in use. Changing `:provider` switches the model from the next
-  call. The old keys directly under `:assistant` are still read, as the entry
-  `"anthropic"`, with a warning to move them.
+- **BareSpar's settings are under `:spar`, and name providers.** BareSpar is the name of the
+  assistants. Its settings move from `:assistant` to `:spar`, which holds `:providers`, a
+  map of named entries, each with its `:adapter`, `:model`, `:key-env`, `:options` and
+  `:prices`, and `:provider`, the entry in use. Changing `:provider` switches the model
+  from the next call. Until 0.8.0, `:assistant` is still read, with a warning to rename it,
+  and so are its old keys, such as `:model` and `:effort`, as the entry `"anthropic"`, with
+  a warning to move them.
 - **Each reply shows who answered.** The pane shows the model that answered, the call's
   options and where the call went, and the cost line adds up each reply at the prices of
   its own call. It says when the cost is partial.

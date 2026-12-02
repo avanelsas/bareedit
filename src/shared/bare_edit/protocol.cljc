@@ -109,7 +109,7 @@
     :interrupt   {:request {:eval :int}                                   :reply #{}}
     :completions {:request {:prefix :string :ns :ns}                      :reply #{:candidates}}
     :lookup      {:request {:path :string :sym :string :ns :ns}           :reply #{:info}}
-    :config      {:request {}                                             :reply #{:config :assistant :problems}}
+    :config      {:request {}                                             :reply #{:config :spar :problems}}
     :read-settings {:request {}                                           :reply #{:text :version}}
     :save-settings {:request {:text :string :version :version}            :reply #{:version}}
     :project     {:request {}                                             :reply #{:name}

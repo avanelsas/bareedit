@@ -1,8 +1,8 @@
 (ns bare-edit.spar.request-test
   "Tests building the requests to the model from the recipes and the parts of a call."
-  (:require [bare-edit.config :as config]
-            [bare-edit.spar.anthropic :as anthropic]
+  (:require [bare-edit.spar.anthropic :as anthropic]
             [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.plan :as plan]
@@ -40,7 +40,7 @@
 
 (def ^:private entry
   "The default provider entry, as a call carries it."
-  (get-in (config/check nil) [:assistant :providers "anthropic"]))
+  (get-in spar-config/defaults [:providers "anthropic"]))
 
 (defn- build
   "The request for a call of `assistant` in the role `role` with `parts`, as the server builds it.

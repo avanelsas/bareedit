@@ -50,10 +50,10 @@
   (config/check (config/read-file config-file)))
 
 (defmethod handle :config [ctx {:keys [id]}]
-  (let [{:keys [config assistant problems]} (settings-now ctx)]
-    (p/reply id :ok {:config    config
-                     :assistant (assoc assistant :has-key (spar/key-ready? (getenv ctx) (get-in assistant [:providers (:provider assistant)])))
-                     :problems  (mapv config/problem-text problems)})))
+  (let [{:keys [config spar problems]} (settings-now ctx)]
+    (p/reply id :ok {:config   config
+                     :spar     (assoc spar :has-key (spar/key-ready? (getenv ctx) (get-in spar [:providers (:provider spar)])))
+                     :problems (mapv config/problem-text problems)})))
 
 (defn- settings-place
   "The folder and the name of the settings file `config-file`, as `[folder name]`."
@@ -112,7 +112,7 @@
                                      (when (= :absent conflict) " It no longer exists.")))))))
 
 (defmethod handle :git/changes [{:keys [root] :as ctx} {:keys [id]}]
-  (let [never-send (:never-send (:assistant (settings-now ctx)))
+  (let [never-send (:never-send (:spar (settings-now ctx)))
         {:keys [unavailable] :as found} (files/changes root #(privacy/never-send never-send %))]
     (if unavailable
       (p/failure id :unavailable unavailable)
@@ -196,7 +196,7 @@
   [{:keys [root channel reply!] :as ctx}]
   (let [checked (settings-now ctx)]
     {:page     channel
-     :settings (:assistant checked)
+     :settings (:spar checked)
      :reply!   (fn [id status extra] (reply! (p/reply id status extra)))
      :event!   (fn [kind m] (reply! (p/event kind m)))
      :resolve  #(paths/resolve-in root %)

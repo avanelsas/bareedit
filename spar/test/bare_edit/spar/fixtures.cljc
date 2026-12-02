@@ -15,7 +15,7 @@
    :prices     {"m" {:input 4.0 :output 20.0}}})
 
 (def settings
-  "The assistant's settings as the server sends them, with [[entry]] in use."
+  "BareSpar's settings as the server sends them, with [[entry]] in use."
   {:provider   "anthropic"
    :providers  {"anthropic" entry}
    :never-send (:never-send sp/default-settings)
