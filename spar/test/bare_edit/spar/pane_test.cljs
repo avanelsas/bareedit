@@ -4,6 +4,7 @@
   (:require [bare-edit.editor :as editor]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
+            [bare-edit.spar-host]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.fixtures :as fixtures]
             [bare-edit.spar.pane :as pane]
@@ -47,7 +48,7 @@
 (def ^:private started
   "A connected state with an exploration just started."
   (:state (run (assoc steps/initial-state :spar {:settings fixtures/settings} :paths ["notes/idea.md"])
-               [:connected] [:command {:id :start-exploration}] [:answer :start])))
+               [:connected] [:command {:id :spar/start-exploration}] [:answer :start])))
 
 (def ^:private suggestion
   "A suggestion that adds the idea to its section, as the model writes it."
@@ -56,7 +57,7 @@
 (defn- streaming
   "The result of sending `text` from the state `s`, with a move and some text arrived."
   [s text]
-  (let [r (run s [:assistant-send text])
+  (let [r (run s [:spar/send text])
         id (:id (request-of r :spar/call))]
     (assoc (run (:state r)
                 (message (p/event :spar/move {:call id :move "restate"}))
@@ -77,7 +78,7 @@
 (defn- answered
   "The state after a bare `yes` from the state `s`, which also goes to the model, and its reply."
   [s]
-  (let [r (run s [:assistant-send "yes"])
+  (let [r (run s [:spar/send "yes"])
         req (request-of r :spar/call)]
     (:state (run (:state r) (message (p/reply (:id req) :ok {:value {:move "ask" :text "Who?" :suggestion nil}
                                                              :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
@@ -110,7 +111,7 @@
       (is (= [:note :note :said :reply :note] (map :row rows)))
       (is (= :unplaced (get-in (last rows) [:note :kind])))))
   (testing "a bare yes is noted after the reply, then goes on as the next turn"
-    (let [rows (pane/transcript (session/of (:state (run (replied started) [:assistant-send "yes"]))))]
+    (let [rows (pane/transcript (session/of (:state (run (replied started) [:spar/send "yes"]))))]
       (is (= [:said :reply :note :said :reply] (take-last 5 (map :row rows))))
       (is (= {:kind :accepted :ids [1]} (dissoc (:note (nth rows (- (count rows) 3))) :t)))
       (is (:streaming? (last rows))))))
@@ -144,18 +145,18 @@
         (is (str/includes? (text line) "(yes/no)"))
         (is (str/includes? (text line) "\"Cards.\""))
         ((:on-click (second (first (with-class line :span "id")))) nil)
-        (is (= [:assistant-goto 1] (last @events)))))
+        (is (= [:spar/goto 1] (last @events)))))
     (testing "the move shows as a label in capitals, then the model, the options and where the call went"
       (is (= "RESTATE" (first (filter string? (first (with-class h :div "move"))))))
       (is (= "m · 1h · high · api.anthropic.com" (text (with-class h :span "via")))))
     (testing "the bar's controls"
       ((:on-click (second (first (with-class h :span "pending")))) nil)
-      (is (= [:assistant-do {:control :pending}] (last @events)))
+      (is (= [:spar/do {:control :pending}] (last @events)))
       ((:on-click (second (first (elements (with-class h :div "spar-bar") :x-button)))) nil)
-      (is (= [:assistant-minimize] (last @events))))))
+      (is (= [:spar/minimize] (last @events))))))
 
 (deftest a-minimized-pane
-  (let [h (page/page (:state (run started [:assistant-minimize])) (fn [_]))]
+  (let [h (page/page (:state (run started [:spar/minimize])) (fn [_]))]
     (testing "the pane takes no room and its split cannot be dragged, but the bar stays"
       (let [split (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane))))]
         (is (= "100" (:position split)))
@@ -174,7 +175,7 @@
 
 (deftest the-input-box
   (let [events (atom [])
-        h (page/page (:state (run started [:assistant-draft "one\ntwo"])) #(swap! events conj %))
+        h (page/page (:state (run started [:spar/draft "one\ntwo"])) #(swap! events conj %))
         box (second (first (elements h :x-text-area)))
         key (fn [k shift?] (let [prevented (atom false)]
                              ((:on-keydown box) #js {:key k :shiftKey shift? :preventDefault #(reset! prevented true)})
@@ -183,7 +184,7 @@
       (is (= 2 (:rows box))))
     (testing "Enter submits, and Shift-Enter is left to the box"
       (is (key "Enter" false))
-      (is (= [:assistant-submit] (last @events)))
+      (is (= [:spar/submit] (last @events)))
       (is (not (key "Enter" true))))
     (testing "Escape with no reply running is left to the page"
       (is (not (key "Escape" false))))))
@@ -192,30 +193,30 @@
 
 (deftest the-pane-steps
   (testing "submitting empties the box and handles its text"
-    (let [r (run started [:assistant-draft "read notes/idea.md"] [:assistant-submit])]
+    (let [r (run started [:spar/draft "read notes/idea.md"] [:spar/submit])]
       (is (= "" (get-in r [:state :spar :pane :draft])))
       (is (= :reads (:kind (last (get-in r [:state :spar :session :notes])))))))
   (testing "a control with its meaning does what the typed word does"
     (is (= {:kind :pending :ids []}
-           (dissoc (last (get-in (run started [:assistant-do {:control :pending}]) [:state :spar :session :notes])) :t))))
+           (dissoc (last (get-in (run started [:spar/do {:control :pending}]) [:state :spar :session :notes])) :t))))
   (testing "exit ends the pane with the session"
-    (is (nil? (get-in (run started [:command {:id :exit-exploration}]) [:state :spar :pane]))))
+    (is (nil? (get-in (run started [:command {:id :spar/exit-exploration}]) [:state :spar :pane]))))
   (testing "a line sent from elsewhere leaves the draft alone"
-    (is (= "half" (get-in (run started [:assistant-draft "half"] [:assistant-send "pending"])
+    (is (= "half" (get-in (run started [:spar/draft "half"] [:spar/send "pending"])
                           [:state :spar :pane :draft]))))
   (testing "the up arrow in an empty box brings back the last message"
     (let [s (replied started)]
-      (is (= "Hi" (get-in (run s [:assistant-recall]) [:state :spar :pane :draft])))))
+      (is (= "Hi" (get-in (run s [:spar/recall]) [:state :spar :pane :draft])))))
   (testing "minimizing and restoring keep the height the pane was dragged to"
-    (let [s (:state (run started [:assistant-position 40] [:assistant-minimize] [:assistant-minimize]))]
+    (let [s (:state (run started [:spar/position 40] [:spar/minimize] [:spar/minimize]))]
       (is (= 40 (get-in s [:spar :pane :position])))
       (is (false? (get-in s [:spar :pane :minimized?])))))
   (testing "a suggestion's change unfolds and folds"
-    (is (= #{3} (get-in (run started [:assistant-unfold 3]) [:state :spar :pane :unfolded])))
-    (is (= #{} (get-in (run started [:assistant-unfold 3] [:assistant-unfold 3]) [:state :spar :pane :unfolded]))))
+    (is (= #{3} (get-in (run started [:spar/unfold 3]) [:state :spar :pane :unfolded])))
+    (is (= #{} (get-in (run started [:spar/unfold 3] [:spar/unfold 3]) [:state :spar :pane :unfolded]))))
   (testing "going to a suggestion shows the document at its line"
     (let [s (:state (run (replied started) [:open-file "notes/idea.md"]))
-          r (run s [:assistant-goto 1])]
+          r (run s [:spar/goto 1])]
       (is (= "docs/exploration.md" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
       (is (= [:goto 4] (last (:fx r)))))))
 
@@ -229,7 +230,7 @@
       (is (= (:from m) (:to m)))
       (is (= "\"Cards.\"" (:text m))))
     (testing "once accepted, it shows nothing"
-      (is (empty? (session/marks (session/of (:state (run s [:assistant-send "yes"]))) :document))))
+      (is (empty? (session/marks (session/of (:state (run s [:spar/send "yes"]))) :document))))
     (testing "an edit that touches it makes it stale, at the point it moved to, with the reason"
       (let [id (session/buffer-id s)
             old (get-in s [:buffers id :state])
@@ -250,7 +251,7 @@
         edited (editor/with-edits old [[0 0 (apply str (repeat 30 "\n"))] [(dec at) (inc at) "Z"]])
         s2 (:state (run s [:editor-state old edited]))
         [stale] (session/marks (session/of s2) :document)
-        r (run s2 [:assistant-goto 1])]
+        r (run s2 [:spar/goto 1])]
     (is (= :stale (:status stale)))
     (is (= [:goto (inc (count (filter #{"\n"} (subs (editor/text edited) 0 (:from stale)))))]
            (last (:fx r))))))
@@ -259,15 +260,15 @@
   (let [s (replied started)
         call (get-in s [:spar :session :last-sent :call])
         events (atom [])
-        h (page/page (:state (run s [:assistant-send "request"])) #(swap! events conj %))]
+        h (page/page (:state (run s [:spar/send "request"])) #(swap! events conj %))]
     (testing "the note names the call whose request was sent last, and the pane shows it"
       (is (= {:kind :request :call call}
-             (dissoc (last (get-in (run s [:assistant-send "request"]) [:state :spar :session :notes])) :t)))
+             (dissoc (last (get-in (run s [:spar/send "request"]) [:state :spar :session :notes])) :t)))
       (is (str/includes? (text (with-class h :div "request")) "{}")))
     (testing "before any call has ended, there is nothing to show"
-      (is (= :no-request (:kind (last (get-in (run started [:assistant-send "request"]) [:state :spar :session :notes]))))))
+      (is (= :no-request (:kind (last (get-in (run started [:spar/send "request"]) [:state :spar :session :notes]))))))
     (testing "an earlier call's request is no longer kept"
-      (is (str/includes? (text (page/page (assoc-in (:state (run s [:assistant-send "request"]))
+      (is (str/includes? (text (page/page (assoc-in (:state (run s [:spar/send "request"]))
                                                     [:spar :session :last-sent :call] 999)
                                           (fn [_])))
                          "no longer kept")))))
@@ -289,7 +290,7 @@
         ((:on-click (second fold)) nil)
         (let [[e] @events
               h2 (page/page (:state (run s e)) (fn [_]))]
-          (is (= [:assistant-unfold [:why (:id req)]] e))
+          (is (= [:spar/unfold [:why (:id req)]] e))
           (is (str/includes? (text (with-class h2 :div "detail")) why))
           (is (str/includes? (text h2) "Show less")))))))
 
@@ -322,7 +323,7 @@
   "The state after a whole-document review of the state `s`, which made `points`.
   When `end?` is false, the review is still running."
   [s points end?]
-  (let [r (run s [:command {:id :review-document}])
+  (let [r (run s [:command {:id :spar/review-document}])
         req (request-of r :spar/call)
         events (for [pt points] (message (p/event :spar/point {:call (:id req) :point pt})))]
     (:state (apply run (:state r)
@@ -377,7 +378,7 @@
     (is (string? (get pane/warning-words kind)) (str kind))))
 
 (deftest the-design-principles-of-an-exploration
-  (let [shown (text (page/page (:state (run started [:assistant-send "principles"])) (fn [_])))]
+  (let [shown (text (page/page (:state (run started [:spar/send "principles"])) (fn [_])))]
     (testing "each with what to watch for in an exploration, and the practices of an exploration"
       (is (str/includes? shown "and what to watch for in an exploration:"))
       (is (str/includes? shown "Watch for an assumption left unsaid."))
@@ -392,7 +393,7 @@
         id (session/buffer-id s)
         old (get-in s [:buffers id :state])
         s2 (:state (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]
-                        [:command {:id :review-changes}]))]
+                        [:command {:id :spar/review-changes}]))]
     (is (str/includes? (text (with-class (page/page s2 (fn [_])) :div "points")) "REVIEW · changes since review 1"))))
 
 (deftest the-cost-line-in-the-bar
@@ -419,7 +420,7 @@
       (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated" :file :document} (pane/awaiting (session/of s))))
       (is (= "#1 Add to The idea as first stated: type yes or no" (pane/awaiting-text (pane/awaiting (session/of s))))))
     (testing "nothing, once it is answered"
-      (is (nil? (pane/awaiting (session/of (:state (run s [:assistant-send "yes"])))))))
+      (is (nil? (pane/awaiting (session/of (:state (run s [:spar/send "yes"])))))))
     (testing "the open points of a review that has ended"
       (let [a (session/of (reviewed (answered s)
                                     [(point "Simplicity" "Assumptions" "- A.") (point "Tension" "Tensions" "- T.")]
@@ -435,13 +436,13 @@
         (is (= "yes or no, or type to talk" (:placeholder (second (first (elements h :x-text-area))))))))))
 
 (deftest a-call-that-waits
-  (let [r (run started [:assistant-send "Hi"])
+  (let [r (run started [:spar/send "Hi"])
         h (page/page (:state r) (fn [_]))]
     (testing "before anything arrives, the transcript says the model is thinking"
       (is (= "Thinking …" (text (with-class h :div "waiting"))))
       (is (seq (elements (with-class h :div "waiting") :x-spinner))))
     (testing "the bar shows it too, also when the pane is minimized"
-      (let [hm (page/page (:state (run (:state r) [:assistant-minimize])) (fn [_]))]
+      (let [hm (page/page (:state (run (:state r) [:spar/minimize])) (fn [_]))]
         (is (seq (elements (with-class hm :span "busy") :x-spinner)))
         (is (= "thinking" (text (with-class hm :span "busy"))))))
     (testing "once text arrives, the text shows instead"
@@ -450,7 +451,7 @@
         (is (empty? (with-class h2 :div "waiting")))))))
 
 (deftest a-start-that-did-not-continue-says-why
-  (let [s (assoc steps/initial-state :questions [{:kind :new-document :assistant :spec :path "docs/spec.md"
+  (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md"
                                                   :passed-over "notes/idea.md"}])
         h (page/page s (fn [_]))]
     (is (str/includes? (text (first (elements h :x-modal)))

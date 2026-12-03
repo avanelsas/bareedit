@@ -6,7 +6,7 @@
             [bare-edit.keys :as keys]
             [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]
-            [bare-edit.spar.steps]
+            [bare-edit.spar-host]
             [bare-edit.steps :as steps]
             [clojure.test :refer [deftest is testing]]))
 

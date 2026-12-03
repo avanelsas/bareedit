@@ -75,12 +75,12 @@
       :rename
       (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
 
-      :new-document
+      :spar/new-document
       (path-dialog (assistants/start-title (:assistant question)) "Start" :start question
                    (steps/question-problem s question) dispatch
                    (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
-      :experiment
+      :spar/experiment
       (pane/experiment-dialog (session/of s) (:experiment question) #(dispatch [:answer %]))
 
       nil)))
@@ -582,7 +582,7 @@
        ;; the pane takes no room
        [:x-split-pane {:class (if open? "editor-split" "editor-split closed") :orientation "vertical"
                        :position (if open? (str position) "100") :disabled (not open?)
-                       :on-x-split-pane-resize-end (fn [^js e] (dispatch [:assistant-position (.. e -detail -position)]))}
+                       :on-x-split-pane-resize-end (fn [^js e] (dispatch [:spar/position (.. e -detail -position)]))}
         [:div {:slot "start" :class "editor-area"}
          ;; the tab bar shows even with no tabs, so its line meets the results bar's
          [:x-tabs {:class "bar" :value (str active) :label "Open files"

@@ -22,9 +22,16 @@
             [bare-edit.search :as search]
             [bare-edit.settings :as settings]
             [bare-edit.spar.assistants :as assistants]
-            [bare-edit.spar-host :as spar-host]
-            [bare-edit.spar.session :as session]
             [clojure.string :as str]))
+
+(defn spar-name?
+  "Whether `k` is a keyword in the `spar` namespace, which names what is BareSpar's.
+  BareSpar's events, commands, questions and requests are named so, and the editor hands
+  each to BareSpar as an event, see [[step]]."
+  [k]
+  (and (keyword? k) (= "spar" (namespace k))))
+
+(declare step)
 
 (def initial-state
   "The state when the page loads, before the connection opens.
@@ -177,7 +184,7 @@
   a tab. Its own path is fine, and renames nothing."
   [s {:keys [kind buffer path]}]
   (or (model/path-problem path)
-      (when (and (= :new-document kind)
+      (when (and (= :spar/new-document kind)
                  (let [to (model/normalize-path path)]
                    (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))))
         "A file with that path exists. Choose another, or open it and start again to continue it.")
@@ -191,15 +198,13 @@
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
   The buffers keep their text, their unsaved changes and their undo history. When `to`
   is in another language, such as `.md` renamed to `.clj`, their editor states change to
-  it, see [[bare-edit.model/language-of]]. What the rename means to the assistant's
-  session, the session decides, see [[bare-edit.spar.session/renamed]]."
+  it, see [[bare-edit.model/language-of]]."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
                            (and (:state b) (not= language (model/language-of from)))
                            (update :state editor/with-language language)))]
-    (-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
-        (session/updated session/renamed from to))))
+    (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))))
 
 (defn busy?
   "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.
@@ -233,10 +238,10 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :new-document :assistant assistant :path path}` asks for the path of a new
+  - `{:kind :spar/new-document :assistant assistant :path path}` asks for the path of a new
     document of the assistant `assistant`, of the kind it is bound to, see
     [[bare-edit.spar.assistants/assistants]].
-  - `{:kind :experiment :experiment id}` asks whether to run the experiment `id` of the
+  - `{:kind :spar/experiment :experiment id}` asks whether to run the experiment `id` of the
     assistant session, after showing its code.
 
   A question of the same kind about the same buffer and experiment is replaced where it
@@ -547,15 +552,15 @@
     {:id :expand-selection  :group :structure :label "Expand selection"        :keys "Alt-ArrowUp"     :scope :editor :clojure true}
     {:id :shrink-selection  :group :structure :label "Shrink selection"        :keys "Alt-ArrowDown"   :scope :editor :clojure true}]
    (for [a (keys assistants/assistants)]
-     {:id (keyword (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
-   [{:id :review-this          :group :explore :label "Review this"}
-    {:id :what-next            :group :explore :label "What next"}
-    {:id :suggest-next-step    :group :explore :label "Suggest next step"}
-    {:id :review-changes       :group :explore :label "Review changes"}
-    {:id :review-document      :group :explore :label "Review whole document"}
-    {:id :show-principles      :group :explore :label "Show the design principles"}]
+     {:id (keyword "spar" (str "start-" (name a))) :start a :group :explore :label (assistants/start-title a)})
+   [{:id :spar/review-this          :group :explore :label "Review this"}
+    {:id :spar/what-next            :group :explore :label "What next"}
+    {:id :spar/suggest-next-step    :group :explore :label "Suggest next step"}
+    {:id :spar/review-changes       :group :explore :label "Review changes"}
+    {:id :spar/review-document      :group :explore :label "Review whole document"}
+    {:id :spar/show-principles      :group :explore :label "Show the design principles"}]
    (for [a (keys assistants/assistants)]
-     {:id (keyword (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
+     {:id (keyword "spar" (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
    [{:id :open-settings     :group :settings  :label "Open settings"}
     {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
     {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
@@ -563,13 +568,12 @@
 (defn command-dispatch
   "The value [[run-command]] dispatches `command` on.
   It is `::editor` for a command the editor runs, see [[bare-edit.editor/command?]], since
-  all of those run the same way. It is `::start` or `::exit` for a command that starts or
-  ends an assistant, which names its kind. Otherwise it is the command's `:id`."
+  all of those run the same way. It is `::spar` for a command of BareSpar's, whose `:id`
+  is in the `spar` namespace, see [[spar-name?]]. Otherwise it is the command's `:id`."
   [_r command]
   (cond
     (editor/command? (:id command)) ::editor
-    (:start command)                ::start
-    (:exit command)                 ::exit
+    (spar-name? (:id command))      ::spar
     :else                           (:id command)))
 
 (defmulti run-command
@@ -713,8 +717,9 @@
   stores the look and feel and BareSpar's settings, from its `:spar`, and shows each
   problem as a warning toast. An `:interrupt` reply shows its message, if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
   request that holds the browser's own key `:reply-as` is dispatched on it instead, so a
-  reply can go where the request was made for, such as a read for the assistant."
-  (fn [_r req _reply] (or (:reply-as req) (:op req))))
+  reply can go where the request was made for, such as a read for the assistant. A reply
+  whose op or `:reply-as` is in the `spar` namespace is BareSpar's, see [[spar-name?]]."
+  (fn [_r req _reply] (let [k (or (:reply-as req) (:op req))] (if (spar-name? k) ::spar k))))
 
 (defmethod on-reply :default [r _req {:keys [status message]}]
   (cond-> r (not= :ok status) (toast :error message)))
@@ -723,7 +728,7 @@
   ;; the settings are asked for on every refresh, so their problems show only when they change
   (if (= :ok status)
     (reduce #(toast %1 :warning %2)
-            (change r #(-> % (assoc :config config :settings-problems problems) (assoc-in [:spar :settings] spar)))
+            (-> r (change assoc :config config :settings-problems problems) (step [:spar/settings spar]))
             (when (not= problems (:settings-problems s)) problems))
     (toast r :error message)))
 
@@ -795,14 +800,11 @@
 
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
-  It fills in the results entry and records what the reply says about the REPL. What the
-  evaluation means to the assistant's session, the session decides, see
-  [[bare-edit.spar.session/evaluation-ended]]."
+  It fills in the results entry and records what the reply says about the REPL. BareSpar
+  gets `[:spar/evaluated entry reply]`, with the entry filled in, see [[step]]."
   [r path reply]
-  (-> r
-      (fill-entry reply)
-      (change record-repl path reply)
-      (change #(session/updated % session/evaluation-ended (entry-of % (:id reply)) reply))))
+  (let [r (-> r (fill-entry reply) (change record-repl path reply))]
+    (step r [:spar/evaluated (entry-of (:state r) (:id reply)) reply])))
 
 (defmethod on-reply :eval      [r {:keys [path]} reply] (evaluated r path reply))
 (defmethod on-reply :load-file [r {:keys [path]} reply] (evaluated r path reply))
@@ -840,6 +842,7 @@
   (case status
     :ok       (-> r
                   (change rename-buffers from to)
+                  (step [:spar/renamed from to])
                   (send :paths {})
                   (toast :info (str "Renamed " (model/file-name from) " to " (model/file-name to) ".")))
     ;; the read then says what is on disk: changed, or gone
@@ -899,9 +902,10 @@
 
 (defmulti on-event
   "Returns the result `r` after `event`, a message the server sent unasked.
-  It is dispatched on the event's `:event`. `:out` is output that belongs to no
+  It is dispatched on the event's `:event`, and BareSpar's, named in the `spar` namespace,
+  go to it, see [[spar-name?]]. `:out` is output that belongs to no
   evaluation, and goes to the results column. An event nothing handles changes nothing."
-  (fn [_r event] (:event event)))
+  (fn [_r event] (let [k (:event event)] (if (spar-name? k) ::spar k))))
 
 (defmethod on-event :default [r _event] r)
 
@@ -962,8 +966,24 @@
   - `[:find-fold path]` folds the matches of the file `path` in the project search, or
     shows them again.
   - `[:find-edit id]` runs the find command `id`, `:replace-match` or `:replace-all`, with
-    the find bar's query on the active buffer, when the bar searches the file."
-  (fn [_r event] (first event)))
+    the find bar's query on the active buffer, when the bar searches the file.
+
+  An event named in the `spar` namespace is BareSpar's, see [[spar-name?]], and is
+  dispatched as `::spar`: BareSpar's commands come as `[:spar/command command]`, the
+  replies to its requests as `[:spar/reply req reply]`, the server's events for it as
+  `[:spar/event event]`, the answers to its questions as `[:spar/answered question
+  choice]`, and what the editor tells it as `[:spar/renamed from to]`, `[:spar/evaluated
+  entry reply]`, `[:spar/disconnected]`, `[:spar/settings settings]` and `[:spar/observe
+  by]`. Its pane's events are named so as well. The editor defines no `::spar` method:
+  `bare-edit.spar-host`, which joins the editor and BareSpar, defines the one that hands
+  each event to BareSpar."
+  (fn [_r event] (if (spar-name? (first event)) ::spar (first event))))
+
+(defmethod run-command ::spar [r command] (step r [:spar/command command]))
+
+(defmethod on-reply ::spar [r req reply] (step r [:spar/reply req reply]))
+
+(defmethod on-event ::spar [r event] (step r [:spar/event event]))
 
 (defn- reconnect
   "Returns the result `r` with the next try to connect again, or with the page given up.
@@ -993,11 +1013,11 @@
       (change (fn [s] (-> s
                           ;; nothing is known about the REPLs until the next evaluation
                           (assoc :pending {} :repl {})
-                          (session/updated session/ended-running "Disconnected before the reply came.")
                           (update :results (fn [rs] (mapv #(cond-> % (= :running (:status %))
                                                              (assoc :status :unavailable
                                                                     :message "Disconnected before the reply came."))
                                                           rs))))))
+      (step [:spar/disconnected])
       (reconnect)))
 
 (defmethod step :page-config [r [_ config]]
@@ -1075,7 +1095,7 @@
     (cond
       (= to path)                r
       (busy? s path)             (busy-toast r path)
-      (= :absent disk-version)   (change r rename-buffers path to)
+      (= :absent disk-version)   (-> r (change rename-buffers path to) (step [:spar/renamed path to]))
       :else                      (send r :rename {:from path :to to :version disk-version}))))
 
 (defn- new-file
@@ -1090,8 +1110,11 @@
 
 (defmulti answer
   "Returns the result `r` after `choice` answered `question`, which is no longer open.
-  It is dispatched on the question's `:kind`, see [[ask]]."
-  (fn [_r question _choice] (:kind question)))
+  It is dispatched on the question's `:kind`, see [[ask]], and BareSpar's, named in the
+  `spar` namespace, go to it, see [[spar-name?]]."
+  (fn [_r question _choice] (let [k (:kind question)] (if (spar-name? k) ::spar k))))
+
+(defmethod answer ::spar [r question choice] (step r [:spar/answered question choice]))
 
 (defmethod answer :new-file [r {:keys [path]} choice]
   (case choice
@@ -1124,7 +1147,7 @@
       :else (answer (change r update :questions #(vec (rest %))) question choice))))
 
 (defmethod step :question-path [{s :state :as r} [_ text]]
-  (if (#{:new-file :rename :new-document} (:kind (first (:questions s))))
+  (if (#{:new-file :rename :spar/new-document} (:kind (first (:questions s))))
     (change r assoc-in [:questions 0 :path] text)
     r))
 
@@ -1364,15 +1387,13 @@
 
 (defn advance
   "Returns the result `r` after `event`: the [[step]], and what follows from the change.
-  An edit to the exploration document becomes a change of the session, made by the
-  developer when the event is an edit in the editor, and by the disk otherwise, see
-  [[bare-edit.spar.session/observed]], with the texts of [[bare-edit.spar-host/documents]].
-  When the project on disk changed and the find
+  BareSpar then observes the files it watches, as `[:spar/observe by]`, since an edit in
+  the editor is no event of its own: `by` is `:developer` when the event is an edit in the
+  editor, and `:disk` otherwise. When the project on disk changed and the find
   bar shows matches of the project, the project is searched again, so the matches follow
   the disk, see [[disk-moved?]]."
   [{old :state :as r} event]
   (let [{s :state :as r} (-> (step r event)
-                             (change #(session/updated % session/observed (spar-host/documents %)
-                                                       (if (= :editor-state (first event)) :developer :disk))))]
+                             (step [:spar/observe (if (= :editor-state (first event)) :developer :disk)]))]
     (cond-> r
       (and (get-in s [:find :results :found]) (disk-moved? old s)) refresh-project)))

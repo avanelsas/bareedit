@@ -10,7 +10,7 @@
             [bare-edit.render :as render]
             [bare-edit.spar.pane :as pane]
             [bare-edit.spar.session :as session]
-            [bare-edit.spar.steps]
+            [bare-edit.spar-host]
             [bare-edit.steps :as steps]
             [baredom.exports.x-button :as x-button]
             [baredom.exports.x-checkbox :as x-checkbox]

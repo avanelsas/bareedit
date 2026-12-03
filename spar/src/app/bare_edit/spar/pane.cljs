@@ -175,14 +175,14 @@
   and a delete the old text struck through. An experiment shows what it finds out, its
   `:why`: its code shows in the dialog that opens on yes, see [[experiment-dialog]]. Long
   text is folded unless `unfolded?`. A click on the id calls `dispatch` with
-  `[:assistant-goto id]`, and on the fold with `[:assistant-unfold id]`."
+  `[:spar/goto id]`, and on the fold with `[:spar/unfold id]`."
   [a {:keys [id op section file find text why] :as s} unfolded? dispatch]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
         [new new-cut?] (when (#{:add :replace} op) (folded-text "new" text unfolded?))]
     [:div {:class (str "suggestion " (name status))}
      [:div {:class "suggestion-head"}
-      [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:assistant-goto id]))}
+      [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:spar/goto id]))}
        (str "#" id)]
       [:span (str (op-words op) " " (or section file))]
       (when-let [p (:principle s)] [:span {:class "principle"} p])
@@ -193,7 +193,7 @@
      new
      (when (= :run op) [:div {:class "why"} why])
      (when (or old-cut? new-cut? unfolded?)
-       [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold id]))}
+       [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold id]))}
         (if unfolded? "Show less" "Show all")])]))
 
 (defn experiment-dialog
@@ -219,7 +219,7 @@
 (defn- request-view
   "The request body of the call `call`, as indented JSON, from `last-sent`, `{:call :body}`.
   It is folded to [[fold-lines]] lines unless `unfolded?`, and a click on the fold calls
-  `dispatch` with `[:assistant-unfold [:request call]]`. Only the latest request is kept,
+  `dispatch` with `[:spar/unfold [:request call]]`. Only the latest request is kept,
   so for an earlier call it says so instead."
   [last-sent call unfolded? dispatch]
   (if (= call (:call last-sent))
@@ -227,7 +227,7 @@
       [:div
        view
        (when (or cut? unfolded?)
-         [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:request call]]))}
+         [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:request call]]))}
           (if unfolded? "Show less" "Show all")])])
     [:div {:class "request"} "The request of that call is no longer kept."]))
 
@@ -372,13 +372,13 @@
                 (let [open? (contains? unfolded [:why (:call n)])]
                   [:div
                    (when open? [:div {:class "detail"} (:problem (talk/reply-of a (:call n)))])
-                   [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:why (:call n)]]))}
+                   [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:why (:call n)]]))}
                     (if open? "Show less" "Show why")]]))
               (when (= :reviewing (:kind n))
                 (let [open? (contains? unfolded [:asks (:t n)])]
                   [:div
                    (when open? (asks-view (:lens n)))
-                   [:span {:class "fold" :on-click (fn [_] (dispatch [:assistant-unfold [:asks (:t n)]]))}
+                   [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:asks (:t n)]]))}
                     (if open? "Show less" "Show what each asks")]]))
               (when (= :lenses (:kind n))
                 (lenses-view (:lens n)))
@@ -407,13 +407,13 @@
   (let [k (.-key e)]
     (cond
       (and (= "Enter" k) (not (.-shiftKey e)))
-      (do (.preventDefault e) (dispatch [:assistant-submit]))
+      (do (.preventDefault e) (dispatch [:spar/submit]))
 
       (and (= "Escape" k) (talk/running a))
-      (do (.preventDefault e) (dispatch [:assistant-stop]))
+      (do (.preventDefault e) (dispatch [:spar/stop]))
 
       (and (= "ArrowUp" k) (= "" draft))
-      (do (.preventDefault e) (dispatch [:assistant-recall])))))
+      (do (.preventDefault e) (dispatch [:spar/recall])))))
 
 (defn awaiting
   "What the session `a` waits for the developer to answer, as data, or `nil`.
@@ -494,7 +494,7 @@
       [:x-text-area {:class input-class :value (or draft "") :resize "none"
                      :rows (max 1 (min max-rows (count (str/split (or draft "") #"\n" -1))))
                      :placeholder (placeholders (:kind waiting))
-                     :on-x-text-area-input (fn [^js e] (dispatch [:assistant-draft (.. e -detail -value)]))
+                     :on-x-text-area-input (fn [^js e] (dispatch [:spar/draft (.. e -detail -value)]))
                      :on-keydown (fn [e] (on-input-key e a (or draft "") dispatch))}]]]))
 
 (defn- tokens-text
@@ -543,7 +543,7 @@
            (when (assistants/levels? (:kind a))
              (str " · " (:title (threads/level-info (threads/level a (:id (threads/current a))))))))]
      (when-let [path (or (:path a) (:path (:scope (threads/current a))))]
-       [:span {:class "path" :title "Show the file" :on-click (fn [_] (dispatch [:assistant-document]))}
+       [:span {:class "path" :title "Show the file" :on-click (fn [_] (dispatch [:spar/document]))}
         path])
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
@@ -551,9 +551,9 @@
      [:span {:class "fill"}]
      (when (pos? n)
        [:span {:class "pending" :title "List them in the pane"
-               :on-click (fn [_] (dispatch [:assistant-do {:control :pending}]))}
+               :on-click (fn [_] (dispatch [:spar/do {:control :pending}]))}
         (str n " pending")])
      [:span {:class "cost"} (cost-text (talk/usage a) (talk/spent a))]
      [:x-button {:variant "ghost" :size "sm" :title (if minimized? "Restore the pane" "Minimize the pane")
-                 :on-click (fn [_] (dispatch [:assistant-minimize]))}
+                 :on-click (fn [_] (dispatch [:spar/minimize]))}
       (if minimized? "+" "–")]]))

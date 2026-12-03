@@ -5,6 +5,6 @@
 {"spar/src/app/bare_edit/spar/pane.cljs" #{bare-edit.editor}
  "spar/src/app/bare_edit/spar/session.cljs" #{bare-edit.protocol}
  "spar/src/app/bare_edit/spar/steps.cljs" #{bare-edit.editor bare-edit.model bare-edit.protocol bare-edit.steps}
- "spar/test/bare_edit/spar/coding_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
- "spar/test/bare_edit/spar/pane_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.steps}
- "spar/test/bare_edit/spar/steps_test.cljs" #{bare-edit.editor bare-edit.protocol bare-edit.steps}}
+ "spar/test/bare_edit/spar/coding_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.spar-host bare-edit.steps}
+ "spar/test/bare_edit/spar/pane_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.spar-host bare-edit.steps}
+ "spar/test/bare_edit/spar/steps_test.cljs" #{bare-edit.editor bare-edit.protocol bare-edit.spar-host bare-edit.steps}}
