@@ -58,7 +58,7 @@
   "The result of sending `text` from the state `s`, with a move and some text arrived."
   [s text]
   (let [r (run s [:spar/send text])
-        id (:id (request-of r :spar/call))]
+        id (:call (request-of r :spar/call))]
     (assoc (run (:state r)
                 (message (p/event :spar/move {:call id :move "restate"}))
                 (message (p/event :spar/text {:call id :text "So you want cards."})))
@@ -290,7 +290,7 @@
         ((:on-click (second fold)) nil)
         (let [[e] @events
               h2 (page/page (:state (run s e)) (fn [_]))]
-          (is (= [:spar/unfold [:why (:id req)]] e))
+          (is (= [:spar/unfold [:why (:call req)]] e))
           (is (str/includes? (text (with-class h2 :div "detail")) why))
           (is (str/includes? (text h2) "Show less")))))))
 
@@ -325,7 +325,7 @@
   [s points end?]
   (let [r (run s [:command {:id :spar/review-document}])
         req (request-of r :spar/call)
-        events (for [pt points] (message (p/event :spar/point {:call (:id req) :point pt})))]
+        events (for [pt points] (message (p/event :spar/point {:call (:call req) :point pt})))]
     (:state (apply run (:state r)
                    (concat events
                            (when end?
@@ -446,7 +446,7 @@
         (is (seq (elements (with-class hm :span "busy") :x-spinner)))
         (is (= "thinking" (text (with-class hm :span "busy"))))))
     (testing "once text arrives, the text shows instead"
-      (let [id (:id (request-of r :spar/call))
+      (let [id (:call (request-of r :spar/call))
             h2 (page/page (:state (run (:state r) (message (p/event :spar/text {:call id :text "So"})))) (fn [_]))]
         (is (empty? (with-class h2 :div "waiting")))))))
 

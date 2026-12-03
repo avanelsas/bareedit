@@ -229,9 +229,17 @@
     (or (not (steps/connected? s)) (nil? (provider-now s)))
     [:not-connected nil]))
 
+(defn- next-call
+  "The key the next call of BareSpar's gets, in the page state `s`.
+  BareSpar names its calls itself, from 1, for as long as the page lives, so no key is
+  used twice, not even by a later session. The key is `:next-call` of BareSpar's value."
+  [s]
+  (get-in s [:spar :next-call] 1))
+
 (defn- call-model
   "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
-  The call's id is the id of its request, so its events and its reply name it. The call
+  The call's id is BareSpar's own key for it, see [[next-call]], which the request carries
+  as `:call`, so the server names its events with it and its reply's request holds it. The call
   carries the provider entry it goes to, see [[provider-now]], and the server checks it
   against its settings. A recipe that sends the talk sends it from the cut, at the entry's
   talk limit, see [[bare-edit.spar.talk/next-from]]. `parts-of` makes the parts from
@@ -239,16 +247,17 @@
   as a review's `:scope`."
   [{s :state :as r} recipe parts-of extra]
   (let [a (session/of s)
-        id (steps/next-request-id s)
+        id (next-call s)
         provider (provider-now s)
         limit (:talk-limit provider)
         from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
         document (some-> (session/document-state s) editor/text)
         files (talk/files-now (:reads a))]
     (-> r
+        (steps/change assoc-in [:spar :next-call] (inc id))
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
                                   :files files :from from :provider provider}))
-        (steps/send :spar/call {:assistant (:kind a) :recipe recipe :provider provider
+        (steps/send :spar/call {:call id :assistant (:kind a) :recipe recipe :provider provider
                                      :parts (parts-of {:a a :from from :document document :files files
                                                        :provider provider})}))))
 
@@ -405,7 +414,7 @@
         (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now s)))]
           (-> r
               (cond-> (assistants/levels? (:kind a)) (with-thread scope))
-              (add :talk (cond-> {:role :developer :call (steps/next-request-id s) :text text}
+              (add :talk (cond-> {:role :developer :call (next-call s) :text text}
                            scope (assoc :scope scope)))
               (talk-call text scope))))))))
 
@@ -1019,9 +1028,9 @@
       (steps/change session/updated update :scratch dissoc (:id call))
       (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
-(defmethod on-reply :spar/call [r {:keys [id]} {:keys [status message] :as reply}]
+(defmethod on-reply :spar/call [r req {:keys [status message] :as reply}]
   ;; a call refused for an entry the settings no longer give reads the settings again
-  (on-call r {:call id}
+  (on-call r {:call (:call req)}
            (fn [r call]
              (send-queued (cond
                             (= :ok status)       (ended r call reply)

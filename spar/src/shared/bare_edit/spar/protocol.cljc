@@ -26,15 +26,17 @@
 (def ops
   "BareSpar's operations, each with its request keys and their kinds, and its reply keys.
   `:spar/call` asks the model, `:spar/stop` stops a call, and `:spar/scratch-ns` gives the
-  `ns` form of an experiment's scratch namespace."
-  {:spar/call       {:request {:assistant :keyword :recipe :keyword :parts :map :provider :map}
+  `ns` form of an experiment's scratch namespace. A call is named by its `:call`, BareSpar's
+  own key for it, not by the request's id, which is the editor's: its events carry it, and
+  `:spar/stop` names it."
+  {:spar/call       {:request {:call :int :assistant :keyword :recipe :keyword :parts :map :provider :map}
                      :reply #{:value :asked :answered :model :usage :stop-reason :sent}}
    :spar/scratch-ns {:request {:path :string :text :string} :reply #{:ns :form}}
    :spar/stop       {:request {:call :int}                  :reply #{}}})
 
 (def events
   "The events BareSpar's server sends unasked.
-  Each holds the `:call` it belongs to, the id of its `:spar/call` request: `:spar/move`
+  Each holds the `:call` it belongs to, the key its `:spar/call` request names: `:spar/move`
   with `:move`, `:spar/text` with the next piece of `:text`, `:spar/suggestion-follows`,
   `:spar/suggestion` with `:suggestion`, and `:spar/point` with `:point`."
   #{:spar/move :spar/text :spar/suggestion-follows :spar/suggestion :spar/point})

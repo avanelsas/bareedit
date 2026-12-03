@@ -121,12 +121,12 @@
         (is (nil? (p/reply-problems :spar/stop r)))
         (is (nil? (.poll ^java.util.concurrent.LinkedBlockingQueue (:inbox c) 300 java.util.concurrent.TimeUnit/MILLISECONDS)))))
     (testing "and so is one BareSpar refuses, with its reason"
-      (let [r (ask c (p/request :spar/call 4 {:assistant :exploration :recipe :dance :parts {} :provider {}}))]
+      (let [r (ask c (p/request :spar/call 4 {:call 1 :assistant :exploration :recipe :dance :parts {} :provider {}}))]
         (is (= {:id 4 :status :error :message "Unknown recipe: :exploration :dance"} r))
         (is (nil? (p/reply-problems :spar/call r)))))
     (testing "a call keeps to the project by the server's own rule"
       (let [entry (get-in (ask c (p/request :config 5 {})) [:spar :providers "anthropic"])
-            r (ask c (p/request :spar/call 6 {:assistant :exploration :recipe :talk :provider entry
+            r (ask c (p/request :spar/call 6 {:call 2 :assistant :exploration :recipe :talk :provider entry
                                               :parts {:talk [] :result nil :text "Hi" :read {:files ["../secret"]}
                                                       :document "# Exploration\n" :pending []}}))]
         (is (= {:id 6 :status :error :message "Not a file in this project: ../secret"} r))))

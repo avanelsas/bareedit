@@ -8,7 +8,8 @@
   and the editor does not read inside: `:session` is the open session, or none,
   `:pane` how its pane shows, see [[bare-edit.spar.pane/layout]], `:settings` BareSpar's
   settings from the server, and `:privacy-noted?` whether the pane has said what is
-  sent to the model, which it does once per page.
+  sent to the model, which it does once per page, and `:next-call` the key of BareSpar's
+  next call, which it names its calls with.
 
   The session is the map of the facts of [[bare-edit.spar.talk/empty-session]], and also
   `:kind`, the assistant it is, see [[bare-edit.spar.assistants/assistants]], `:path`,

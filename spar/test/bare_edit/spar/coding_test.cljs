@@ -568,7 +568,7 @@
   (let [r (run (coding) [:spar/send "How?"])
         req (request-of r :spar/call)
         edit {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}
-        s (:state (run (:state r) (event (:id req) :spar/suggestion {:suggestion edit})))]
+        s (:state (run (:state r) (event (:call req) :spar/suggestion {:suggestion edit})))]
     (testing "an edit a reply below Code holds anyway is kept unplaced, with a note, and nothing throws"
       (is (= :unplaced (:status (talk/suggestion-status (session/of s) (last (get-in s [:spar :session :suggestions]))))))
       (is (= :not-at-code (:reason (last-note s)))))))
