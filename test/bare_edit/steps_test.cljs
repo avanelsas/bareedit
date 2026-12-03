@@ -72,7 +72,7 @@
           (testing "changed problems show"
             (is (= [[:toast :warning "three"]] (again ["three"]))))))
       (testing "BareSpar's settings, sent under :spar, are stored with it"
-        (is (= {:model "m"} (get-in r2 [:state :assistant-settings])))))
+        (is (= {:model "m"} (get-in r2 [:state :spar :settings])))))
     (testing "a page that carries the look still asks, for the assistant's settings"
       (let [r4 (run steps/initial-state [:page-config {:preset "ocean"}] [:connected])]
         (is (some #(= :config (:op (second %))) (:fx r4)))))))

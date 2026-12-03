@@ -11,6 +11,7 @@
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.pane :as pane]
+            [bare-edit.spar.session :as session]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
@@ -80,7 +81,7 @@
                    (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
       :experiment
-      (pane/experiment-dialog (:assistant s) (:experiment question) #(dispatch [:answer %]))
+      (pane/experiment-dialog (session/of s) (:experiment question) #(dispatch [:answer %]))
 
       nil)))
 
@@ -550,18 +551,17 @@
 (defn page
   "The page, as hiccup, for the state `s`, whose controls call `dispatch` with events.
   It reads the `:paths`, `:expanded`, `:tabs`, `:buffers`, `:active`, `:conn`,
-  `:questions`, `:palette`, `:results`, `:results-open?` and `:config` of `s`, and what
+  `:questions`, `:palette`, `:results`, `:results-open?`, `:config` and `:spar` of `s`, and what
   [[status-bar]] and [[find-bar]] read. Until the
   look and feel arrives, the `x-theme` uses its own preset. The results column is always
   on the page, so the editor never moves; when closed, its pane takes no room. The same
   holds for the assistant pane under the editor, which shows while a session is open
   and not minimized, with its bar below it while a session is open, see
   [[bare-edit.spar.pane]]."
-  [{:keys [tabs buffers active paths expanded conn results-open? config assistant] :as s} dispatch]
+  [{:keys [tabs buffers active paths expanded conn results-open? config spar] :as s} dispatch]
   (let [active-b   (get buffers active)
         fonts      (font-style config)
-        pane-state (:assistant-pane s)
-        pane-open? (boolean (and assistant (not (:minimized? pane-state))))]
+        {:keys [bar? open? position]} (pane/layout spar)]
     [:x-theme {:preset (:preset config) :class "app"}
      [:x-split-pane {:position "22" :class "panes"}
       [:div {:slot "start" :class "files"}
@@ -580,8 +580,8 @@
       [:div {:slot "start" :class "main"}
        ;; the split is always on the page, so the editor never moves; without an open pane
        ;; the pane takes no room
-       [:x-split-pane {:class (if pane-open? "editor-split" "editor-split closed") :orientation "vertical"
-                       :position (if pane-open? (str (:position pane-state)) "100") :disabled (not pane-open?)
+       [:x-split-pane {:class (if open? "editor-split" "editor-split closed") :orientation "vertical"
+                       :position (if open? (str position) "100") :disabled (not open?)
                        :on-x-split-pane-resize-end (fn [^js e] (dispatch [:assistant-position (.. e -detail -position)]))}
         [:div {:slot "start" :class "editor-area"}
          ;; the tab bar shows even with no tabs, so its line meets the results bar's
@@ -601,8 +601,8 @@
           (when (empty? tabs)
             [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
          [:div {:class "slot"} (find-bar s dispatch)]]
-        [:div {:slot "end" :class "spar-pane" :style fonts} (when pane-open? (pane/pane-view s dispatch))]]
-       [:div {:class "slot"} (when assistant (pane/bar-view s dispatch))]]
+        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar dispatch))]]
+       [:div {:class "slot"} (when bar? (pane/bar-view spar dispatch))]]
       [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)
      ;; render matches children by position, so each overlay has a fixed slot and one

@@ -231,7 +231,7 @@
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))
           (.dispatch v #js {:effects (editor/find-effect q)})))
-      (let [marks (if-let [a (:assistant s)]
+      (let [marks (if-let [a (session/of s)]
                     (session/marks a (if (= id (session/buffer-id s)) :document (get-in s [:buffers id :path])))
                     [])]
         (when (not= marks (editor/suggestions-of (.-state v)))

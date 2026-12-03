@@ -43,12 +43,9 @@
   whether the server refuses every change to the project's files. `:repl` holds the
   last thing heard from the REPL of each session kind, see [[record-repl]]. `:unreadable`
   holds the folders the last path list could not read. `:find` is the open find bar, see
-  [[find-defaults]], or `nil`. `:assistant` is the open exploration session, see
-  [[bare-edit.spar.session]], or `nil`, `:assistant-pane` how its pane shows, and
-  `:assistant-settings` BareSpar's settings, from the `:spar` of the server's `:config`
-  reply, or `nil` until they arrive. `:settings-problems` holds the sentences the settings file's problems last gave,
-  so each shows once. `:privacy-noted?` says whether the
-  pane has said what is sent to the model, which it does once per page."
+  [[find-defaults]], or `nil`. `:spar` is BareSpar's value, which the editor stores
+  and BareSpar reads, see [[bare-edit.spar.session]]. `:settings-problems` holds the
+  sentences the settings file's problems last gave, so each shows once."
   {:conn :connecting
    :reconnects 0
    :config nil
@@ -70,11 +67,8 @@
    :results []
    :results-open? true
    :unfolded #{}
-   :assistant nil
-   :assistant-pane nil
-   :assistant-settings nil
-   :settings-problems []
-   :privacy-noted? false})
+   :spar {}
+   :settings-problems []})
 
 (def effect-kinds
   "Every kind of effect a step can return, as the first element of the effect.
@@ -205,7 +199,7 @@
                            (and (:state b) (not= language (model/language-of from)))
                            (update :state editor/with-language language)))]
     (-> (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))
-        (session/renamed from to))))
+        (session/updated session/renamed from to))))
 
 (defn busy?
   "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.
@@ -322,6 +316,11 @@
   A new entry shows it, so the result of a command is never hidden."
   [s]
   (assoc s :results-open? true))
+
+(defn entry-of
+  "The results entry `id` in the state `s`, or `nil` when it is not there."
+  [s id]
+  (some #(when (= id (:id %)) %) (:results s)))
 
 (defn update-entry
   "Returns the state `s` with `f` and `args` applied to the results entry `id`, if it is there."
@@ -724,7 +723,7 @@
   ;; the settings are asked for on every refresh, so their problems show only when they change
   (if (= :ok status)
     (reduce #(toast %1 :warning %2)
-            (change r assoc :config config :assistant-settings spar :settings-problems problems)
+            (change r #(-> % (assoc :config config :settings-problems problems) (assoc-in [:spar :settings] spar)))
             (when (not= problems (:settings-problems s)) problems))
     (toast r :error message)))
 
@@ -800,7 +799,10 @@
   evaluation means to the assistant's session, the session decides, see
   [[bare-edit.spar.session/evaluation-ended]]."
   [r path reply]
-  (-> r (fill-entry reply) (change record-repl path reply) (change session/evaluation-ended reply)))
+  (-> r
+      (fill-entry reply)
+      (change record-repl path reply)
+      (change #(session/updated % session/evaluation-ended (entry-of % (:id reply)) reply))))
 
 (defmethod on-reply :eval      [r {:keys [path]} reply] (evaluated r path reply))
 (defmethod on-reply :load-file [r {:keys [path]} reply] (evaluated r path reply))
@@ -991,7 +993,7 @@
       (change (fn [s] (-> s
                           ;; nothing is known about the REPLs until the next evaluation
                           (assoc :pending {} :repl {})
-                          (session/ended-running "Disconnected before the reply came.")
+                          (session/updated session/ended-running "Disconnected before the reply came.")
                           (update :results (fn [rs] (mapv #(cond-> % (= :running (:status %))
                                                              (assoc :status :unavailable
                                                                     :message "Disconnected before the reply came."))
@@ -1156,7 +1158,7 @@
   (open-at r path line))
 
 (defmethod step :jump-to [{s :state :as r} [_ id]]
-  (let [{:keys [path line]} (some #(when (= id (:id %)) %) (:results s))
+  (let [{:keys [path line]} (entry-of s id)
         open-id             (first (buffer-ids-for s path))]
     (cond
       (nil? path) r
@@ -1370,7 +1372,7 @@
   the disk, see [[disk-moved?]]."
   [{old :state :as r} event]
   (let [{s :state :as r} (-> (step r event)
-                             (change #(session/observed % (spar-host/documents %)
-                                                        (if (= :editor-state (first event)) :developer :disk))))]
+                             (change #(session/updated % session/observed (spar-host/documents %)
+                                                       (if (= :editor-state (first event)) :developer :disk))))]
     (cond-> r
       (and (get-in s [:find :results :found]) (disk-moved? old s)) refresh-project)))
