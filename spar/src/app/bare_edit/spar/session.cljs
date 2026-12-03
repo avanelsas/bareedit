@@ -57,7 +57,7 @@
   (cond-> a
     (and path text (not (contains? (:seen a) path))) (assoc-in [:seen path] text)))
 
-(declare document-state state-of)
+(declare state-of)
 
 (defn file-state
   "The editor state of the file `file` in the state `s`, or `nil`.
@@ -65,7 +65,7 @@
   `:document`, so its changes and suggestions follow it when it is renamed. Any other file,
   such as code in a coding session, is its project path."
   [s file]
-  (if (= :document file) (document-state s) (state-of s file)))
+  (state-of s (if (= :document file) (:path (of s)) file)))
 
 (defn add-fact
   "Returns the session `a` with `fact` added to its list `k`, with the next `:t`."
@@ -73,17 +73,19 @@
   (update a k conj (assoc fact :t (talk/next-t a))))
 
 (defn evaluation-ended
-  "Returns the session `a` after `reply` ended an evaluation.
-  The evaluation is `entry`, the results entry the reply fills, or `nil`. An experiment's, whose entry names
-  the `:experiment` it ran, one of the session's `:runs`, becomes an evaluation fact of
-  its thread, with its result cut, see [[bare-edit.spar.talk/cut]], since the yes
-  that ran it covers sending it, and a note says how it ended. Any other evaluation the
-  developer made, one with an entry, that failed while an assistant whose questions are
-  about code is open, gets a note written by BareSpar that offers to send it, and no
-  call is made. An evaluation with no entry, such as the setup of a scratch namespace, is
-  offered nothing: when it fails, the experiment after it fails too, and says why."
-  [a entry reply]
-  (let [run (when-let [id (:experiment entry)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
+  "Returns the session `a` after the evaluation `e` ended.
+  `e` is BareSpar's evaluation, `{:path :form :text-hash :status :value :out :err
+  :message}`, and `:experiment` for an experiment's run, or `nil` for an evaluation
+  BareEdit kept no entry of. An experiment's, whose
+  `:experiment` is one of the session's `:runs`, becomes an evaluation fact of its
+  thread, with its result cut, see [[bare-edit.spar.talk/cut]], since the yes that ran
+  it covers sending it, and a note says how it ended. Any other evaluation the developer
+  made that failed while an assistant whose questions are about code is open gets a note
+  written by BareSpar that offers to send it, and no call is made. An evaluation with no
+  entry, such as the setup of a scratch namespace, is offered nothing: when it fails, the
+  experiment after it fails too, and says why."
+  [a e]
+  (let [run (when-let [id (:experiment e)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
     (cond
       run
       (-> a
@@ -93,16 +95,16 @@
                                   :suggestion (:suggestion run)
                                   :repl      (bare-edit.protocol/kind-for (:path run))
                                   :path      (:path run)
-                                  :text-hash (:text-hash entry)
-                                  :form      (:form entry)
-                                  :status    (:status reply)
-                                  :value     (some-> (:value reply) talk/cut)
-                                  :out       (some-> (:out reply) talk/cut)
-                                  :err       (some-> (:err reply) talk/cut)
-                                  :message   (:message reply)})
-          (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status reply)}))
+                                  :text-hash (:text-hash e)
+                                  :form      (:form e)
+                                  :status    (:status e)
+                                  :value     (some-> (:value e) talk/cut)
+                                  :out       (some-> (:out e) talk/cut)
+                                  :err       (some-> (:err e) talk/cut)
+                                  :message   (:message e)})
+          (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status e)}))
 
-      (and (assistants/levels? (:kind a)) (= :error (:status reply)) entry (not (:experiment entry)))
+      (and (assistants/levels? (:kind a)) (= :error (:status e)) (not (:experiment e)))
       (add-fact a :notes {:kind :offer-send})
 
       :else a)))
@@ -136,31 +138,25 @@
   [s]
   (buffer-of s (:path (of s))))
 
-(defn document-state
-  "The editor state of the session's document in the state `s`, or `nil`.
-  It is `nil` when no tab holds the document, or while it loads."
-  [s]
-  (state-of s (:path (of s))))
-
-(defn wanted
-  "The files whose texts the session `a` needs to see, as a set.
-  They are each file it has seen, with its document as `:document`, and each code file it
-  has suggestions in, which it watches once a tab holds it, see [[watch-opened]]. BareEdit
-  gives their texts to [[observed]]."
-  [a]
-  (into (set (keys (:seen a))) (filter string? (map :file (:suggestions a)))))
+(defn text-in
+  "The text of the file `file` as the open files `open` hold it, or `nil` when none does.
+  `open` is the view's `{path {:text}}`, see [[bare-edit.spar.steps]]. `file` is a project
+  path, or `:document` for the session `a`'s document, so a change or a suggestion that
+  names `:document` follows it when it is renamed."
+  [a open file]
+  (get-in open [(if (= :document file) (:path a) file) :text]))
 
 (defn- watch-opened
   "Returns the session `a` watching each code file with suggestions that it did not watch.
   Such a file was in no tab when its suggestions came, as after a review of changes. Once
-  `documents` holds its text, its changes are counted from then, and what differs
+  the open files `open` hold its text, its changes are counted from then, and what differs
   from the text the latest call about it saw, by when its suggestions arrived, is a change
   of its own, made by the disk, so its suggestions follow it. A suggestion whose call saw
   another text cannot be followed through that change, so it is lost, a fact, and shows as
   changed, not in a wrong place."
-  [documents a]
+  [open a]
   (reduce (fn [a [file suggs]]
-            (let [now (get-in documents [file :text])]
+            (let [now (text-in a open file)]
               (if (or (nil? now) (contains? (:seen a) file))
                 a
                 (let [text-of (fn [sugg] (get-in (first (filter #(= (:call sugg) (:id %)) (:calls a))) [:code file]))
@@ -179,16 +175,15 @@
 
 (defn observed
   "Returns the session `a` with the latest edit to each file it watches as a change.
-  `documents` holds the text of each file now, `{file {:text}}`, as BareEdit gives them for
-  the files the session [[wanted]], with its document as `:document`. For
+  `open` holds the text of each open file now, `{path {:text}}`, see [[text-in]]. For
   each file of `:seen`, the edit is what turns the text seen into the file's text now, as
-  one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, see
-  [[file-state]]. Nothing changes for a file `documents` lacks, since no tab holds it, or
-  whose text is the one seen. A code file with suggestions that opened since is watched
+  one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, a path or
+  `:document`. Nothing changes for a file `open` lacks, since no tab holds it, or whose
+  text is the one seen. A code file with suggestions that opened since is watched
   from now on, see [[watch-opened]]."
-  [a documents by]
+  [a open by]
   (reduce (fn [a [path seen]]
-            (let [now (get-in documents [path :text])]
+            (let [now (text-in a open path)]
               (if (or (nil? now) (= now seen))
                 a
                 (let [edit (anchors/edit-between seen now)]
@@ -197,7 +192,7 @@
                                              :version (inc (talk/version a))
                                              :by by
                                              :edits [edit]}))))))
-          (watch-opened documents a)
+          (watch-opened open a)
           (sort-by (comp str key) (:seen a))))
 
 (defn ended-running
