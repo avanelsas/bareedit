@@ -14,8 +14,7 @@
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
             [bare-edit.spar.steps :as spar]
-            [bare-edit.steps :as steps]
-            [clojure.string :as str]))
+            [bare-edit.steps :as steps]))
 
 (defonce ^{:private true
            :doc "The text and form ranges of each editor state read so far, by the state.
@@ -155,17 +154,7 @@
       :focus    (update r :fx conj [:focus-assistant])
       (throw (ex-info (str "BareSpar's effect is not known: " (pr-str fx)) {:effect fx})))))
 
-(defn- changed-outside-spar
-  "The keys of the page state other than `:spar` whose values differ from `before` to `after`.
-  BareSpar's step changes only its own value, so a key here is a mistake: compared by
-  identity, a value it did not touch is the same value."
-  [before after]
-  (remove #(or (= :spar %) (identical? (get before %) (get after %)))
-          (distinct (concat (keys before) (keys after)))))
-
-(defmethod steps/step ::steps/spar [r event]
-  ;; BareSpar's step gets the view and no effects, and gives back its value and its effects
-  (let [done (spar/step (assoc r :view (view (:state r)) :fx []) (translated event))]
-    (when-let [ks (seq (changed-outside-spar (:state r) (:state done)))]
-      (throw (ex-info (str "BareSpar changed the editor's " (str/join ", " ks) ".") {:keys ks})))
-    (reduce run-effect (assoc-in r [:state :spar] (get-in done [:state :spar])) (:fx done))))
+(defmethod steps/step ::steps/spar [{s :state :as r} event]
+  ;; BareSpar's step gets three values and gives back its value and its effects
+  (let [done (spar/step {:spar (:spar s) :view (view s) :fx []} (translated event))]
+    (reduce run-effect (assoc-in r [:state :spar] (:spar done)) (:fx done))))

@@ -11,7 +11,6 @@
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.pane :as pane]
-            [bare-edit.spar.session :as session]
             [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
@@ -81,7 +80,7 @@
                    (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
       :spar/experiment
-      (pane/experiment-dialog (session/of s) (:experiment question) #(dispatch [:answer %]))
+      (pane/experiment-dialog (:spar s) (:experiment question) #(dispatch [:answer %]))
 
       nil)))
 

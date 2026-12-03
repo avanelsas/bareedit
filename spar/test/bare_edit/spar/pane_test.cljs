@@ -14,10 +14,15 @@
             [clojure.string :as str]
             [clojure.test :refer [are deftest is testing]]))
 
+(defn- session-of
+  "BareSpar's session in the page state `s`, or `nil` when none is open."
+  [s]
+  (get-in s [:spar :session]))
+
 (defn- document-tab
   "The id of the tab that holds the document of the session in the state `s`, or `nil`."
   [s]
-  (host/tab-of s (:path (session/of s))))
+  (host/tab-of s (:path (session-of s))))
 
 (defn- run
   "The result of running `events` in order, starting from the state `s`."
@@ -93,14 +98,14 @@
 
 (deftest the-rows-of-the-transcript
   (testing "a new session shows its two notes"
-    (is (= [:note :note] (map :row (pane/transcript (session/of started))))))
+    (is (= [:note :note] (map :row (pane/transcript (session-of started))))))
   (testing "the reply that arrives shows after the message, from what arrived"
     (let [rows (pane/transcript (get-in (streaming started "Hi") [:state :spar :session]))]
       (is (= [:note :note :said :reply] (map :row rows)))
       (is (= {:row :reply :move :restate :text "So you want cards." :streaming? true :follows? false}
              (select-keys (last rows) [:row :move :text :streaming? :follows?])))))
   (testing "a reply that ended holds its suggestion, and is no longer streaming"
-    (let [rows (pane/transcript (session/of (replied started)))]
+    (let [rows (pane/transcript (session-of (replied started)))]
       (is (= [:note :note :said :reply] (map :row rows)))
       (is (= [1] (:suggestions (last rows))))
       (is (nil? (:streaming? (last rows))))))
@@ -108,7 +113,7 @@
     (let [{:keys [state call req]} (streaming started "Hi")
           unplaceable {:section "The problem" :op "replace" :find "nowhere" :text "x"}
           rows (pane/transcript
-                (session/of (:state (run state
+                (session-of (:state (run state
                                          (message (p/event :spar/suggestion {:call call :suggestion unplaceable}))
                                          (message (p/reply (:id req) :ok {:value {:move "ask" :text "Why?" :suggestion unplaceable}
                                                                           :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
@@ -116,7 +121,7 @@
       (is (= [:note :note :said :reply :note] (map :row rows)))
       (is (= :unplaced (get-in (last rows) [:note :kind])))))
   (testing "a bare yes is noted after the reply, then goes on as the next turn"
-    (let [rows (pane/transcript (session/of (:state (run (replied started) [:spar/send "yes"]))))]
+    (let [rows (pane/transcript (session-of (:state (run (replied started) [:spar/send "yes"]))))]
       (is (= [:said :reply :note :said :reply] (take-last 5 (map :row rows))))
       (is (= {:kind :accepted :ids [1]} (dissoc (:note (nth rows (- (count rows) 3))) :t)))
       (is (:streaming? (last rows))))))
@@ -229,20 +234,25 @@
 
 (deftest the-marks-in-the-document
   (let [s (replied started)
-        [m] (session/marks (session/of s) :document)]
+        [m] (session/marks (session-of s) :document)]
     (testing "a pending suggestion shows where it would go"
       (is (= {:id 1 :op :add :status :pending} (select-keys m [:id :op :status])))
       (is (= (:from m) (:to m)))
       (is (= "\"Cards.\"" (:text m))))
+    (testing "a tab of the document shows the document's marks, and any other tab none"
+      (let [path (:path (session-of s))]
+        (is (= [m] (pane/marks (:spar s) path)))
+        (is (empty? (pane/marks (:spar s) "notes/idea.md")))
+        (is (empty? (pane/marks {} path)) "without a session")))
     (testing "once accepted, it shows nothing"
-      (is (empty? (session/marks (session/of (:state (run s [:spar/send "yes"]))) :document))))
+      (is (empty? (session/marks (session-of (:state (run s [:spar/send "yes"]))) :document))))
     (testing "an edit that touches it makes it stale, at the point it moved to, with the reason"
       (let [id (document-tab s)
             old (get-in s [:buffers id :state])
             doc (editor/text old)
             at (:from m)
             edited (editor/with-edits old [[(dec at) (inc at) "X"]])
-            [stale] (session/marks (session/of (:state (run s [:editor-state old edited]))) :document)]
+            [stale] (session/marks (session-of (:state (run s [:editor-state old edited]))) :document)]
         (is (str/includes? doc "stated\n\n"))
         (is (= :stale (:status stale)))
         (is (= "#1 is stale: your edit changed this text." (:why stale)))))))
@@ -251,11 +261,11 @@
   (let [s (replied started)
         id (document-tab s)
         old (get-in s [:buffers id :state])
-        at (:from (first (session/marks (session/of s) :document)))
+        at (:from (first (session/marks (session-of s) :document)))
         ;; many lines above it, then an edit across it
         edited (editor/with-edits old [[0 0 (apply str (repeat 30 "\n"))] [(dec at) (inc at) "Z"]])
         s2 (:state (run s [:editor-state old edited]))
-        [stale] (session/marks (session/of s2) :document)
+        [stale] (session/marks (session-of s2) :document)
         r (run s2 [:spar/goto 1])]
     (is (= :stale (:status stale)))
     (is (= [:goto (inc (count (filter #{"\n"} (subs (editor/text edited) 0 (:from stale)))))]
@@ -420,14 +430,14 @@
 (deftest what-the-pane-waits-for
   (let [s (replied started)]
     (testing "nothing, before anything was suggested"
-      (is (nil? (pane/awaiting (session/of started)))))
+      (is (nil? (pane/awaiting (session-of started)))))
     (testing "an answer to the suggestion of the latest reply"
-      (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated" :file :document} (pane/awaiting (session/of s))))
-      (is (= "#1 Add to The idea as first stated: type yes or no" (pane/awaiting-text (pane/awaiting (session/of s))))))
+      (is (= {:kind :suggestion :id 1 :op :add :section "The idea as first stated" :file :document} (pane/awaiting (session-of s))))
+      (is (= "#1 Add to The idea as first stated: type yes or no" (pane/awaiting-text (pane/awaiting (session-of s))))))
     (testing "nothing, once it is answered"
-      (is (nil? (pane/awaiting (session/of (:state (run s [:spar/send "yes"])))))))
+      (is (nil? (pane/awaiting (session-of (:state (run s [:spar/send "yes"])))))))
     (testing "the open points of a review that has ended"
-      (let [a (session/of (reviewed (answered s)
+      (let [a (session-of (reviewed (answered s)
                                     [(point "Simplicity" "Assumptions" "- A.") (point "Tension" "Tensions" "- T.")]
                                     true))]
         (is (= {:kind :points :ids [2 3]} (pane/awaiting a)))
