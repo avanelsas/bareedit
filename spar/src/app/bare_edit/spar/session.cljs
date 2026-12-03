@@ -20,8 +20,7 @@
   the request body of the latest call that ended, and `:queued`, a message that waits
   for the running reply to end. Only the facts are history. The rest is kept for a
   short time and may be replaced."
-  (:require [bare-edit.protocol]
-            [bare-edit.spar.anchors :as anchors]
+  (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.talk :as talk]))
@@ -74,7 +73,7 @@
 
 (defn evaluation-ended
   "Returns the session `a` after the evaluation `e` ended.
-  `e` is BareSpar's evaluation, `{:path :form :text-hash :status :value :out :err
+  `e` is BareSpar's evaluation, `{:path :repl :form :text-hash :status :value :out :err
   :message}`, and `:experiment` for an experiment's run, or `nil` for an evaluation
   BareEdit kept no entry of. An experiment's, whose
   `:experiment` is one of the session's `:runs`, becomes an evaluation fact of its
@@ -93,7 +92,7 @@
                                   :thread    (:thread run)
                                   :source    :experiment
                                   :suggestion (:suggestion run)
-                                  :repl      (bare-edit.protocol/kind-for (:path run))
+                                  :repl      (:repl e)
                                   :path      (:path run)
                                   :text-hash (:text-hash e)
                                   :form      (:form e)

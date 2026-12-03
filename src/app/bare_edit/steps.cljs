@@ -177,22 +177,31 @@
   [s path]
   (keep (fn [[id b]] (when (= path (:path b)) id)) (:buffers s)))
 
+(def path-questions
+  "The kinds of question whose `:path` the developer types, see [[ask]]."
+  #{:new-file :rename :spar/new-document})
+
 (defn question-problem
   "Why the path typed in `question`, the first in the state `s`, cannot be used, or `nil`.
   The answer is a sentence. A new file's path must pass [[bare-edit.model/path-problem]].
   A rename's must too, and it must not name another file in the project or a file open in
-  a tab. Its own path is fine, and renames nothing."
-  [s {:keys [kind buffer path]}]
+  a tab. Its own path is fine, and renames nothing. A new document's must not exist. A
+  question that names a `:language` takes only a path of a file in that language, see
+  [[bare-edit.model/language-of]]."
+  [s {:keys [kind buffer path language]}]
   (or (model/path-problem path)
-      (when (and (= :spar/new-document kind)
-                 (let [to (model/normalize-path path)]
-                   (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))))
-        "A file with that path exists. Choose another, or open it and start again to continue it.")
-      (when (= :rename kind)
-        (let [to (model/normalize-path path)]
-          (when (not= to (get-in s [:buffers buffer :path]))
-            (cond (some #{to} (:paths s))       "A file with that path exists."
-                  (seq (buffer-ids-for s to))   "That file is open in a tab."))))))
+      (let [to (model/normalize-path path)]
+        (or (when (and language (not= language (model/language-of to)))
+              (str "The file must be " (str/capitalize (name language)) "."))
+            (case kind
+              :spar/new-document
+              (when (or (some #{to} (:paths s)) (seq (buffer-ids-for s to)))
+                "A file with that path exists. Choose another, or open it and start again to continue it.")
+              :rename
+              (when (not= to (get-in s [:buffers buffer :path]))
+                (cond (some #{to} (:paths s))       "A file with that path exists."
+                      (seq (buffer-ids-for s to))   "That file is open in a tab."))
+              nil)))))
 
 (defn- rename-buffers
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
@@ -238,9 +247,9 @@
   - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
   - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
     starting from its own.
-  - `{:kind :spar/new-document :assistant assistant :path path}` asks for the path of a new
-    document of the assistant `assistant`, of the kind it is bound to, see
-    [[bare-edit.spar.assistants/assistants]].
+  - `{:kind :spar/new-document :assistant assistant :path path :language language}` asks
+    for the path of a new document in `language` of the assistant `assistant`, of the kind
+    it is bound to, see [[bare-edit.spar.assistants/assistants]].
   - `{:kind :spar/experiment :experiment id}` asks whether to run the experiment `id` of the
     assistant session, after showing its code.
 
@@ -1112,19 +1121,21 @@
 (defmulti answer
   "Returns the result `r` after `choice` answered `question`, which is no longer open.
   It is dispatched on the question's `:kind`, see [[ask]], and BareSpar's, named in the
-  `spar` namespace, go to it, see [[spar-name?]]."
+  `spar` namespace, go to it, see [[spar-name?]]. The `:path` of a question in
+  [[path-questions]] comes in the form the path list uses, see
+  [[bare-edit.model/normalize-path]]."
   (fn [_r question _choice] (let [k (:kind question)] (if (spar-name? k) ::spar k))))
 
 (defmethod answer ::spar [r question choice] (step r [:spar/answered question choice]))
 
 (defmethod answer :new-file [r {:keys [path]} choice]
   (case choice
-    :create (new-file r (model/normalize-path path))
+    :create (new-file r path)
     :cancel r))
 
 (defmethod answer :rename [r {:keys [buffer path]} choice]
   (case choice
-    :rename (rename-file r buffer (model/normalize-path path))
+    :rename (rename-file r buffer path)
     :cancel r))
 
 (defmethod answer :close [r {:keys [buffer]} choice]
@@ -1145,10 +1156,13 @@
       (nil? question) r
       ;; a path with a problem keeps its question open
       (and (#{:create :rename :start} choice) (question-problem s question)) r
-      :else (answer (change r update :questions #(vec (rest %))) question choice))))
+      ;; a typed path is answered in the form the path list uses, once for every dialog
+      :else (answer (change r update :questions #(vec (rest %)))
+                    (cond-> question (path-questions (:kind question)) (update :path model/normalize-path))
+                    choice))))
 
 (defmethod step :question-path [{s :state :as r} [_ text]]
-  (if (#{:new-file :rename :spar/new-document} (:kind (first (:questions s))))
+  (if (path-questions (:kind (first (:questions s))))
     (change r assoc-in [:questions 0 :path] text)
     r))
 

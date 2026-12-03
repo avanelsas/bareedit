@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **A BareSpar document is Markdown.** The dialog that names a new exploration, spec or
+  plan asks for a path that ends with `.md`, and says the file must be Markdown for any
+  other.
+
 ## [0.7.0] - 2026-12-02
 
 The assistants are BareSpar now, with their own folder, settings key and name, and they can

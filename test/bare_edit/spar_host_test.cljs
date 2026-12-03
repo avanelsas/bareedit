@@ -27,9 +27,10 @@
 
 (deftest the-open-files
   (let [{:keys [open]} (host/view state)]
-    (testing "each loaded file of the project once, with its text, language and form ranges"
+    (testing "each loaded file of the project once, with its text, language, REPL and form ranges"
       (is (= #{"src/a.clj" "notes.md"} (set (keys open))))
-      (is (= {:text "(def a 1)(def b 2)" :language :clojure :forms [[0 9] [9 18]]} (get open "src/a.clj"))))
+      (is (= {:text "(def a 1)(def b 2)" :language :clojure :repl :clj :forms [[0 9] [9 18]]} (get open "src/a.clj")))
+      (is (nil? (get-in open ["notes.md" :repl])) "a file no REPL evaluates"))
     (testing "of two buffers on one path, the one with the lowest id"
       (is (= "(def a 1)(def b 2)" (get-in open ["src/a.clj" :text]))))
     (testing "the settings file and a file still loading are left out"
@@ -46,7 +47,7 @@
 
 (deftest the-latest-evaluation
   (testing "the newest that ended, in BareSpar's keys only"
-    (is (= {:path "src/a.clj" :form "(+ 1 2)" :status :ok :value "3" :text-hash 42}
+    (is (= {:path "src/a.clj" :repl :clj :form "(+ 1 2)" :status :ok :value "3" :text-hash 42}
            (:last-evaluation (host/view state)))))
   (testing "none while the only one runs"
     (is (nil? (:last-evaluation (host/view (assoc state :results [(first (:results state))])))))))
