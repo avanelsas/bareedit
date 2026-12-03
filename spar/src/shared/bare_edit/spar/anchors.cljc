@@ -302,3 +302,15 @@
                        (update :ids conj (:id suggestion))
                        (assoc :last range)))))]
     (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last))))
+
+(defn apply-edits
+  "The text `doc` with `edits` made, as [[edits-for]] returns them.
+  Each edit is `[from to inserted]`, in the coordinates of `doc`, in order and not
+  overlapping. The editor makes the same edits in its tab as one change, and a test of
+  BareEdit's checks that the two texts agree."
+  [doc edits]
+  (let [[out end] (reduce (fn [[out at] [from to inserted]]
+                            [(str out (subs doc at from) inserted) to])
+                          ["" 0]
+                          edits)]
+    (str out (subs doc end))))

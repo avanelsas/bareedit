@@ -175,3 +175,12 @@
     (testing "an addition after code inside the form goes on the next line"
       (is (= [12 12 "\n  ;; why"] (anchors/edit-for code {:op :add :find "[x]" :text "  ;; why"} [9 12] :clojure))))))
 
+
+(deftest making-edits-in-a-text
+  (testing "each edit replaces its range, in the coordinates of the text before"
+    (is (= "a X c Y" (anchors/apply-edits "a b c d" [[2 3 "X"] [6 7 "Y"]]))))
+  (testing "an insertion and a deletion"
+    (is (= "ab-c" (anchors/apply-edits "abc" [[2 2 "-"]])))
+    (is (= "ac" (anchors/apply-edits "abc" [[1 2 ""]]))))
+  (testing "no edits leave the text"
+    (is (= "abc" (anchors/apply-edits "abc" [])))))

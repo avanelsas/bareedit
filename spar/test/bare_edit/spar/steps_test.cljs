@@ -3,7 +3,7 @@
   The model's events and replies are written here, as the server sends them."
   (:require [bare-edit.editor :as editor]
             [bare-edit.protocol :as p]
-            [bare-edit.spar-host]
+            [bare-edit.spar-host :as host]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.fixtures :as fixtures]
@@ -13,6 +13,11 @@
             [bare-edit.steps :as steps]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
+
+(defn- document-tab
+  "The id of the tab that holds the document of the session in the state `s`, or `nil`."
+  [s]
+  (host/tab-of s (:path (session/of s))))
 
 (defn- run
   "The result of running `events` in order, starting from the state `s`.
@@ -62,7 +67,7 @@
 (defn- document
   "The text of the session's document in the state `s`."
   [s]
-  (editor/text (get-in s [:buffers (session/buffer-id s) :state])))
+  (editor/text (get-in s [:buffers (document-tab s) :state])))
 
 (def ^:private idea
   "A suggestion that adds the developer's idea to its section, as the model writes it."
@@ -303,7 +308,7 @@
   (let [accepted (answered (:state (replied (:state (started connected)) "Hi" idea)) "yes")
         s (:state (replied accepted "Shorter?"
                            {:section "The idea as first stated" :op "replace" :find "Flashcards" :text "Cards"}))
-        id (session/buffer-id s)
+        id (document-tab s)
         old (get-in s [:buffers id :state])
         edited (editor/replaced old (str/replace (document s) "Flashcards" "Flashcardz"))
         s2 (:state (run s [:editor-state old edited]))
@@ -420,7 +425,7 @@
         (is (nil? (request-of r2 :spar/call)))
         (is (= {:kind :no-changes} (last-note (:state r2))))))
     (testing "after an edit, the diff since the last review is sent"
-      (let [id (session/buffer-id s)
+      (let [id (document-tab s)
             old (get-in s [:buffers id :state])
             edited (editor/replaced old (str (document s) "\nMore.\n"))
             req2 (request-of (run s [:editor-state old edited] [:command {:id :spar/review-changes}]) :spar/call)]
@@ -483,7 +488,7 @@
         s2 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
     (testing "the session follows its document to the new path"
       (is (= "docs/idea-talk.md" (get-in s2 [:spar :session :path])))
-      (is (some? (get-in s2 [:buffers (session/buffer-id s2) :state]))))
+      (is (some? (get-in s2 [:buffers (document-tab s2) :state]))))
     (testing "a suggestion is still accepted into it"
       (let [s3 (:state (run s2 [:spar/send "yes"]))]
         (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:spar :session :notes]))))))

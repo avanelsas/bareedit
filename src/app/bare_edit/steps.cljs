@@ -1256,9 +1256,10 @@
 (defn open-at
   "Returns the result `r` with `path` in the active tab and the cursor at `line`.
   A file that still loads keeps the line as its buffer's `:goto`, and the cursor moves
-  there once it has loaded, see [[loaded-gotos]]."
+  there once it has loaded, see [[loaded-gotos]]. Of two tabs on one path, it is the one
+  with the lowest id."
   [{s :state :as r} path line]
-  (if-let [id (first (buffer-ids-for s path))]
+  (if-let [id (first (sort (buffer-ids-for s path)))]
     (if (get-in s [:buffers id :loading?])
       (change r #(-> % (assoc :active id) (assoc-in [:buffers id :goto] line)))
       (-> r (change assoc :active id) (update :fx conj [:goto line])))
