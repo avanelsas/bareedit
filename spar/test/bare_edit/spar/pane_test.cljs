@@ -451,7 +451,7 @@
         (is (empty? (with-class h2 :div "waiting")))))))
 
 (deftest a-start-that-did-not-continue-says-why
-  (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md"
+  (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md" :language :markdown
                                                   :passed-over "notes/idea.md"}])
         h (page/page s (fn [_]))]
     (is (str/includes? (text (first (elements h :x-modal)))

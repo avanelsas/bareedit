@@ -10,6 +10,7 @@
   forms, never as the editor's states, and decides for itself what it needs of them."
   (:require [bare-edit.editor :as editor]
             [bare-edit.model :as model]
+            [bare-edit.protocol :as p]
             [bare-edit.spar.steps :as spar]
             [bare-edit.steps :as steps]))
 
@@ -31,13 +32,15 @@
         v)))
 
 (defn- open-files
-  "The open files of the state `s`, as `{path {:text :language :forms}}`.
+  "The open files of the state `s`, as `{path {:text :language :repl :forms}}`.
+  `:repl` is the REPL that evaluates the file, `:clj` or `:cljs`, or `nil` for one that
+  is not evaluated, see [[bare-edit.protocol/kind-for]].
   Each loaded buffer of a project path is there once. Of two buffers on one path, the one
   with the lowest id is taken."
   [s]
   (reduce (fn [m [_ {:keys [path state]}]]
             (if (and (string? path) state (not (contains? m path)))
-              (assoc m path (assoc (read-state state) :language (model/language-of path)))
+              (assoc m path (assoc (read-state state) :language (model/language-of path) :repl (p/kind-for path)))
               m))
           {}
           (sort-by key (:buffers s))))
@@ -53,13 +56,16 @@
 
 (defn evaluation
   "The results entry `entry` of an evaluation as BareSpar's evaluation, or `nil` without one.
-  It is `{:path :form :text-hash :status :value :out :err :message}`, and `:experiment` for
-  an experiment's run, so BareSpar does not see how the results column is made.
+  It is `{:path :repl :form :text-hash :status :value :out :err :message}`, and
+  `:experiment` for an experiment's run, so BareSpar does not see how the results column
+  is made. `:repl` is the REPL that evaluated it, see [[bare-edit.protocol/kind-for]].
   `:text-hash` is the `hash` of the file's text when it was evaluated. BareSpar hashes
   an open file's text with the same `hash` to tell whether the evaluation is older than
   the file."
   [entry]
-  (some-> entry (select-keys [:path :form :text-hash :status :value :out :err :message :experiment])))
+  (some-> entry
+          (select-keys [:path :form :text-hash :status :value :out :err :message :experiment])
+          (assoc :repl (p/kind-for (:path entry)))))
 
 (defn view
   "The editor in the state `s` as BareSpar sees it, a value.

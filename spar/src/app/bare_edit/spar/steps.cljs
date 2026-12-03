@@ -38,8 +38,6 @@
   [[bare-edit.spar.talk]]. A note is data, see [[bare-edit.spar.notes]]. Nothing
   here touches the page or the socket."
   (:require [bare-edit.editor :as editor]
-            [bare-edit.model :as model]
-            [bare-edit.protocol :as p]
             [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.diff :as diff]
@@ -184,8 +182,8 @@
   namespace, so they stay there until the page reloads."
   [{s :state :as r}]
   (let [id (session/buffer-id s)
-        scratch (distinct (for [{:keys [ns path]} (:runs (session/of s))
-                                :when (= :clj (p/kind-for path))]
+        scratch (distinct (for [{:keys [ns path repl]} (:runs (session/of s))
+                                :when (= :clj repl)]
                             [ns path]))]
     (-> r
         (cond-> (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id))
@@ -482,8 +480,10 @@
         (let [[from] (when-let [from-kind (get-in documents/kinds [document :starts-from])]
                        (open-document v from-kind))
               passed-over (when-not from (:path (open-markdown v)))]
+          ;; a document is Markdown, so the dialog takes a Markdown path only
           (steps/change r steps/ask (cond-> {:kind :spar/new-document :assistant assistant
-                                             :path (get-in documents/kinds [document :default-path])}
+                                             :path (get-in documents/kinds [document :default-path])
+                                             :language :markdown}
                                       from        (assoc :starts-from from)
                                       passed-over (assoc :passed-over passed-over)))))))))
 
@@ -507,24 +507,25 @@
   (start r (:start command)))
 
 (defn- with-made-file
-  "Returns the result `r` with the file `path`, which this step made holding `text`, in its view.
+  "Returns the result `r` with the file `path` this step made, in `language`, in its view.
+  The file holds `text`.
   A view is the editor as the event found it, and a step that makes a file sees it from
   then on, as a database value with the transaction's own writes in it: the view stays
-  the event's, plus what the step did. The file's forms are not known until the editor
+  the event's, plus what the step did. The file is in `language`, evaluated by no REPL,
+  since BareSpar makes documents only, and its forms are not known until the editor
   parses it, so it has none."
-  [r path text]
-  (assoc-in r [:view :open path] {:text text :language (model/language-of path) :forms []}))
+  [r path language text]
+  (assoc-in r [:view :open path] {:text text :language language :repl nil :forms []}))
 
-(defmethod answer :spar/new-document [r {:keys [assistant path starts-from]} choice]
+(defmethod answer :spar/new-document [r {:keys [assistant path language starts-from]} choice]
   (case choice
     :start  (let [document (assistants/document assistant)
-                  path (model/normalize-path path)
                   text (documents/markdown document)
-                  state (editor/new-state text (model/language-of path))
+                  state (editor/new-state text language)
                   r (-> r
                         (steps/change steps/add-buffer {:path path :disk-text "" :disk-version :absent
                                                         :state state})
-                        (with-made-file path text))]
+                        (with-made-file path language text))]
               (-> r
                   (steps/save-buffer (get-in r [:state :active]))
                   (begin assistant path text)
@@ -628,7 +629,7 @@
           fact {:id        (inc (count (:evaluations a)))
                 :thread    (:id (threads/current a))
                 :source    :sent
-                :repl      (p/kind-for (:path entry))
+                :repl      (:repl entry)
                 :path      (:path entry)
                 :text-hash (:text-hash entry)
                 :form      (:form entry)
@@ -1097,7 +1098,8 @@
       (-> r
           (add :decisions {:suggestion (:id sugg) :decision :accepted :version version})
           (note :running-experiment {:id (:id sugg)})
-          (steps/send :spar/scratch-ns {:path file :text text} {:experiment (:id sugg)})))))
+          (steps/send :spar/scratch-ns {:path file :text text}
+                      {:experiment (:id sugg) :repl (get-in v [:open file :repl])})))))
 
 (defn- confirm-experiment
   "Returns the result `r` with a question that shows the code of the experiment `sugg`.
@@ -1136,7 +1138,7 @@
                                           :timeout (:timeout experiment-limits)}
                                    {:kind :eval :path path :line 1 :form (:text sugg)
                                     :text-hash text-hash :experiment (:id sugg)})
-            (add :runs {:suggestion (:id sugg) :ns ns :path path
+            (add :runs {:suggestion (:id sugg) :ns ns :path path :repl (:repl req)
                         :thread (:id (threads/current a))}))))))
 
 (defn- accept-in
@@ -1146,9 +1148,9 @@
   Each of `ready` is `{:suggestion :range}`. Their edits are made in the file's editor
   state, and the session sees that state, so the change is made by the suggestions, not
   by the developer. When no tab holds the file, a note says so and nothing changes."
-  [{s :state :as r} file ready]
+  [{s :state v :view :as r} file ready]
   (if-let [before (session/file-state s file)]
-    (let [language (if (= :document file) :markdown (model/language-of file))
+    (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
           {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready language)
           now (editor/with-edits before edits)
           version (inc (talk/version (session/of s)))
@@ -1271,7 +1273,6 @@
   [{s :state v :view :as r} {:keys [control path] :as meaning}]
   (let [a (session/of s)
         reading (talk/files-now (:reads a))
-        path (some-> path model/normalize-path)
         never (privacy/never-send (get-in s [:spar :settings :never-send]
                                           (:never-send sp/default-settings))
                                   path)]

@@ -23,6 +23,15 @@
   [word]
   (boolean (re-find #"[./]" word)))
 
+(defn normalize-path
+  "The path `path` as the project's path list writes it.
+  It has no spaces around it, no empty parts and no `.` parts, so `./src//a.clj` is
+  `src/a.clj`.
+  BareEdit's own rule for the paths it lists is the same, and a test of BareEdit's checks
+  that the two agree."
+  [path]
+  (str/join "/" (remove #{"" "."} (str/split (str/trim path) #"/"))))
+
 (def ^:private verdicts
   "The words that answer a suggestion, and what each answer is."
   {"yes" :accepted "y" :accepted "no" :rejected "n" :rejected})
@@ -98,7 +107,7 @@
       {:control :advice :id (first (ids more)) :levels true :text text}
 
       (and (#{"read" "forget"} w) (= 1 (count more)) (path? path))
-      {:control (keyword w) :path path}
+      {:control (keyword w) :path (normalize-path path)}
 
       :else {:talk text})))
 

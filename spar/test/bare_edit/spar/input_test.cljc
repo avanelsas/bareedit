@@ -44,7 +44,8 @@
     "files"                   {:control :files}
     "read notes/idea.md"      {:control :read :path "notes/idea.md"}
     "forget README.md"        {:control :forget :path "README.md"}
-    "read notes/Idea.MD"      {:control :read :path "notes/Idea.MD"}))
+    "read notes/Idea.MD"      {:control :read :path "notes/Idea.MD"}
+    "read ./notes//idea.md"   {:control :read :path "notes/idea.md"}))
 
 (deftest talk
   (are [line] (= {:talk line} (input/interpret line {:latest 12}))

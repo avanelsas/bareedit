@@ -105,7 +105,7 @@
 (deftest starting-an-exploration
   (let [r (run connected [:command {:id :spar/start-exploration}])]
     (testing "the path is asked for, starting from the default"
-      (is (= {:kind :spar/new-document :assistant :exploration :path "docs/exploration.md"}
+      (is (= {:kind :spar/new-document :assistant :exploration :path "docs/exploration.md" :language :markdown}
              (first (get-in r [:state :questions]))))))
   (let [{s :state :as r} (started connected)]
     (testing "the template is written to the new file, which opens in a tab"
@@ -123,6 +123,17 @@
                             [:command {:id :spar/start-exploration}]))]
         (testing "and with the exploration still in the open tab, Start continues it"
           (is (= [:continuing] (kinds s2))))))))
+
+(deftest a-typed-path-in-the-form-the-path-list-uses
+  (let [s (:state (run connected [:command {:id :spar/start-exploration}]
+                       [:question-path " ./docs//ideas.md "] [:answer :start]))]
+    (is (= "docs/ideas.md" (get-in s [:spar :session :path])))))
+
+(deftest a-document-that-is-not-markdown
+  (let [s (:state (run connected [:command {:id :spar/start-exploration}] [:question-path "docs/ideas.clj"]))]
+    (is (= "The file must be Markdown." (steps/question-problem s (first (:questions s)))))
+    (testing "the question stays open"
+      (is (seq (:questions (:state (run s [:answer :start]))))))))
 
 (deftest a-path-that-exists
   (let [s (:state (run connected [:command {:id :spar/start-exploration}] [:question-path "docs/old.md"]))]
@@ -149,7 +160,7 @@
     (testing "a Markdown file that is not an exploration is not continued, and the question says which"
       (let [r2 (run (with-open-file connected "notes/idea.md" "# Idea\n") [:command {:id :spar/start-exploration}])]
         (is (nil? (get-in r2 [:state :spar :session])))
-        (is (= {:kind :spar/new-document :assistant :exploration :path "docs/exploration.md" :passed-over "notes/idea.md"}
+        (is (= {:kind :spar/new-document :assistant :exploration :path "docs/exploration.md" :language :markdown :passed-over "notes/idea.md"}
                (first (get-in r2 [:state :questions]))))))))
 
 ;; ── A turn ─────────────────────────────────────────────────────────────
@@ -500,7 +511,7 @@
 (deftest starting-a-spec
   (let [r (run connected [:command {:id :spar/start-spec}])]
     (testing "the path is asked for, starting from the spec's default"
-      (is (= {:kind :spar/new-document :assistant :spec :path "docs/spec.md"} (first (get-in r [:state :questions]))))))
+      (is (= {:kind :spar/new-document :assistant :spec :path "docs/spec.md" :language :markdown} (first (get-in r [:state :questions]))))))
   (let [{s :state} (run connected [:command {:id :spar/start-spec}] [:answer :start])
         req (request-of (run s [:spar/send "A tool for cards."]) :spar/call)]
     (testing "the spec's template is written, and the session is a spec"
@@ -573,7 +584,7 @@
         req (request-of r2 :spar/call)
         a (get-in r2 [:state :spar :session])]
     (testing "Start plan assistant on a spec in the open tab begins a plan from it"
-      (is (= {:kind :spar/new-document :assistant :plan :path "docs/plan.md" :starts-from "docs/old.md"}
+      (is (= {:kind :spar/new-document :assistant :plan :path "docs/plan.md" :language :markdown :starts-from "docs/old.md"}
              (first (get-in r [:state :questions]))))
       (is (= :plan (:kind a)))
       (is (= (documents/markdown :plan) (document (:state r2)))))

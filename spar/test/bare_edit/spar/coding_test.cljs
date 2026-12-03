@@ -562,7 +562,11 @@
                     (is (not= :offer-send (:kind (last-note s4))))))
                 (testing "exit removes the scratch namespace from the REPL"
                   (is (some #(= "(remove-ns 'bareedit.scratch.app.settings)" (:code %))
-                            (keep #(when (= :send (first %)) (second %)) (:fx (run s3 [:command {:id :spar/exit-coding}]))))))))))))))
+                            (keep #(when (= :send (first %)) (second %)) (:fx (run s3 [:command {:id :spar/exit-coding}]))))))))))
+        (testing "with the file's tab closed before the namespace is made, the run keeps its REPL, so exit can remove it"
+          (let [closed (:state (run (:state r) [:close-tab (get-in r [:state :active])]))
+                s2 (:state (run closed (reply-to req :ok {:ns "bareedit.scratch.app.settings" :form "(ns bareedit.scratch.app.settings)"})))]
+            (is (= :clj (:repl (last (get-in s2 [:spar :session :runs])))))))))))
 
 (deftest an-edit-below-code-does-not-break-the-page
   (let [r (run (coding) [:spar/send "How?"])
