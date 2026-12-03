@@ -292,7 +292,8 @@
     (testing "it also goes to the model as the next turn, which hears what became of it"
       (let [req (request-of (run s [:spar/send "yes"]) :spar/call)]
         (is (= "yes" (get-in req [:parts :text])))
-        (is (= {:id 1 :status :accepted} (get-in req [:parts :result])))))
+        (is (= {:id 1 :status :accepted} (get-in req [:parts :result])))
+        (is (= (document s2) (get-in req [:parts :document])) "with the document as the edit made it")))
     (testing "a bare yes with nothing pending is talk"
       (let [s3 (answered s "yes")]
         (is (= "yes" (get-in (request-of (run s3 [:spar/send "yes"]) :spar/call) [:parts :text])))

@@ -76,12 +76,14 @@
   "Returns the page's result `r` after BareSpar's `event`, dispatched on its first element.
   The events are listed in this namespace's docstring. `r` holds `:view`, the editor as
   the event found it, a value BareEdit makes: `{:open :active :paths :connected?
-  :last-evaluation}`, the open files as `{path {:text :language :forms}}`, where `:forms`
-  are the ranges of the top-level forms, the active tab as `{:path :selection [from to]}`,
-  the project's paths, whether the server is connected, and the latest evaluation that
-  ended. BareSpar reads the editor only there. A step sees the editor as it was when its
-  event came, and what it changes itself only as it records it: a file it makes it adds
-  to its own view, see [[with-made-file]], and a text it changes is in its own values."
+  :last-evaluation}`, the open files as `{path {:text :language :repl :forms}}`, where
+  `:forms` are the ranges of the top-level forms, absent from a text the step wrote until
+  the editor parses it, the active tab as
+  `{:path :selection [from to]}`, the project's paths, whether the server is connected, and
+  the latest evaluation that ended. BareSpar reads the editor only there. A step sees the
+  editor as it was when its event came, and what it changes itself only as it records
+  it: a file it makes, or a text it changes, it puts in its own view, see
+  [[with-made-file]] and [[with-written-text]]."
   (fn [_r event] (first event)))
 
 (defmulti run-command
@@ -506,16 +508,24 @@
 (defmethod run-command :start [r command]
   (start r (:start command)))
 
+(defn- with-written-text
+  "Returns the result `r` with the text `text` this step wrote to `path` in its view.
+  A view is the editor as the event found it, and a step sees what it wrote from then on,
+  as a database value with the transaction's own writes in it: the view stays the
+  event's, plus what the step did. What the step reads after it, such as the document a
+  call sends, is then the text the step made. The file's forms are not known until the
+  editor parses the new text, so it has no `:forms`."
+  [r path text]
+  (update-in r [:view :open path] #(-> % (assoc :text text) (dissoc :forms))))
+
 (defn- with-made-file
   "Returns the result `r` with the file `path` this step made, in `language`, in its view.
-  The file holds `text`.
-  A view is the editor as the event found it, and a step that makes a file sees it from
-  then on, as a database value with the transaction's own writes in it: the view stays
-  the event's, plus what the step did. The file is in `language`, evaluated by no REPL,
-  since BareSpar makes documents only, and its forms are not known until the editor
-  parses it, so it has none."
+  The file holds `text`, see [[with-written-text]]. It is evaluated by no REPL, since
+  BareSpar makes documents only."
   [r path language text]
-  (assoc-in r [:view :open path] {:text text :language language :repl nil :forms []}))
+  (-> r
+      (assoc-in [:view :open path] {:language language :repl nil})
+      (with-written-text path text)))
 
 (defmethod answer :spar/new-document [r {:keys [assistant path language starts-from]} choice]
   (case choice
@@ -1153,10 +1163,13 @@
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
           {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready language)
           now (editor/with-edits before edits)
+          text (editor/text now)
           version (inc (talk/version (session/of s)))
+          path (if (= :document file) (:path (session/of s)) file)
           r (-> r
-                (steps/change assoc-in [:buffers (if (= :document file) (session/buffer-id s) (session/buffer-of s file)) :state] now)
-                (steps/change session/updated assoc-in [:seen file] (editor/text now))
+                (steps/change assoc-in [:buffers (session/buffer-of s path) :state] now)
+                (with-written-text path text)
+                (steps/change session/updated assoc-in [:seen file] text)
                 (add :changes {:file file :version version :by ids :edits edits}))]
       (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
         (seq ids)     (note :accepted {:ids ids})
