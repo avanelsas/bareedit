@@ -1,23 +1,38 @@
 (ns bare-edit.spar.steps
-  "What the assistant does on each event, as methods of the page's steps.
-  It adds the methods for its commands, its question, its events and its replies to the
-  multimethods of [[bare-edit.steps]], and two steps of its own:
+  "What the assistant does on each event, as one function, [[step]], of the page's result.
+  BareEdit hands it every event named in the `spar` namespace. Its own commands come as
+  `[:spar/command command]`, see [[run-command]], the replies to its requests as
+  `[:spar/reply req reply]`, see [[on-reply]], the server's events for it as
+  `[:spar/event event]`, see [[on-event]], and the answers to its questions as
+  `[:spar/answered question choice]`, see [[answer]]. The editor tells it what happened
+  to it as events too:
 
-  - `[:assistant-send text]` handles a line typed in the pane: an answer to suggestions,
+  - `[:spar/renamed from to]` a file was renamed, see [[bare-edit.spar.session/renamed]].
+  - `[:spar/evaluated entry reply]` an evaluation ended, filling the results entry
+    `entry`, see [[bare-edit.spar.session/evaluation-ended]].
+  - `[:spar/disconnected]` the server went away, so the running call failed.
+  - `[:spar/settings settings]` BareSpar's settings arrived.
+  - `[:spar/observe by documents]` an event happened, and `documents` holds the texts of
+    the files the session watches now, see [[bare-edit.spar.session/observed]]. `by` is
+    who made any change, `:developer` or `:disk`.
+
+  Its pane sends the rest:
+
+  - `[:spar/send text]` handles a line typed in the pane: an answer to suggestions,
     a control of the pane, or talk for the model, see [[bare-edit.spar.input]]. It
-    reads what the line means now, and does that as `:assistant-do` does.
-  - `[:assistant-do meaning]` does what `meaning` says, a value that
+    reads what the line means now, and does that as `:spar/do` does.
+  - `[:spar/do meaning]` does what `meaning` says, a value that
     [[bare-edit.spar.input/interpret]] returns, such as `{:control :pending}`. A
     control that knows its meaning sends it here, not as text.
-  - `[:assistant-stop]` stops the running reply.
-  - `[:assistant-draft text]` stores the text in the input box, `[:assistant-submit]`
-    empties the box and handles its text as `:assistant-send` does, and
-    `[:assistant-recall]` puts the last message to the model back in an empty box.
-  - `[:assistant-minimize]` minimizes the pane to its bar, or restores it, and
-    `[:assistant-position position]` stores the height the pane was dragged to.
-  - `[:assistant-unfold id]` shows the whole change of the suggestion `id`, or folds it.
-  - `[:assistant-goto id]` shows the suggestion `id` in the document, and
-    `[:assistant-document]` shows the document.
+  - `[:spar/stop]` stops the running reply.
+  - `[:spar/draft text]` stores the text in the input box, `[:spar/submit]`
+    empties the box and handles its text as `:spar/send` does, and
+    `[:spar/recall]` puts the last message to the model back in an empty box.
+  - `[:spar/minimize]` minimizes the pane to its bar, or restores it, and
+    `[:spar/position position]` stores the height the pane was dragged to.
+  - `[:spar/unfold id]` shows the whole change of the suggestion `id`, or folds it.
+  - `[:spar/goto id]` shows the suggestion `id` in the document, and
+    `[:spar/document]` shows the document.
 
   Every step adds facts to the session and computes the rest, see
   [[bare-edit.spar.talk]]. A note is data, see [[bare-edit.spar.notes]]. Nothing
@@ -55,6 +70,60 @@
   `:position` is where the split between the editor and the pane sits, in percent from
   the top."
   {:minimized? false :position 65 :draft "" :unfolded #{}})
+
+;; ── Entry points ───────────────────────────────────────────────────────
+
+(defmulti step
+  "Returns the page's result `r` after BareSpar's `event`, dispatched on its first element.
+  The events are listed in this namespace's docstring."
+  (fn [_r event] (first event)))
+
+(defmulti run-command
+  "Returns the result `r` after BareSpar's `command`.
+  It is dispatched on `:start` or `:exit` for a command that starts or ends an
+  assistant, which names its kind, and otherwise on the command's `:id`."
+  (fn [_r command]
+    (cond (:start command) :start
+          (:exit command)  :exit
+          :else            (:id command))))
+
+(defmulti on-reply
+  "Returns the result `r` after `reply`, which answers BareSpar's request `req`.
+  It is dispatched on the request's `:reply-as`, or else its `:op`."
+  (fn [_r req _reply] (or (:reply-as req) (:op req))))
+
+(defmulti on-event
+  "Returns the result `r` after `event`, which the server sent for one of BareSpar's calls.
+  It is dispatched on the event's `:event`."
+  (fn [_r event] (:event event)))
+
+(defmulti answer
+  "Returns the result `r` after `choice` answered BareSpar's `question`.
+  It is dispatched on the question's `:kind`."
+  (fn [_r question _choice] (:kind question)))
+
+(defmethod step :spar/command [r [_ command]] (run-command r command))
+
+(defmethod step :spar/reply [r [_ req reply]] (on-reply r req reply))
+
+(defmethod step :spar/event [r [_ event]] (on-event r event))
+
+(defmethod step :spar/answered [r [_ question choice]] (answer r question choice))
+
+(defmethod step :spar/renamed [r [_ from to]]
+  (steps/change r session/updated session/renamed from to))
+
+(defmethod step :spar/evaluated [r [_ entry reply]]
+  (steps/change r session/updated session/evaluation-ended entry reply))
+
+(defmethod step :spar/disconnected [r _]
+  (steps/change r session/updated session/ended-running "Disconnected before the reply came."))
+
+(defmethod step :spar/observe [r [_ by documents]]
+  (steps/change r session/updated session/observed documents by))
+
+(defmethod step :spar/settings [r [_ settings]]
+  (steps/change r assoc-in [:spar :settings] settings))
 
 ;; ── Small helpers ──────────────────────────────────────────────────────
 
@@ -99,7 +168,7 @@
   [r]
   (steps/change r #(-> %
                        (update :spar dissoc :session :pane)
-                       (update :questions (fn [qs] (filterv (fn [q] (not= :experiment (:kind q))) qs))))))
+                       (update :questions (fn [qs] (filterv (fn [q] (not= :spar/experiment (:kind q))) qs))))))
 
 (defn- close-session
   "Returns the result `r` with the session ended.
@@ -395,7 +464,7 @@
         (let [[from] (when-let [from-kind (get-in documents/kinds [document :starts-from])]
                        (open-document s from-kind))
               passed-over (when-not from (:path (open-markdown s)))]
-          (steps/change r steps/ask (cond-> {:kind :new-document :assistant assistant
+          (steps/change r steps/ask (cond-> {:kind :spar/new-document :assistant assistant
                                              :path (get-in documents/kinds [document :default-path])}
                                       from        (assoc :starts-from from)
                                       passed-over (assoc :passed-over passed-over)))))))))
@@ -416,10 +485,10 @@
                     (fn [{:keys [files document]}] {:read {:files files} :document document})
                     nil)))))
 
-(defmethod steps/run-command :bare-edit.steps/start [r command]
+(defmethod run-command :start [r command]
   (start r (:start command)))
 
-(defmethod steps/answer :new-document [r {:keys [assistant path starts-from]} choice]
+(defmethod answer :spar/new-document [r {:keys [assistant path starts-from]} choice]
   (case choice
     :start  (let [document (assistants/document assistant)
                   path (model/normalize-path path)
@@ -481,7 +550,7 @@
 (defn- review-changes
   "Returns the result `r` asking the server what changed since the last commit, to review it.
   `word` names the lens, as for [[review-code]]. The review is sent when the changes
-  arrive, see the reply to `:git/changes`."
+  arrive, see the reply to `:git/changes`, `:spar/changes`."
   [{s :state :as r} word]
   (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))]
     (cond
@@ -492,9 +561,9 @@
       (let [[kind values] (cannot-call s)] (note r kind values))
 
       :else
-      (steps/send r :git/changes {} {:lens (:lens lens)}))))
+      (steps/send r :git/changes {} {:lens (:lens lens) :reply-as :spar/changes}))))
 
-(defmethod steps/on-reply :git/changes [{s :state :as r} req {:keys [status message paths diff texts]}]
+(defmethod on-reply :spar/changes [{s :state :as r} req {:keys [status message paths diff texts]}]
   (let [a (session/of s)
         paths (vec paths)]
     (cond
@@ -610,7 +679,7 @@
     (steps/toast r :info (where label))
     (with-session r f)))
 
-(defmethod steps/run-command :suggest-next-step [r command]
+(defmethod run-command :spar/suggest-next-step [r command]
   (with-session-in r document-assistants (:label command) #(say % next-step-words)))
 
 (defn- review
@@ -634,7 +703,7 @@
                       {:scope (name scope) :read {:files files} :document document :diff changes})
                     {:scope scope})))))
 
-(defmethod steps/run-command :review-this [r command]
+(defmethod run-command :spar/review-this [r command]
   (with-session-in r coding-assistants (:label command) #(review-code % nil nil)))
 
 (defn- what-next
@@ -649,10 +718,10 @@
     (let [{:keys [plan spec]} (assistants/document-paths (:kind (session/of s)) documents/kinds)]
       (steps/send r :read {:paths [plan spec] :known {}} {:reply-as :spar/what-next}))))
 
-(defmethod steps/run-command :what-next [r command]
+(defmethod run-command :spar/what-next [r command]
   (with-session-in r coding-assistants (:label command) what-next))
 
-(defmethod steps/on-reply :spar/what-next [{s :state :as r} req {:keys [status files message]}]
+(defmethod on-reply :spar/what-next [{s :state :as r} req {:keys [status files message]}]
   ;; the paths as the request asked for them, so the reply is read against its own question
   (let [[plan spec] (:paths req)
         ;; the plan and the spec as the developer sees them: an open buffer over the disk
@@ -674,10 +743,10 @@
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
                       {:code {plan plan-text} :plan {:path plan :text plan-text}})))))
 
-(defmethod steps/run-command :review-changes [r command]
+(defmethod run-command :spar/review-changes [r command]
   (with-session-in r document-assistants (:label command) #(review % :changes)))
 
-(defmethod steps/run-command :review-document [r command]
+(defmethod run-command :spar/review-document [r command]
   (with-session-in r document-assistants (:label command) #(review % :whole)))
 
 (defn- finish-exit
@@ -717,7 +786,7 @@
                          :pending  (pending-part a)})
                       nil))))))
 
-(defmethod steps/run-command :bare-edit.steps/exit [r command]
+(defmethod run-command :exit [r command]
   (exit-session r (:exit command)))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
@@ -827,16 +896,16 @@
   [r call f & args]
   (steps/change r session/updated #(apply update-in % [:scratch (:id call)] f args)))
 
-(defmethod steps/on-event :spar/move [r event]
+(defmethod on-event :spar/move [r event]
   (on-call r event #(scratch! %1 %2 assoc :move (keyword (:move event)))))
 
-(defmethod steps/on-event :spar/text [r event]
+(defmethod on-event :spar/text [r event]
   (on-call r event #(scratch! %1 %2 update :text str (:text event))))
 
-(defmethod steps/on-event :spar/suggestion-follows [r event]
+(defmethod on-event :spar/suggestion-follows [r event]
   (on-call r event #(scratch! %1 %2 assoc :follows? true)))
 
-(defmethod steps/on-event :spar/suggestion [r event]
+(defmethod on-event :spar/suggestion [r event]
   (on-call r event #(if (contains? (:suggestion event) :code)
                       (add-experiment %1 %2 (:suggestion event))
                       (add-suggestion %1 %2 (:suggestion event) nil))))
@@ -850,7 +919,7 @@
   [r call {:keys [edit find path] :as point}]
   (add-suggestion r call (or edit {:op "point" :find find :text "" :path path}) (select-keys point [:why :point])))
 
-(defmethod steps/on-event :spar/point [r event]
+(defmethod on-event :spar/point [r event]
   (on-call r event #(add-point %1 %2 (:point event))))
 
 ;; ── When a reply ends ──────────────────────────────────────────────────
@@ -950,7 +1019,7 @@
       (steps/change session/updated update :scratch dissoc (:id call))
       (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
-(defmethod steps/on-reply :spar/call [r {:keys [id]} {:keys [status message] :as reply}]
+(defmethod on-reply :spar/call [r {:keys [id]} {:keys [status message] :as reply}]
   ;; a call refused for an entry the settings no longer give reads the settings again
   (on-call r {:call id}
            (fn [r call]
@@ -959,7 +1028,7 @@
                             (= :conflict status) (-> (failed r call message) (steps/send :config {}))
                             :else                (failed r call message))))))
 
-(defmethod steps/on-reply :spar/stop [r _req _reply] r)
+(defmethod on-reply :spar/stop [r _req _reply] r)
 
 ;; ── Answers ────────────────────────────────────────────────────────────
 
@@ -1006,10 +1075,10 @@
   is asked."
   [{s :state :as r} sugg]
   (if (session/state-of s (:file sugg))
-    (steps/change r steps/ask {:kind :experiment :experiment (:id sugg)})
+    (steps/change r steps/ask {:kind :spar/experiment :experiment (:id sugg)})
     (note r :closed {:path (:file sugg) :for :run})))
 
-(defmethod steps/answer :experiment [{s :state :as r} {:keys [experiment]} choice]
+(defmethod answer :spar/experiment [{s :state :as r} {:keys [experiment]} choice]
   (let [a (session/of s)
         sugg (talk/suggestion a experiment)
         status (some->> sugg (talk/suggestion-status a))
@@ -1019,7 +1088,7 @@
       why                (note r :not-answered why)
       :else              (run-experiment r sugg))))
 
-(defmethod steps/on-reply :spar/scratch-ns [{s :state :as r} req {:keys [status message ns form]}]
+(defmethod on-reply :spar/scratch-ns [{s :state :as r} req {:keys [status message ns form]}]
   (let [a (session/of s)
         sugg (talk/suggestion a (:experiment req))
         path (:path req)]
@@ -1208,7 +1277,7 @@
                      (note :forgets {:path path}))
                  (note r :not-reading {:path path})))))
 
-(defmethod steps/run-command :show-principles [{s :state :as r} _]
+(defmethod run-command :spar/show-principles [{s :state :as r} _]
   ;; a note of BareSpar, with no call, so it needs an open session but may come while a reply runs
   (if (session/of s)
     (to-pane (control r {:control :principles}))
@@ -1216,7 +1285,7 @@
 
 ;; ── Typed lines and stop ───────────────────────────────────────────────
 
-(defmethod steps/step :assistant-do [{s :state :as r} [_ meaning]]
+(defmethod step :spar/do [{s :state :as r} [_ meaning]]
   (if (session/of s)
     (cond
       (:talk meaning)     (say r (:talk meaning))
@@ -1225,42 +1294,42 @@
       :else               r)
     r))
 
-(defmethod steps/step :assistant-send [{s :state :as r} [_ text]]
+(defmethod step :spar/send [{s :state :as r} [_ text]]
   (if-let [meaning (when-let [a (session/of s)]
                     (input/interpret text (assoc (talk/input-context a)
                                                  :levels? (assistants/levels? (:kind a)))))]
-    (steps/step r [:assistant-do meaning])
+    (step r [:spar/do meaning])
     r))
 
-(defmethod steps/step :assistant-stop [{s :state :as r} _]
+(defmethod step :spar/stop [{s :state :as r} _]
   (if-let [call (some-> (session/of s) talk/running)]
     (steps/send r :spar/stop {:call (:id call)})
     r))
 
 ;; ── The pane ───────────────────────────────────────────────────────────
 
-(defmethod steps/step :assistant-draft [r [_ text]]
+(defmethod step :spar/draft [r [_ text]]
   (steps/change r assoc-in [:spar :pane :draft] text))
 
-(defmethod steps/step :assistant-submit [{s :state :as r} _]
+(defmethod step :spar/submit [{s :state :as r} _]
   (let [draft (get-in s [:spar :pane :draft])]
     (-> r
         (steps/change assoc-in [:spar :pane :draft] "")
-        (steps/step [:assistant-send draft]))))
+        (step [:spar/send draft]))))
 
-(defmethod steps/step :assistant-recall [{s :state :as r} _]
+(defmethod step :spar/recall [{s :state :as r} _]
   (let [said (last (filter #(= :developer (:role %)) (:talk (session/of s))))]
     (if (and said (= "" (get-in s [:spar :pane :draft])))
       (steps/change r assoc-in [:spar :pane :draft] (:text said))
       r)))
 
-(defmethod steps/step :assistant-minimize [r _]
+(defmethod step :spar/minimize [r _]
   (steps/change r update-in [:spar :pane :minimized?] not))
 
-(defmethod steps/step :assistant-position [r [_ position]]
+(defmethod step :spar/position [r [_ position]]
   (steps/change r assoc-in [:spar :pane :position] position))
 
-(defmethod steps/step :assistant-unfold [r [_ id]]
+(defmethod step :spar/unfold [r [_ id]]
   (steps/change r update-in [:spar :pane :unfolded]
                 #(if (contains? % id) (disj % id) (conj (or % #{}) id))))
 
@@ -1273,14 +1342,14 @@
       line (update :fx conj [:goto line]))
     (steps/step r [:open-file (:path (session/of s))])))
 
-(defmethod steps/step :assistant-document [{s :state :as r} _]
+(defmethod step :spar/document [{s :state :as r} _]
   (let [a (session/of s)]
     (cond
       (:path a) (show-document r nil)
       (some-> (threads/current a) :scope :path) (steps/step r [:open-file (:path (:scope (threads/current a)))])
       :else r)))
 
-(defmethod steps/step :assistant-goto [{s :state :as r} [_ id]]
+(defmethod step :spar/goto [{s :state :as r} [_ id]]
   ;; where its start is now, also for a stale suggestion, as its chip in the file
   (let [a (session/of s)
         sugg (talk/suggestion a id)
