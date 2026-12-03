@@ -61,7 +61,7 @@
 (defn- add
   "Returns the result `r` with `fact` added to the session's list `k`."
   [r k fact]
-  (steps/change r update :assistant session/add-fact k fact))
+  (steps/change r session/updated session/add-fact k fact))
 
 (defn- note
   "Returns the result `r` with a note of the kind `kind` in the pane, holding `values`."
@@ -72,9 +72,9 @@
 (defn- privacy
   "Returns the result `r` with the privacy note, unless the page has shown it already."
   [{s :state :as r}]
-  (if (:privacy-noted? s)
+  (if (get-in s [:spar :privacy-noted?])
     r
-    (-> r (steps/change assoc :privacy-noted? true) (note :privacy))))
+    (-> r (steps/change assoc-in [:spar :privacy-noted?] true) (note :privacy))))
 
 (defn- begin
   "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
@@ -83,8 +83,8 @@
   comes first, once per page."
   [r kind path editor-state]
   (-> r
-      (steps/change session/start kind path (some-> editor-state editor/text))
-      (steps/change assoc :assistant-pane pane-defaults)
+      (steps/change assoc-in [:spar :session] (session/start kind path (some-> editor-state editor/text)))
+      (steps/change assoc-in [:spar :pane] pane-defaults)
       privacy))
 
 (defn- to-pane
@@ -98,7 +98,7 @@
   "Returns the result `r` with the session, its pane and the questions about its experiments gone."
   [r]
   (steps/change r #(-> %
-                       (assoc :assistant nil :assistant-pane nil)
+                       (update :spar dissoc :session :pane)
                        (update :questions (fn [qs] (filterv (fn [q] (not= :experiment (:kind q))) qs))))))
 
 (defn- close-session
@@ -108,7 +108,7 @@
   namespace, so they stay there until the page reloads."
   [{s :state :as r}]
   (let [id (session/buffer-id s)
-        scratch (distinct (for [{:keys [ns path]} (get-in s [:assistant :runs])
+        scratch (distinct (for [{:keys [ns path]} (:runs (session/of s))
                                 :when (= :clj (p/kind-for path))]
                             [ns path]))]
     (-> r
@@ -139,7 +139,7 @@
   "The provider entry that calls go to now, from the server's settings in the state `s`.
   It is the whole entry, as the server resolved it, or `nil` until the settings arrive."
   [s]
-  (let [{:keys [provider providers]} (:assistant-settings s)]
+  (let [{:keys [provider providers]} (get-in s [:spar :settings])]
     (get providers provider)))
 
 (defn- request-of
@@ -154,8 +154,8 @@
   A call needs the server's settings, which arrive with the connection."
   [s]
   (cond
-    (and (assistants/document (get-in s [:assistant :kind])) (nil? (session/document-state s)))
-    [:closed {:path (get-in s [:assistant :path]) :for :talk}]
+    (and (assistants/document (:kind (session/of s))) (nil? (session/document-state s)))
+    [:closed {:path (:path (session/of s)) :for :talk}]
 
     (or (not (steps/connected? s)) (nil? (provider-now s)))
     [:not-connected nil]))
@@ -169,7 +169,7 @@
   `{:a :from :document :files :provider}`, and `extra` holds more keys for the call, such
   as a review's `:scope`."
   [{s :state :as r} recipe parts-of extra]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         id (steps/next-request-id s)
         provider (provider-now s)
         limit (:talk-limit provider)
@@ -226,7 +226,7 @@
   fact is whole when it is added."
   ([r scope] (new-thread r scope nil))
   ([r scope extra]
-   (let [id (inc (count (get-in r [:state :assistant :threads])))]
+   (let [id (inc (count (:threads (session/of (:state r)))))]
      (-> r
          (add :threads (merge extra {:id id :scope scope}))
          (note :new-thread (select-keys scope [:name :path]))))))
@@ -236,7 +236,7 @@
   The current thread goes on when the scope is about the same thing, see
   [[bare-edit.spar.threads/same?]], or when there is no scope. Otherwise a new one starts."
   [r scope]
-  (let [t (threads/current (get-in r [:state :assistant]))]
+  (let [t (threads/current (session/of (:state r)))]
     (if (and t (or (nil? scope) (threads/same? (:scope t) scope)))
       r
       (new-thread r scope))))
@@ -307,12 +307,12 @@
   coding call keeps its `:scope-path` and `:level`, which an experiment it proposes needs,
   see [[add-experiment]]."
   [{s :state :as r} text scope]
-  (if (assistants/levels? (get-in s [:assistant :kind]))
-    (let [a (:assistant s)
+  (if (assistants/levels? (:kind (session/of s)))
+    (let [a (session/of s)
           state (session/state-of s (:path scope))
           code? (= :code (threads/level a (:id (threads/current a))))]
       (-> r
-          (cond-> code? (steps/change update :assistant session/watching (:path scope) (some-> state editor/text)))
+          (cond-> code? (steps/change session/updated session/watching (:path scope) (some-> state editor/text)))
           (call-model :talk #(coding-parts s text scope %)
                       (cond-> {:scope-path (:path scope)
                                :level      (threads/level a (:id (threads/current a)))}
@@ -328,9 +328,9 @@
   says why, see [[cannot-call]]."
   ([r text] (say r text nil))
   ([{s :state :as r} text given-scope]
-  (let [a (:assistant s)]
+  (let [a (session/of s)]
     (if (talk/running a)
-      (steps/change r update :assistant assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
+      (steps/change r session/updated assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
       (if-let [[kind values] (cannot-call s)]
         (note r kind values)
         (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now s)))]
@@ -343,8 +343,8 @@
 (defn- send-queued
   "Returns the result `r` with the waiting message sent, when there is one."
   [{s :state :as r}]
-  (if-let [text (get-in s [:assistant :queued])]
-    (-> r (steps/change assoc-in [:assistant :queued] nil) (say text))
+  (if-let [text (:queued (session/of s))]
+    (-> r (steps/change session/updated assoc :queued nil) (say text))
     r))
 
 ;; ── Commands ───────────────────────────────────────────────────────────
@@ -375,7 +375,7 @@
   Markdown file there, so the dialog can say why it was not continued. With a session
   open, a toast says so."
   [{s :state :as r} assistant]
-  (if-let [open (:assistant s)]
+  (if-let [open (session/of s)]
     (steps/toast r :info (assistants/open-text (:kind open)))
     (let [document (assistants/document assistant)]
       (cond
@@ -406,7 +406,7 @@
   what fills the new document from it, as points. Without, a note says it starts empty."
   [r from]
   (if-not from
-    (note r :starting-empty {:document (assistants/document (get-in r [:state :assistant :kind]))})
+    (note r :starting-empty {:document (assistants/document (:kind (session/of (:state r))))})
     (let [r (-> r
                 (add :reads {:op :read :path from})
                 (note :starting-from {:path from}))]
@@ -466,7 +466,7 @@
       (if-let [[kind values] (cannot-call s)]
         (note r kind values)
         (-> r
-            (steps/change update :assistant session/watching (:path scope) (some-> state editor/text))
+            (steps/change session/updated session/watching (:path scope) (some-> state editor/text))
             (note :reviewing (merge {:lens (:lens lens)} (select-keys scope [:name :path])))
             (call-model :review
                         (fn [{:keys [files]}]
@@ -495,7 +495,7 @@
       (steps/send r :git/changes {} {:lens (:lens lens)}))))
 
 (defmethod steps/on-reply :git/changes [{s :state :as r} req {:keys [status message paths diff texts]}]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         paths (vec paths)]
     (cond
       (nil? a)          r
@@ -507,7 +507,7 @@
             k (:lens req)
             watch (fn [a] (reduce (fn [a p] (session/watching a p (some-> (session/state-of s p) editor/text))) a paths))]
         (-> r
-            (steps/change update :assistant watch)
+            (steps/change session/updated watch)
             (note :reviewing {:lens k :changes (count paths)})
             (call-model :review-changes
                         (fn [{:keys [files]}]
@@ -525,8 +525,8 @@
   has ended, a note says there is nothing to send."
   [{s :state :as r}]
   (if-let [entry (first (filter #(and (= :eval (:kind %)) (not= :running (:status %))) (:results s)))]
-    (let [r (if (threads/current (:assistant s)) r (new-thread r (scope-now s)))
-          a (get-in r [:state :assistant])
+    (let [r (if (threads/current (session/of s)) r (new-thread r (scope-now s)))
+          a (session/of (:state r))
           fact {:id        (inc (count (:evaluations a)))
                 :thread    (:id (threads/current a))
                 :source    :sent
@@ -551,7 +551,7 @@
   selected in its file, to show it. A point that is not in
   code, or whose file is in no tab, gets a note that says why."
   [{s :state :as r} id]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         sugg (talk/suggestion a id)
         file (:file sugg)
         buffer (when (string? file) (session/buffer-of s file))
@@ -580,8 +580,8 @@
   It needs an open session, and no call that runs."
   [s]
   (cond
-    (nil? (:assistant s))           (assistants/nothing-open-text)
-    (talk/running (:assistant s))   "A reply is still running. Wait for it, or stop it with Esc."))
+    (nil? (session/of s))           (assistants/nothing-open-text)
+    (talk/running (session/of s))   "A reply is still running. Wait for it, or stop it with Esc."))
 
 (defn- with-session
   "Returns the result `r` after `f`, or with a toast when the session's commands cannot run.
@@ -606,7 +606,7 @@
   `in` is `{:fits? :where}`, such as [[coding-assistants]]. In another assistant a toast
   says where the command labelled `label` works."
   [{s :state :as r} {:keys [fits? where]} label f]
-  (if (and (:assistant s) (not (fits? (get-in s [:assistant :kind]))))
+  (if (and (session/of s) (not (fits? (:kind (session/of s)))))
     (steps/toast r :info (where label))
     (with-session r f)))
 
@@ -619,7 +619,7 @@
   review yet, it reviews the whole document. When nothing changed since, a note says so
   and nothing is sent."
   [{s :state :as r} scope]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         latest (talk/latest-review a)
         scope (if latest scope :whole)
         base (some->> latest :call (call-of a) :document)
@@ -646,7 +646,7 @@
   [{s :state :as r}]
   (if-let [[kind values] (cannot-call s)]
     (note r kind values)
-    (let [{:keys [plan spec]} (assistants/document-paths (get-in s [:assistant :kind]) documents/kinds)]
+    (let [{:keys [plan spec]} (assistants/document-paths (:kind (session/of s)) documents/kinds)]
       (steps/send r :read {:paths [plan spec] :known {}} {:reply-as :spar/what-next}))))
 
 (defmethod steps/run-command :what-next [r command]
@@ -662,13 +662,13 @@
                      (open-buffers s [plan spec]))
         plan-text (get texts plan)]
     (cond
-      (nil? (:assistant s))           r
+      (nil? (session/of s))           r
       (not= :ok status)               (note r :problem {:message message})
       (nil? plan-text)                (note r :no-plan {:path plan :spec? (contains? texts spec)})
       (empty? (plan/steps plan-text)) (note r :no-steps {:path plan})
       :else
       (-> r
-          (steps/change update :assistant session/watching plan (some-> (session/state-of s plan) editor/text))
+          (steps/change session/updated session/watching plan (some-> (session/state-of s plan) editor/text))
           (note :checking-plan {:path plan})
           (call-model :what-next
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
@@ -685,7 +685,7 @@
   The session closes when nothing is pending. Otherwise the question is a note, see
   [[bare-edit.spar.talk/exit-outcome]]."
   [{s :state :as r}]
-  (let [outcome (talk/exit-outcome (:assistant s))]
+  (let [outcome (talk/exit-outcome (session/of s))]
     (if (= :close outcome)
       (close-session r)
       (note r :exit-question outcome))))
@@ -697,7 +697,7 @@
   [r assistant]
   (with-session r
     (fn [{s :state :as r}]
-      (let [open (get-in s [:assistant :kind])]
+      (let [open (:kind (session/of s))]
         (cond
           (not= assistant open)
           (steps/toast r :info (assistants/open-text open))
@@ -705,7 +705,7 @@
           ;; with no document there is nothing to add to, with no talk there is nothing to
           ;; check, and without a call the exit goes on with what the session holds
           (or (nil? (assistants/document open))
-              (empty? (talk/talk-calls (:assistant s)))
+              (empty? (talk/talk-calls (session/of s)))
               (cannot-call s))
           (finish-exit r)
 
@@ -738,7 +738,7 @@
         path (when code (or (:path value) (first (keys code))))
         text (get code path)
         sugg (assoc (merge (select-keys value [:section :find :text]) (when-let [p (:principle value)] {:principle p}) extra)
-                    :id (inc (count (get-in s [:assistant :suggestions])))
+                    :id (inc (count (:suggestions (session/of s))))
                     :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
                     :file (if code path :document)
                     :version (:version call))
@@ -798,7 +798,7 @@
   file to the model."
   [{s :state :as r} call {:keys [code why]}]
   (let [defined (defines code)
-        [secret pattern] (privacy/named-in code (get-in s [:assistant-settings :never-send]
+        [secret pattern] (privacy/named-in code (get-in s [:spar :settings :never-send]
                                                         (:never-send sp/default-settings)))]
     (cond
       secret
@@ -808,7 +808,7 @@
       (note r :experiment-defines {:name defined :level (:level call)})
 
       :else
-      (add r :suggestions {:id (inc (count (get-in s [:assistant :suggestions])))
+      (add r :suggestions {:id (inc (count (:suggestions (session/of s))))
                            :call (:id call) :source :move :op :run
                            :file (:scope-path call) :text (str code) :why why
                            :warnings (warnings code)
@@ -818,14 +818,14 @@
   "Returns the result `r` after `f` ran with the session's call that `event` names.
   An event for a call the session does not have changes nothing."
   [{s :state :as r} event f]
-  (if-let [call (some-> (:assistant s) (call-of (:call event)))]
+  (if-let [call (some-> (session/of s) (call-of (:call event)))]
     (f r call)
     r))
 
 (defn- scratch!
   "Returns the result `r` with `f` and `args` applied to the scratch of the call `call`."
   [r call f & args]
-  (apply steps/change r update-in [:assistant :scratch (:id call)] f args))
+  (steps/change r session/updated #(apply update-in % [:scratch (:id call)] f args)))
 
 (defmethod steps/on-event :spar/move [r event]
   (on-call r event #(scratch! %1 %2 assoc :move (keyword (:move event)))))
@@ -859,7 +859,7 @@
   "Returns the result `r` with the points of `value` that did not arrive as events added.
   The points of the call `call` arrive in order, so those after the ones it has are new."
   [{s :state :as r} call value]
-  (let [arrived (count (talk/points-of (:assistant s) (:id call)))]
+  (let [arrived (count (talk/points-of (session/of s) (:id call)))]
     (reduce #(add-point %1 call %2) r (drop arrived (:points value)))))
 
 (defmulti ^:private completed
@@ -877,11 +877,11 @@
   (let [id (:id call)
         proposed (or (:suggestion value) (:experiment value))
         r (cond-> r
-            (and proposed (nil? (move-suggestion (get-in r [:state :assistant]) id)))
+            (and proposed (nil? (move-suggestion (session/of (:state r)) id)))
             (#(if (contains? proposed :code)
                 (add-experiment % call proposed)
                 (add-suggestion % call proposed nil))))
-        a (get-in r [:state :assistant])
+        a (session/of (:state r))
         sc (get-in a [:scratch id])]
     (add r :talk {:role :assistant :call id
                   :move (some-> (or (:move value) (:move sc)) keyword)
@@ -894,7 +894,7 @@
   the `:principles` its reply holds, none for a review of code."
   [r call value]
   (let [r (with-points r call value)
-        a (get-in r [:state :assistant])]
+        a (session/of (:state r))]
     (add r :reviews {:id (inc (count (:reviews a))) :call (:id call)
                      :checks (vec (:checks value)) :principles (vec (:principles value))})))
 
@@ -936,8 +936,8 @@
                 stopped (note :stopped))
         (completed call value (true? stopped))
         ;; an exit check may have closed the session
-        (steps/change update :assistant #(some-> % (update :scratch dissoc id)
-                                                 (assoc :last-sent {:call id :body sent}))))))
+        (steps/change session/updated #(-> % (update :scratch dissoc id)
+                                            (assoc :last-sent {:call id :body sent}))))))
 
 (defn- failed
   "Returns the result `r` after the call `call` failed with `message`.
@@ -947,7 +947,7 @@
   (-> r
       (add :replies {:call (:id call) :error message})
       (note :error {:message message})
-      (steps/change update-in [:assistant :scratch] dissoc (:id call))
+      (steps/change session/updated update :scratch dissoc (:id call))
       (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
 (defmethod steps/on-reply :spar/call [r {:keys [id]} {:keys [status message] :as reply}]
@@ -991,7 +991,7 @@
   [{s :state :as r} sugg]
   (let [file (:file sugg)
         state (session/state-of s file)
-        version (talk/version (:assistant s))]
+        version (talk/version (session/of s))]
     (if-not state
       (note r :closed {:path file :for :run})
       (-> r
@@ -1010,7 +1010,7 @@
     (note r :closed {:path (:file sugg) :for :run})))
 
 (defmethod steps/answer :experiment [{s :state :as r} {:keys [experiment]} choice]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         sugg (talk/suggestion a experiment)
         status (some->> sugg (talk/suggestion-status a))
         why (why-not experiment status :run :accepted)]
@@ -1020,7 +1020,7 @@
       :else              (run-experiment r sugg))))
 
 (defmethod steps/on-reply :spar/scratch-ns [{s :state :as r} req {:keys [status message ns form]}]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         sugg (talk/suggestion a (:experiment req))
         path (:path req)]
     (cond
@@ -1051,15 +1051,15 @@
     (let [language (if (= :document file) :markdown (model/language-of file))
           {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready language)
           now (editor/with-edits before edits)
-          version (inc (talk/version (:assistant s)))
+          version (inc (talk/version (session/of s)))
           r (-> r
                 (steps/change assoc-in [:buffers (if (= :document file) (session/buffer-id s) (session/buffer-of s file)) :state] now)
-                (steps/change assoc-in [:assistant :seen file] (editor/text now))
+                (steps/change session/updated assoc-in [:seen file] (editor/text now))
                 (add :changes {:file file :version version :by ids :edits edits}))]
       (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
         (seq ids)     (note :accepted {:ids ids})
         (seq skipped) (note :skipped {:ids skipped})))
-    (note r :closed {:path (if (= :document file) (get-in s [:assistant :path]) file) :for :accept})))
+    (note r :closed {:path (if (= :document file) (:path (session/of s)) file) :for :accept})))
 
 (defn- accept
   "Returns the result `r` with the suggestions `ready` accepted, one change for each file.
@@ -1074,7 +1074,7 @@
   The note says which were rejected, and which were dismissed: a point of a review of code
   has no edit to reject, so answering it with no dismisses it."
   [{s :state :as r} ids]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         version (talk/version a)
         point? (set (keep #(when (= :point (:op %)) (:id %)) (:suggestions a)))
         {points true edits false} (group-by (comp boolean point?) ids)]
@@ -1139,7 +1139,7 @@
   result goes with the next message. An answer with `:exit`, a `discard` after the exit
   question, closes the session after it."
   [{s :state :as r} {:keys [said exit] :as meaning}]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         outcome (answered a meaning)]
     (cond-> (apply-answer r outcome)
       (and said (empty? (:runs outcome)) (not (talk/running a))) (say said)
@@ -1153,10 +1153,10 @@
   Without a thread, one starts about what the open tab shows. Past either end, a note
   says the thread is there already."
   [r step]
-  (let [r (if (threads/current (get-in r [:state :assistant]))
+  (let [r (if (threads/current (session/of (:state r)))
             r
             (new-thread r (scope-now (:state r))))
-        a (get-in r [:state :assistant])
+        a (session/of (:state r))
         thread (threads/current a)
         level (threads/level a (:id thread))]
     (if-let [to (threads/moved level step)]
@@ -1169,10 +1169,10 @@
   "Returns the result `r` after `meaning`, a control of the pane.
   See [[bare-edit.spar.input/parse]] for the controls."
   [{s :state :as r} {:keys [control path] :as meaning}]
-  (let [a (:assistant s)
+  (let [a (session/of s)
         reading (talk/files-now (:reads a))
         path (some-> path model/normalize-path)
-        never (privacy/never-send (get-in s [:assistant-settings :never-send]
+        never (privacy/never-send (get-in s [:spar :settings :never-send]
                                           (:never-send sp/default-settings))
                                   path)]
     (case control
@@ -1210,14 +1210,14 @@
 
 (defmethod steps/run-command :show-principles [{s :state :as r} _]
   ;; a note of BareSpar, with no call, so it needs an open session but may come while a reply runs
-  (if (:assistant s)
+  (if (session/of s)
     (to-pane (control r {:control :principles}))
     (steps/toast r :info (assistants/nothing-open-text))))
 
 ;; ── Typed lines and stop ───────────────────────────────────────────────
 
 (defmethod steps/step :assistant-do [{s :state :as r} [_ meaning]]
-  (if (:assistant s)
+  (if (session/of s)
     (cond
       (:talk meaning)     (say r (:talk meaning))
       (:answer meaning)   (answer-suggestions r meaning)
@@ -1226,42 +1226,42 @@
     r))
 
 (defmethod steps/step :assistant-send [{s :state :as r} [_ text]]
-  (if-let [meaning (when-let [a (:assistant s)]
+  (if-let [meaning (when-let [a (session/of s)]
                     (input/interpret text (assoc (talk/input-context a)
                                                  :levels? (assistants/levels? (:kind a)))))]
     (steps/step r [:assistant-do meaning])
     r))
 
 (defmethod steps/step :assistant-stop [{s :state :as r} _]
-  (if-let [call (some-> (:assistant s) talk/running)]
+  (if-let [call (some-> (session/of s) talk/running)]
     (steps/send r :spar/stop {:call (:id call)})
     r))
 
 ;; ── The pane ───────────────────────────────────────────────────────────
 
 (defmethod steps/step :assistant-draft [r [_ text]]
-  (steps/change r assoc-in [:assistant-pane :draft] text))
+  (steps/change r assoc-in [:spar :pane :draft] text))
 
 (defmethod steps/step :assistant-submit [{s :state :as r} _]
-  (let [draft (get-in s [:assistant-pane :draft])]
+  (let [draft (get-in s [:spar :pane :draft])]
     (-> r
-        (steps/change assoc-in [:assistant-pane :draft] "")
+        (steps/change assoc-in [:spar :pane :draft] "")
         (steps/step [:assistant-send draft]))))
 
 (defmethod steps/step :assistant-recall [{s :state :as r} _]
-  (let [said (last (filter #(= :developer (:role %)) (get-in s [:assistant :talk])))]
-    (if (and said (= "" (get-in s [:assistant-pane :draft])))
-      (steps/change r assoc-in [:assistant-pane :draft] (:text said))
+  (let [said (last (filter #(= :developer (:role %)) (:talk (session/of s))))]
+    (if (and said (= "" (get-in s [:spar :pane :draft])))
+      (steps/change r assoc-in [:spar :pane :draft] (:text said))
       r)))
 
 (defmethod steps/step :assistant-minimize [r _]
-  (steps/change r update-in [:assistant-pane :minimized?] not))
+  (steps/change r update-in [:spar :pane :minimized?] not))
 
 (defmethod steps/step :assistant-position [r [_ position]]
-  (steps/change r assoc-in [:assistant-pane :position] position))
+  (steps/change r assoc-in [:spar :pane :position] position))
 
 (defmethod steps/step :assistant-unfold [r [_ id]]
-  (steps/change r update-in [:assistant-pane :unfolded]
+  (steps/change r update-in [:spar :pane :unfolded]
                 #(if (contains? % id) (disj % id) (conj (or % #{}) id))))
 
 (defn- show-document
@@ -1271,10 +1271,10 @@
   (if-let [id (session/buffer-id s)]
     (cond-> (steps/change r assoc :active id)
       line (update :fx conj [:goto line]))
-    (steps/step r [:open-file (get-in s [:assistant :path])])))
+    (steps/step r [:open-file (:path (session/of s))])))
 
 (defmethod steps/step :assistant-document [{s :state :as r} _]
-  (let [a (:assistant s)]
+  (let [a (session/of s)]
     (cond
       (:path a) (show-document r nil)
       (some-> (threads/current a) :scope :path) (steps/step r [:open-file (:path (:scope (threads/current a)))])
@@ -1282,7 +1282,7 @@
 
 (defmethod steps/step :assistant-goto [{s :state :as r} [_ id]]
   ;; where its start is now, also for a stale suggestion, as its chip in the file
-  (let [a (:assistant s)
+  (let [a (session/of s)
         sugg (talk/suggestion a id)
         path (:file sugg)
         from (some-> sugg (anchors/point-now (talk/changes-of a path)))

@@ -42,16 +42,16 @@
 (defn- kinds
   "The kinds of the notes of the session in the state `s`."
   [s]
-  (mapv :kind (get-in s [:assistant :notes])))
+  (mapv :kind (get-in s [:spar :session :notes])))
 
 (defn- last-note
   "The latest note of the session in the state `s`, without its `:t`."
   [s]
-  (dissoc (last (get-in s [:assistant :notes])) :t))
+  (dissoc (last (get-in s [:spar :session :notes])) :t))
 
 (def ^:private connected
   "A connected state whose project holds two Markdown files."
-  (:state (run (assoc steps/initial-state :assistant-settings fixtures/settings :paths ["notes/idea.md" "docs/old.md"]) [:connected])))
+  (:state (run (assoc steps/initial-state :spar {:settings fixtures/settings} :paths ["notes/idea.md" "docs/old.md"]) [:connected])))
 
 (defn- started
   "The result of starting an exploration on the default path in the state `s`."
@@ -111,7 +111,7 @@
       (is (= (documents/markdown :exploration) (document s)))
       (is (= "docs/exploration.md" (get-in s [:buffers (:active s) :path])))
       (is (= "docs/exploration.md" (:path (request-of r :save))))
-      (is (= :exploration (get-in s [:assistant :kind]))))
+      (is (= :exploration (get-in s [:spar :session :kind]))))
     (testing "the pane says what is sent, then what to do, and nothing is sent to the model"
       (is (= [:privacy :opening] (kinds s)))
       (is (nil? (request-of r :spar/call))))
@@ -141,13 +141,13 @@
         call (request-of r :spar/call)]
     (testing "Start continues the open exploration at once, a note says so, and Where were we? is sent"
       (is (empty? (get-in r [:state :questions])))
-      (is (= "docs/old.md" (get-in r [:state :assistant :path])))
-      (is (= {:kind :continuing :path "docs/old.md"} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
+      (is (= "docs/old.md" (get-in r [:state :spar :session :path])))
+      (is (= {:kind :continuing :path "docs/old.md"} (dissoc (last (get-in r [:state :spar :session :notes])) :t)))
       (is (= asteps/continue-words (get-in call [:parts :text])))
-      (is (= asteps/continue-words (:text (first (get-in r [:state :assistant :talk]))))))
+      (is (= asteps/continue-words (:text (first (get-in r [:state :spar :session :talk]))))))
     (testing "a Markdown file that is not an exploration is not continued, and the question says which"
       (let [r2 (run (with-open-file connected "notes/idea.md" "# Idea\n") [:command {:id :start-exploration}])]
-        (is (nil? (get-in r2 [:state :assistant])))
+        (is (nil? (get-in r2 [:state :spar :session])))
         (is (= {:kind :new-document :assistant :exploration :path "docs/exploration.md" :passed-over "notes/idea.md"}
                (first (get-in r2 [:state :questions]))))))))
 
@@ -157,7 +157,7 @@
   (let [s (:state (started connected))
         r (run s [:assistant-send "I want flashcards."])
         req (request-of r :spar/call)
-        a (get-in r [:state :assistant])]
+        a (get-in r [:state :spar :session])]
     (testing "the turn and the call are facts, and the call names its kind and role, and sends the parts"
       (is (= [:exploration :talk] [(:assistant req) (:recipe req)]))
       (is (= {:talk [] :result nil :text "I want flashcards." :read {:files []}
@@ -168,7 +168,7 @@
       (is (= (:id req) (:from (last (:calls a)))))
       (is (= (:id req) (:id (talk/running a)))))
     (let [s2 (:state (replied s "I want flashcards." idea))
-          a2 (:assistant s2)
+          a2 (session/of s2)
           turn (last (:talk a2))]
       (testing "the reply makes the assistant turn, with its move, text and suggestion"
         (is (= {:role :assistant :move :restate :text "So you want cards." :suggestion 1}
@@ -195,11 +195,11 @@
                        (event id :spar/move {:move "ask"})
                        (event id :spar/text {:text "Who "})
                        (event id :spar/text {:text "has it?"}))
-                  [:state :assistant])]
+                  [:state :spar :session])]
     (is (= {:move :ask :text "Who has it?"} (get-in a [:scratch id])))
     (testing "events of another call change nothing"
-      (is (= (get-in r [:state :assistant])
-             (get-in (run (:state r) (event 999 :spar/text {:text "x"})) [:state :assistant]))))))
+      (is (= (get-in r [:state :spar :session])
+             (get-in (run (:state r) (event 999 :spar/text {:text "x"})) [:state :spar :session]))))))
 
 (deftest a-message-waits-for-the-reply
   (let [s (:state (started connected))
@@ -208,25 +208,25 @@
         r2 (run (:state r) [:assistant-send "Second"])]
     (testing "nothing is sent while the reply runs, and the message waits"
       (is (nil? (request-of r2 :spar/call)))
-      (is (= "Second" (get-in r2 [:state :assistant :queued]))))
+      (is (= "Second" (get-in r2 [:state :spar :session :queued]))))
     (testing "when the reply ends, the waiting message is sent"
       (let [r3 (run (:state r2) (reply-to req :ok {:value {:move "ask" :text "Ok." :suggestion nil}
                                                    :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {} :stop-reason :end
                                                    :sent {}}))]
         (is (= "Second" (get-in (request-of r3 :spar/call) [:parts :text])))
-        (is (nil? (get-in r3 [:state :assistant :queued])))))))
+        (is (nil? (get-in r3 [:state :spar :session :queued])))))))
 
 (deftest a-call-that-fails
   (let [s (:state (started connected))
         r (run s [:assistant-send "Hi"])
         req (request-of r :spar/call)
         a (get-in (run (:state r) (reply-to req :error {:message "The service is busy. Try again in a moment."}))
-                  [:state :assistant])]
+                  [:state :spar :session])]
     (is (nil? (talk/running a)))
     (is (= "The service is busy. Try again in a moment." (:error (last (:replies a)))))
     (is (= {:kind :error :message "The service is busy. Try again in a moment."} (dissoc (last (:notes a)) :t)))
     (testing "a call that runs when the connection closes ends as failed"
-      (let [a2 (get-in (run (:state r) [:disconnected]) [:state :assistant])]
+      (let [a2 (get-in (run (:state r) [:disconnected]) [:state :spar :session])]
         (is (nil? (talk/running a2)))
         (is (:error (last (:replies a2))))))))
 
@@ -239,20 +239,20 @@
                                                      :asked {:role :user :texts []} :answered {:role :assistant :text ""}
                                                      :usage {:input 10 :output 5} :stop-reason :end
                                                      :sent {}}))
-                  [:state :assistant])]
+                  [:state :spar :session])]
     (testing "the reply is a fact that keeps its problem and its usage, and the problem is noted"
       (is (nil? (talk/running a)))
       (is (= problem (:problem (last (:replies a)))))
       (is (= 5 (:output (talk/usage a))))
       (is (= {:kind :unusable :call (:id req) :recipe :talk} (dissoc (last (:notes a)) :t))))
     (testing "the next call does not send it again"
-      (let [req2 (request-of (run (assoc s :assistant a) [:assistant-send "Again"]) :spar/call)]
+      (let [req2 (request-of (run (assoc-in s [:spar :session] a) [:assistant-send "Again"]) :spar/call)]
         (is (= [] (get-in req2 [:parts :talk])))))))
 
 (deftest a-suggestion-that-cannot-be-placed
   (let [s (:state (replied (:state (started connected)) "Hi"
                            {:section "The problem" :op "replace" :find "nowhere" :text "x"}))
-        a (:assistant s)]
+        a (session/of s)]
     (is (nil? (:at (first (:suggestions a)))))
     (is (= {:kind :unplaced :section "The problem" :find "nowhere" :reason :not-found :count 0}
            (last-note s)))))
@@ -269,7 +269,7 @@
 (deftest a-bare-yes-accepts-the-latest-suggestion
   (let [s (:state (replied (:state (started connected)) "Hi" idea))
         s2 (:state (run s [:assistant-send "yes"]))
-        a (:assistant s2)]
+        a (session/of s2)]
     (testing "the edit is made in the document, as a change by the suggestion"
       (is (str/includes? (document s2) "## The idea as first stated\n\n\"Flashcards from my notes.\"\n"))
       (is (= [1] (:by (last (:changes a)))))
@@ -294,7 +294,7 @@
         old (get-in s [:buffers id :state])
         edited (editor/replaced old (str/replace (document s) "Flashcards" "Flashcardz"))
         s2 (:state (run s [:editor-state old edited]))
-        a (:assistant s2)]
+        a (session/of s2)]
     (is (= :developer (:by (last (:changes a)))))
     (is (= 2 (talk/version a)))
     (testing "the suggestion its edit touched is stale, and cannot be accepted"
@@ -304,7 +304,7 @@
       (is (= {:kind :rejected :ids [2]} (last-note (:state (run s2 [:assistant-send "no stale"]))))))
     (testing "an editor state with the same text is no change"
       (let [same (.-state (.update ^js edited #js {:selection #js {:anchor 0}}))]
-        (is (= 2 (talk/version (get-in (run s2 [:editor-state edited same]) [:state :assistant]))))))))
+        (is (= 2 (talk/version (get-in (run s2 [:editor-state edited same]) [:state :spar :session]))))))))
 
 (deftest answers-that-cannot-apply
   (let [s (:state (replied (:state (started connected)) "Hi" idea))]
@@ -318,14 +318,14 @@
 (deftest pointing-to-files
   (let [s (:state (started connected))
         s2 (:state (run s [:assistant-send "read notes/idea.md"]))]
-    (is (= ["notes/idea.md"] (talk/files-now (get-in s2 [:assistant :reads]))))
+    (is (= ["notes/idea.md"] (talk/files-now (get-in s2 [:spar :session :reads]))))
     (is (= {:kind :reads :path "notes/idea.md"} (last-note s2)))
     (is (= {:kind :no-file :path "notes/idee.md"} (last-note (:state (run s [:assistant-send "read notes/idee.md"])))))
     (is (= {:kind :files :paths ["notes/idea.md"]} (last-note (:state (run s2 [:assistant-send "files"])))))
     (testing "a call sends the files pointed to"
       (is (= ["notes/idea.md"] (get-in (request-of (run s2 [:assistant-send "Hi"]) :spar/call) [:parts :read :files]))))
     (let [s3 (:state (run s2 [:assistant-send "forget notes/idea.md"]))]
-      (is (= [] (talk/files-now (get-in s3 [:assistant :reads]))))
+      (is (= [] (talk/files-now (get-in s3 [:spar :session :reads]))))
       (is (= {:kind :forgets :path "notes/idea.md"} (last-note s3))))))
 
 (deftest listing-the-pending-suggestions
@@ -338,9 +338,9 @@
 (deftest exiting
   (let [s (:state (started connected))]
     (testing "a running reply keeps the session open"
-      (is (:assistant (:state (run (:state (run s [:assistant-send "Hi"])) [:command {:id :exit-exploration}])))))
+      (is (session/of (:state (run (:state (run s [:assistant-send "Hi"])) [:command {:id :exit-exploration}])))))
     (testing "otherwise the session ends"
-      (is (nil? (:assistant (:state (run s [:command {:id :exit-exploration}]))))))))
+      (is (nil? (session/of (:state (run s [:command {:id :exit-exploration}]))))))))
 
 ;; ── Next step, reviews and the exit check ──────────────────────────────
 
@@ -369,7 +369,7 @@
   (let [r (run @accepted-idea [:command {:id :suggest-next-step}])]
     (testing "the words are a visible turn, sent as talk"
       (is (= asteps/next-step-words (get-in (request-of r :spar/call) [:parts :text])))
-      (is (= asteps/next-step-words (:text (last (get-in r [:state :assistant :talk]))))))
+      (is (= asteps/next-step-words (:text (last (get-in r [:state :spar :session :talk]))))))
     (testing "while a reply runs, the commands that call the model wait"
       (let [r2 (run (:state r) [:command {:id :review-document}])]
         (is (nil? (request-of r2 :spar/call)))
@@ -386,7 +386,7 @@
                          (event (:id req) :spar/point {:point point-a})
                          (event (:id req) :spar/point {:point point-b})
                          (ended-ok req {:points [point-a point-b] :checks [{:check "The problem is stable" :holds false}]})))
-          a (:assistant s)
+          a (session/of s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :source :why :point) sa)))
@@ -428,11 +428,11 @@
     (let [s2 (:state (run (:state r) (ended-ok req {:points [check] :text "One thing."})))]
       (testing "a point found asks before the session closes"
         (is (= {:kind :exit-question :pending 1 :new 1} (last-note s2)))
-        (is (= :exit-check (:source (last (get-in s2 [:assistant :suggestions]))))))
+        (is (= :exit-check (:source (last (get-in s2 [:spar :session :suggestions]))))))
       (testing "yes all answers the exit check's points, the latest block of points"
         (is (= {:kind :accepted :ids [2]} (last-note (:state (run s2 [:assistant-send "yes all"]))))))
       (testing "discard rejects what is pending and closes"
-        (is (nil? (:assistant (:state (run s2 [:assistant-send "discard"]))))))
+        (is (nil? (session/of (:state (run s2 [:assistant-send "discard"]))))))
       (testing "any other message goes on with the talk"
         (is (= "Wait" (get-in (request-of (run s2 [:assistant-send "Wait"]) :spar/call) [:parts :text]))))
       (testing "accepting it, then exit again, finds nothing and closes"
@@ -441,11 +441,11 @@
               req4 (request-of r4 :spar/call)]
           (is (= {:kind :accepted :ids [2]} (last-note s3)))
           (is (= :exit-check (:recipe req4)))
-          (is (nil? (:assistant (:state (run (:state r4) (ended-ok req4 {:points [] :text "Nothing."})))))))))
+          (is (nil? (session/of (:state (run (:state r4) (ended-ok req4 {:points [] :text "Nothing."})))))))))
     (testing "with nothing found, the session closes at once"
-      (is (nil? (:assistant (:state (run (:state r) (ended-ok req {:points [] :text "Nothing."})))))))
+      (is (nil? (session/of (:state (run (:state r) (ended-ok req {:points [] :text "Nothing."})))))))
     (testing "a failed exit check does not keep the session open"
-      (is (nil? (:assistant (:state (run (:state r) (reply-to req :error {:message "The service is busy."})))))))))
+      (is (nil? (session/of (:state (run (:state r) (reply-to req :error {:message "The service is busy."})))))))))
 
 (deftest the-commands-put-the-focus-in-the-pane
   (testing "after a command of the session, what is typed next goes to the pane"
@@ -459,8 +459,8 @@
   (let [s (:state (replied (:state (started connected)) "Hi" idea))
         r (run s [:assistant-send "Go on"] [:assistant-send "yes"])]
     (testing "it answers the latest reply that ended, and is not queued for the next one"
-      (is (= :accepted (:decision (talk/decision-of (get-in r [:state :assistant]) 1))))
-      (is (nil? (get-in r [:state :assistant :queued]))))))
+      (is (= :accepted (:decision (talk/decision-of (get-in r [:state :spar :session]) 1))))
+      (is (nil? (get-in r [:state :spar :session :queued]))))))
 
 (deftest renaming-the-document
   (let [s0 (:state (replied (:state (started connected)) "Hi" idea))
@@ -469,11 +469,11 @@
         r (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])
         s2 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
     (testing "the session follows its document to the new path"
-      (is (= "docs/idea-talk.md" (get-in s2 [:assistant :path])))
+      (is (= "docs/idea-talk.md" (get-in s2 [:spar :session :path])))
       (is (some? (session/document-state s2))))
     (testing "a suggestion is still accepted into it"
       (let [s3 (:state (run s2 [:assistant-send "yes"]))]
-        (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:assistant :notes]))))))
+        (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:spar :session :notes]))))))
         (is (str/includes? (document s3) "Flashcards from my notes."))))))
 
 (deftest the-words-come-from-the-kind
@@ -504,7 +504,7 @@
         req (request-of (run s [:assistant-send "A tool for cards."]) :spar/call)]
     (testing "the spec's template is written, and the session is a spec"
       (is (= (documents/markdown :spec) (document s)))
-      (is (= :spec (get-in s [:assistant :kind])))
+      (is (= :spec (get-in s [:spar :session :kind])))
       (is (= [:privacy :spec-opening :starting-empty] (kinds s))))
     (testing "its calls name the spec"
       (is (= [:spec :talk] [(:assistant req) (:recipe req)])))))
@@ -516,20 +516,20 @@
       (is (= [:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]
              (last (:fx (run exploring [:command {:id :start-spec}]))))))
     (testing "Exit spec does not end an exploration, nor Exit exploration a spec"
-      (is (some? (:assistant (:state (run exploring [:command {:id :exit-spec}])))))
+      (is (some? (session/of (:state (run exploring [:command {:id :exit-spec}])))))
       (is (some #{[:toast :info "The spec assistant is open. Run Exit spec assistant first."]}
                 (:fx (run speccing [:command {:id :exit-exploration}]))))
-      (is (nil? (:assistant (:state (run speccing [:command {:id :exit-spec}]))))))))
+      (is (nil? (session/of (:state (run speccing [:command {:id :exit-spec}]))))))))
 
 (deftest starting-from-a-spec-in-the-open-tab
   (let [s (with-open-file connected "docs/old.md" (documents/markdown :spec))
         r (run s [:command {:id :start-spec}])]
     (testing "Start spec continues the open spec, as a spec, and Where were we? goes to the spec's talk"
-      (is (= :spec (get-in r [:state :assistant :kind])))
+      (is (= :spec (get-in r [:state :spar :session :kind])))
       (is (= [:spec :talk asteps/continue-words]
              ((juxt :assistant :recipe #(get-in % [:parts :text])) (request-of r :spar/call)))))
     (testing "Start exploration does not take a spec for an exploration"
-      (is (nil? (get-in (run s [:command {:id :start-exploration}]) [:state :assistant]))))))
+      (is (nil? (get-in (run s [:command {:id :start-exploration}]) [:state :spar :session]))))))
 
 (deftest a-spec-from-an-exploration
   (let [;; an exploration with no talk exits at once, and its document stays in the open tab
@@ -537,7 +537,7 @@
         r (run s [:command {:id :start-spec}])
         r2 (run (:state r) [:answer :start])
         req (request-of r2 :spar/call)
-        a (get-in r2 [:state :assistant])]
+        a (get-in r2 [:state :spar :session])]
     (testing "the question remembers the exploration in the open tab"
       (is (= "docs/exploration.md" (:starts-from (first (get-in r [:state :questions]))))))
     (testing "the model reads it, and a note says what was decided"
@@ -552,7 +552,7 @@
           s3 (:state (run (:state r2)
                           (event (:id req) :spar/point {:point point})
                           (ended-ok req {:points [point] :text "One section."})))
-          a3 (:assistant s3)]
+          a3 (session/of s3)]
       (testing "its points are suggestions of the skeleton, answered with yes all"
         (is (= :skeleton (:source (last (:suggestions a3)))))
         (is (= (:id req) (:id (talk/latest-points a3))))
@@ -562,7 +562,7 @@
 (deftest a-spec-from-nothing
   (let [r (run connected [:command {:id :start-spec}] [:answer :start])]
     (testing "without an exploration in the open tab, the spec starts empty, and nothing is sent"
-      (is (= {:kind :starting-empty :document :spec} (dissoc (last (get-in r [:state :assistant :notes])) :t)))
+      (is (= {:kind :starting-empty :document :spec} (dissoc (last (get-in r [:state :spar :session :notes])) :t)))
       (is (nil? (request-of r :spar/call))))))
 
 (deftest a-plan-from-a-spec
@@ -570,7 +570,7 @@
         r (run s [:command {:id :start-plan}])
         r2 (run (:state r) [:answer :start])
         req (request-of r2 :spar/call)
-        a (get-in r2 [:state :assistant])]
+        a (get-in r2 [:state :spar :session])]
     (testing "Start plan assistant on a spec in the open tab begins a plan from it"
       (is (= {:kind :new-document :assistant :plan :path "docs/plan.md" :starts-from "docs/old.md"}
              (first (get-in r [:state :questions]))))

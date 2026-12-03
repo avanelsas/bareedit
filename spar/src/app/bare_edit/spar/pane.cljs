@@ -2,7 +2,8 @@
   "BareSpar's pane and its bar, as hiccup, from the session and how the pane shows.
   The transcript is a pure function of the session's facts: [[transcript]] merges them by
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
-  shows, the draft and the folds are in `:assistant-pane` of the page state."
+  shows, the draft and the folds are in `:pane` of BareSpar's value, which the page state
+  holds under `:spar`, see [[layout]]."
   (:require [bare-edit.editor :as editor]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
@@ -463,11 +464,23 @@
    :code-points "advice and a number, or no all"
    :exit       "discard, or an answer"})
 
+(defn layout
+  "Where BareSpar's value `spar` puts the pane and its bar on the page, as data.
+  Returns `{:bar? :open? :position}`. The bar shows while a session is open, the pane
+  while a session is open and not minimized, and `:position` is the height it was
+  dragged to."
+  [{:keys [session pane]}]
+  {:bar?     (some? session)
+   :open?    (boolean (and session (not (:minimized? pane))))
+   :position (:position pane)})
+
 (defn pane-view
-  "The pane for the state `s`: the transcript, a waiting message, and the input box.
+  "The pane for BareSpar's value: the transcript, a waiting message, and the input box.
+  It reads the session `:session` and, of `:pane`, the draft `:draft` and the folds
+  `:unfolded`.
   Right above the input box, a line says what the pane waits for you to answer, see
   [[awaiting]], and the placeholder follows it. Its controls call `dispatch`."
-  [{a :assistant {:keys [draft unfolded]} :assistant-pane} dispatch]
+  [{a :session {:keys [draft unfolded]} :pane} dispatch]
   (let [waiting (awaiting a)]
     [:div {:class "spar"}
      [:div {:class "transcript" :on-scroll stick!}
@@ -513,7 +526,8 @@
            (str " · " (dollars-text (:dollars spent)) (when (:partial? spent) " (partial)"))))))
 
 (defn bar-view
-  "The bar under the pane for the state `s`, the same when the pane is open or minimized.
+  "The bar under the pane for BareSpar's value, the same when the pane is open or minimized.
+  It reads the session `:session` and whether `:pane` is `:minimized?`.
   On the left the assistant's name, with the level of the current thread for an assistant
   whose chat climbs levels, and the document's path, or the file of the current thread,
   which opens its tab. A spinner shows while a call runs.
@@ -521,7 +535,7 @@
   pending suggestions, the cost line says what the session used, see [[cost-text]], and
   the button minimizes or restores the pane. Its controls call
   `dispatch`."
-  [{a :assistant {:keys [minimized?]} :assistant-pane} dispatch]
+  [{a :session {:keys [minimized?]} :pane} dispatch]
   (let [n (count (talk/pending a))]
     [:div {:class "spar-bar"}
      [:span {:class "title"}

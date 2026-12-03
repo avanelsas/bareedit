@@ -1,28 +1,52 @@
 (ns bare-edit.spar.session
-  "The exploration session inside the page state, as pure functions of that state.
-  The session is the map under `:assistant`: the facts of
-  [[bare-edit.spar.talk/empty-session]], and also `:kind`, the assistant it is, see
-  [[bare-edit.spar.assistants/assistants]], `:path`, the document's project path, or `nil` for
-  an assistant bound to no document, `:seen`, the text each file it watches had when the
-  session last saw it, by the file, see [[file-state]], so its changes are counted from
-  there, `:scratch`, the move and the text
-  that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`, the
-  request body of the latest call that ended, and `:queued`, a message that waits for the running reply to
-  end. Only the facts are history. The rest is kept for a short time and may be replaced."
+  "The exploration session, as pure functions of it, and where it sits in the page state.
+  Most functions here take the session and return it. [[of]] and [[updated]] find it in
+  the page state, and [[file-state]] and the functions beside it read the editor's
+  buffers there, until BareSpar's steps stop reading the editor's state.
+
+  BareSpar's state in the browser is one value, which the page state holds under `:spar`
+  and the editor does not read inside: `:session` is the open session, or none,
+  `:pane` how its pane shows, see [[bare-edit.spar.pane/layout]], `:settings` BareSpar's
+  settings from the server, and `:privacy-noted?` whether the pane has said what is
+  sent to the model, which it does once per page.
+
+  The session is the map of the facts of [[bare-edit.spar.talk/empty-session]], and also
+  `:kind`, the assistant it is, see [[bare-edit.spar.assistants/assistants]], `:path`,
+  the document's project path, or `nil` for an assistant bound to no document, `:seen`,
+  the text each file it watches had when the session last saw it, by the file, see
+  [[file-state]], so its changes are counted from there, `:scratch`, the move and the
+  text that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`,
+  the request body of the latest call that ended, and `:queued`, a message that waits
+  for the running reply to end. Only the facts are history. The rest is kept for a
+  short time and may be replaced."
   (:require [bare-edit.protocol]
             [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.talk :as talk]))
 
+(defn of
+  "The session in the page state `s`, or `nil` when none is open."
+  [s]
+  (get-in s [:spar :session]))
+
+(defn updated
+  "Returns the page state `s` with `f` applied to its session and to `args`.
+  Without a session, nothing changes, so `f` always gets a session. It is where a
+  function of the session is applied to the page state."
+  [s f & args]
+  (if (of s)
+    (apply update-in s [:spar :session] f args)
+    s))
+
 (defn start
-  "Returns the state `s` with a new session of the assistant `kind`, on the document `path`.
+  "A new session of the assistant `kind`, on the document `path`.
   `text` is the document's text now, from which its changes are counted. An assistant
   bound to no document has no `path`, and watches no file yet."
-  [s kind path text]
-  (assoc s :assistant (merge talk/empty-session
-                             {:kind kind :path path :seen (if path {:document text} {})
-                              :scratch {} :last-sent nil :queued nil})))
+  [kind path text]
+  (merge talk/empty-session
+         {:kind kind :path path :seen (if path {:document text} {})
+          :scratch {} :last-sent nil :queued nil}))
 
 (defn watching
   "Returns the session `a` watching the file `path`, whose text is `text` now.
@@ -48,8 +72,8 @@
   (update a k conj (assoc fact :t (talk/next-t a))))
 
 (defn evaluation-ended
-  "Returns the state `s` after `reply` ended an evaluation, as its session sees it.
-  The evaluation is the results entry the reply fills. An experiment's, whose entry names
+  "Returns the session `a` after `reply` ended an evaluation.
+  The evaluation is `entry`, the results entry the reply fills, or `nil`. An experiment's, whose entry names
   the `:experiment` it ran, one of the session's `:runs`, becomes an evaluation fact of
   its thread, with its result cut, see [[bare-edit.spar.talk/cut]], since the yes
   that ran it covers sending it, and a note says how it ended. Any other evaluation the
@@ -57,49 +81,42 @@
   about code is open, gets a note written by BareSpar that offers to send it, and no
   call is made. An evaluation with no entry, such as the setup of a scratch namespace, is
   offered nothing: when it fails, the experiment after it fails too, and says why."
-  [s reply]
-  (let [a (:assistant s)
-        entry (some #(when (= (:id reply) (:id %)) %) (:results s))
-        run (when-let [id (:experiment entry)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
+  [a entry reply]
+  (let [run (when-let [id (:experiment entry)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
     (cond
-      (nil? a) s
-
       run
-      (update s :assistant
-              #(-> %
-                   (add-fact :evaluations {:id        (inc (count (:evaluations %)))
-                                           :thread    (:thread run)
-                                           :source    :experiment
-                                           :suggestion (:suggestion run)
-                                           :repl      (bare-edit.protocol/kind-for (:path run))
-                                           :path      (:path run)
-                                           :text-hash (:text-hash entry)
-                                           :form      (:form entry)
-                                           :status    (:status reply)
-                                           :value     (some-> (:value reply) talk/cut)
-                                           :out       (some-> (:out reply) talk/cut)
-                                           :err       (some-> (:err reply) talk/cut)
-                                           :message   (:message reply)})
-                   (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status reply)})))
+      (-> a
+          (add-fact :evaluations {:id        (inc (count (:evaluations a)))
+                                  :thread    (:thread run)
+                                  :source    :experiment
+                                  :suggestion (:suggestion run)
+                                  :repl      (bare-edit.protocol/kind-for (:path run))
+                                  :path      (:path run)
+                                  :text-hash (:text-hash entry)
+                                  :form      (:form entry)
+                                  :status    (:status reply)
+                                  :value     (some-> (:value reply) talk/cut)
+                                  :out       (some-> (:out reply) talk/cut)
+                                  :err       (some-> (:err reply) talk/cut)
+                                  :message   (:message reply)})
+          (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status reply)}))
 
       (and (assistants/levels? (:kind a)) (= :error (:status reply)) entry (not (:experiment entry)))
-      (update s :assistant add-fact :notes {:kind :offer-send})
+      (add-fact a :notes {:kind :offer-send})
 
-      :else s)))
+      :else a)))
 
 (defn renamed
-  "Returns the state `s` after the file `from` was renamed `to`, as its session sees it.
+  "Returns the session `a` after the file `from` was renamed `to`.
   When `from` is the session's document, the session follows it to `to`, since it is
   still the same document. When `from` is code with open suggestions of the session,
   they stay with the old name, since they are facts about that file, and a note says
-  so. Without a session, nothing changes."
-  [s from to]
-  (if-let [a (:assistant s)]
-    (let [open (seq (filter #(= from (:file (:suggestion %))) (talk/pending a)))]
-      (cond-> s
-        (= from (:path a)) (assoc-in [:assistant :path] to)
-        open               (update :assistant add-fact :notes {:kind :renamed-away :from from :to to})))
-    s))
+  so."
+  [a from to]
+  (let [open (seq (filter #(= from (:file (:suggestion %))) (talk/pending a)))]
+    (cond-> a
+      (= from (:path a)) (assoc :path to)
+      open               (add-fact :notes {:kind :renamed-away :from from :to to}))))
 
 (defn buffer-of
   "The id of the buffer that holds the file `path` in the state `s`, or `nil`."
@@ -116,13 +133,13 @@
 (defn buffer-id
   "The id of the buffer that holds the session's document in the state `s`, or `nil`."
   [s]
-  (buffer-of s (get-in s [:assistant :path])))
+  (buffer-of s (:path (of s))))
 
 (defn document-state
   "The editor state of the session's document in the state `s`, or `nil`.
   It is `nil` when no tab holds the document, or while it loads."
   [s]
-  (state-of s (get-in s [:assistant :path])))
+  (state-of s (:path (of s))))
 
 (defn wanted
   "The files whose texts the session `a` needs to see, as a set.
@@ -160,7 +177,7 @@
                                   (:suggestions a)))))
 
 (defn observed
-  "Returns the state `s` with the latest edit to each file the session watches as a change.
+  "Returns the session `a` with the latest edit to each file it watches as a change.
   `documents` holds the text of each file now, `{file {:text}}`, as BareEdit gives them for
   the files the session [[wanted]], with its document as `:document`. For
   each file of `:seen`, the edit is what turns the text seen into the file's text now, as
@@ -168,33 +185,30 @@
   [[file-state]]. Nothing changes for a file `documents` lacks, since no tab holds it, or
   whose text is the one seen. A code file with suggestions that opened since is watched
   from now on, see [[watch-opened]]."
-  [s documents by]
-  (if-let [a (:assistant s)]
-    (assoc s :assistant
-           (reduce (fn [a [path seen]]
-                     (let [now (get-in documents [path :text])]
-                       (if (or (nil? now) (= now seen))
-                         a
-                         (let [edit (anchors/edit-between seen now)]
-                           (cond-> (assoc-in a [:seen path] now)
-                             edit (add-fact :changes {:file path
-                                                      :version (inc (talk/version a))
-                                                      :by by
-                                                      :edits [edit]}))))))
-                   (watch-opened documents a)
-                   (sort-by (comp str key) (:seen a))))
-    s))
+  [a documents by]
+  (reduce (fn [a [path seen]]
+            (let [now (get-in documents [path :text])]
+              (if (or (nil? now) (= now seen))
+                a
+                (let [edit (anchors/edit-between seen now)]
+                  (cond-> (assoc-in a [:seen path] now)
+                    edit (add-fact :changes {:file path
+                                             :version (inc (talk/version a))
+                                             :by by
+                                             :edits [edit]}))))))
+          (watch-opened documents a)
+          (sort-by (comp str key) (:seen a))))
 
 (defn ended-running
-  "Returns the state `s` with the running call of its session ended as failed.
+  "Returns the session `a` with its running call ended as failed.
   The reply says `message`, and so does an error note. Nothing changes when no call runs."
-  [s message]
-  (if-let [call (some-> (:assistant s) talk/running)]
-    (update s :assistant #(-> %
-                              (add-fact :replies {:call (:id call) :error message})
-                              (add-fact :notes {:kind :error :message message})
-                              (update :scratch dissoc (:id call))))
-    s))
+  [a message]
+  (if-let [call (talk/running a)]
+    (-> a
+        (add-fact :replies {:call (:id call) :error message})
+        (add-fact :notes {:kind :error :message message})
+        (update :scratch dissoc (:id call)))
+    a))
 
 (defn marks
   "What the file `path` shows of each open suggestion of the session `a` in it, as data.

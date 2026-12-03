@@ -12,7 +12,7 @@
   session, it is empty. It reads the editor's buffers through `session/file-state` until
   BareSpar's steps stop reading the editor's state, and then that reading moves here."
   [s]
-  (if-let [a (:assistant s)]
+  (if-let [a (session/of s)]
     (into {}
           (for [file (sort-by str (session/wanted a))
                 :let [state (session/file-state s file)]
