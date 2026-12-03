@@ -62,7 +62,7 @@
 (defn- document
   "The text of the session's document in the state `s`."
   [s]
-  (editor/text (session/document-state s)))
+  (editor/text (get-in s [:buffers (session/buffer-id s) :state])))
 
 (def ^:private idea
   "A suggestion that adds the developer's idea to its section, as the model writes it."
@@ -471,7 +471,7 @@
         s2 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
     (testing "the session follows its document to the new path"
       (is (= "docs/idea-talk.md" (get-in s2 [:spar :session :path])))
-      (is (some? (session/document-state s2))))
+      (is (some? (get-in s2 [:buffers (session/buffer-id s2) :state]))))
     (testing "a suggestion is still accepted into it"
       (let [s3 (:state (run s2 [:spar/send "yes"]))]
         (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:spar :session :notes]))))))

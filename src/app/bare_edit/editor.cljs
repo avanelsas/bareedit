@@ -827,29 +827,18 @@
   [^js editor-state from to]
   (.-state (.update editor-state #js {:selection #js {:anchor from :head to}})))
 
-(declare top-form-range)
-
-(defn scope-of
-  "What a question about the range `from` to `to` of `state` is about, as `{:from :to :text :form}`.
-  It is that range when it holds text, else the top-level form at `from`, else the place
-  `from` between forms, with no text. `:form` is the text of the top-level form that holds
-  the start, which names what the scope is about, or `nil` between forms. It reads only
-  the text, not the selection, see [[scope-at]]."
-  [^js state from to]
-  (let [[tf tt :as top] (top-form-range state from)
-        form (when top (.sliceDoc state tf tt))]
-    (cond
-      (< from to) {:from from :to to :text (.sliceDoc state from to) :form form}
-      top         {:from tf :to tt :text form :form form}
-      :else       {:from from :to from :text "" :form nil})))
-
-(defn scope-at
-  "What a question about code is about in `state`, from its selection, see [[scope-of]].
-  It is the selection when there is one, else the top-level form at the cursor, else the
-  cursor's place between forms."
+(defn forms
+  "The ranges of the top-level forms of `state`, as `[[from to] ...]`, in order.
+  They are the nodes right under the root of its syntax tree, the forms that
+  [[top-form-range]] finds, so the form at a place can be found from these ranges and the
+  text alone. A file in a language without forms, such as Markdown, gives its top-level
+  blocks."
   [^js state]
-  (let [sel (.. state -selection -main)]
-    (scope-of state (.-from sel) (.-to sel))))
+  (loop [^js node (.. (syntaxTree state) -topNode -firstChild)
+         acc []]
+    (if node
+      (recur (.-nextSibling node) (conj acc [(.-from node) (.-to node)]))
+      acc)))
 
 (defn- changed-range
   "The part of the string `old` that differs from the string `new`.

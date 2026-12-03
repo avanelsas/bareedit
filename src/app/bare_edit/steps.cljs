@@ -801,10 +801,11 @@
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
   It fills in the results entry and records what the reply says about the REPL. BareSpar
-  gets `[:spar/evaluated entry reply]`, with the entry filled in, see [[step]]."
+  gets `[:spar/evaluated entry]`, with the entry filled in, or `nil` for an evaluation
+  with no entry, see [[step]]."
   [r path reply]
   (let [r (-> r (fill-entry reply) (change record-repl path reply))]
-    (step r [:spar/evaluated (entry-of (:state r) (:id reply)) reply])))
+    (step r [:spar/evaluated (entry-of (:state r) (:id reply))])))
 
 (defmethod on-reply :eval      [r {:keys [path]} reply] (evaluated r path reply))
 (defmethod on-reply :load-file [r {:keys [path]} reply] (evaluated r path reply))
@@ -973,7 +974,7 @@
   replies to its requests as `[:spar/reply req reply]`, the server's events for it as
   `[:spar/event event]`, the answers to its questions as `[:spar/answered question
   choice]`, and what the editor tells it as `[:spar/renamed from to]`, `[:spar/evaluated
-  entry reply]`, `[:spar/disconnected]`, `[:spar/settings settings]` and `[:spar/observe
+  entry]`, `[:spar/disconnected]`, `[:spar/settings settings]` and `[:spar/observe
   by]`. Its pane's events are named so as well. The editor defines no `::spar` method:
   `bare-edit.spar-host`, which joins the editor and BareSpar, defines the one that hands
   each event to BareSpar."

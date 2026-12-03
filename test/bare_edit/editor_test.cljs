@@ -244,3 +244,9 @@
       (is (seq (get editor/suggestion-parts [status op])) (str status " " op))))
   (testing "a stale suggestion has no range, so it draws only its chip"
     (is (every? #(= [:chip] (get editor/suggestion-parts [:stale %])) [:add :replace :delete]))))
+
+(deftest the-ranges-of-the-top-level-forms
+  (testing "each top-level form, in order, also where two forms meet"
+    (is (= [[0 9] [9 18] [20 33]] (editor/forms (editor/new-state "(def a 1)(def b 2)\n\n(defn c [] 3)")))))
+  (testing "an empty file has none"
+    (is (= [] (editor/forms (editor/new-state ""))))))
