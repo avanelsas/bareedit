@@ -9,8 +9,7 @@
             [bare-edit.protocol :as p]
             [bare-edit.render :as render]
             [bare-edit.spar.pane :as pane]
-            [bare-edit.spar.session :as session]
-            [bare-edit.spar-host :as host]
+            [bare-edit.spar-host]
             [bare-edit.steps :as steps]
             [baredom.exports.x-button :as x-button]
             [baredom.exports.x-checkbox :as x-checkbox]
@@ -213,7 +212,7 @@
   from the one the view marks. The marks are all the editor takes from that copy: each
   find command gets its query in its effect. The same goes for the suggestions of the
   assistant's session in the file of the active tab, see
-  [[bare-edit.spar.session/marks]]: the view is given them when they differ from
+  [[bare-edit.spar.pane/marks]]: the view is given them when they differ from
   those it shows."
   [s]
   (let [{^js v :view shown :shown} @editor-view
@@ -231,9 +230,7 @@
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))
           (.dispatch v #js {:effects (editor/find-effect q)})))
-      (let [marks (if-let [a (session/of s)]
-                    (session/marks a (if (= id (host/tab-of s (:path a))) :document (get-in s [:buffers id :path])))
-                    [])]
+      (let [marks (pane/marks (:spar s) (get-in s [:buffers id :path]))]
         (when (not= marks (editor/suggestions-of (.-state v)))
           (.dispatch v #js {:effects (editor/suggestions-effect marks)}))))))
 

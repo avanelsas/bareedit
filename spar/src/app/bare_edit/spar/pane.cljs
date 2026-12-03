@@ -10,6 +10,7 @@
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.principles :as principles]
+            [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
             [clojure.string :as str]))
@@ -196,13 +197,23 @@
        [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold id]))}
         (if unfolded? "Show less" "Show all")])]))
 
+(defn marks
+  "What the file `path` shows of each open suggestion in it, from BareSpar's value `spar`, as data.
+  The session's document shows the marks of `:document`, so they follow it when it is
+  renamed, see [[bare-edit.spar.session/marks]]. Without a session there are none."
+  [spar path]
+  (if-let [a (:session spar)]
+    (session/marks a (if (= path (:path a)) :document path))
+    []))
+
 (defn experiment-dialog
-  "The dialog that shows the whole code of the experiment `id` in the session `a`, before it runs.
-  It says what the experiment finds out, names its file and its warnings, and says that it
-  runs with the developer's rights. Run calls `answer` with `:run`. Cancel, Escape and a click outside call
-  it with `:cancel`, and the experiment stays pending."
-  [a id answer]
-  (let [{:keys [file text why warnings]} (talk/suggestion a id)
+  "The dialog that shows the whole code of the experiment `id`, before it runs.
+  The experiment is a suggestion of the session in BareSpar's value `spar`. The dialog
+  says what the experiment finds out, names its file and its warnings, and says that it
+  runs with the developer's rights. Run calls `answer` with `:run`. Cancel, Escape and a
+  click outside call it with `:cancel`, and the experiment stays pending."
+  [spar id answer]
+  (let [{:keys [file text why warnings]} (talk/suggestion (:session spar) id)
         on (fn [choice] (fn [_] (answer choice)))]
     [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (on :cancel)}
      [:div {:slot "header"} (str "Run experiment #" id)]

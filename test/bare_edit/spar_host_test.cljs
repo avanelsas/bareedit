@@ -120,9 +120,5 @@
   (testing "the focus goes to the pane"
     (is (= [[:focus-assistant]] (:fx (did state [:focus]))))))
 
-(deftest what-barespar-may-not-do
-  (testing "an effect the host does not know is an error"
-    (is (thrown-with-msg? js/Error #"not known" (did state [:goto 3]))))
-  (testing "a change of the page state outside :spar is found"
-    (is (= [:questions] (#'host/changed-outside-spar state (assoc state :questions [{:kind :close}]))))
-    (is (empty? (#'host/changed-outside-spar state (assoc-in state [:spar :pane :draft] "x"))))))
+(deftest an-effect-the-host-does-not-know
+  (is (thrown-with-msg? js/Error #"not known" (did state [:goto 3]))))

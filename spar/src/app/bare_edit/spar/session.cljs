@@ -1,7 +1,6 @@
 (ns bare-edit.spar.session
-  "The exploration session, as pure functions of it, and where it sits in the page state.
-  Most functions here take the session and return it. [[of]] and [[updated]] find it in
-  the page state.
+  "The exploration session, as pure functions of it.
+  Each function here takes a session, and those that change it return it.
 
   BareSpar's state in the browser is one value, which the page state holds under `:spar`
   and the editor does not read inside: `:session` is the open session, or none,
@@ -23,20 +22,6 @@
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.talk :as talk]))
-
-(defn of
-  "The session in the page state `s`, or `nil` when none is open."
-  [s]
-  (get-in s [:spar :session]))
-
-(defn updated
-  "Returns the page state `s` with `f` applied to its session and to `args`.
-  Without a session, nothing changes, so `f` always gets a session. It is where a
-  function of the session is applied to the page state."
-  [s f & args]
-  (if (of s)
-    (apply update-in s [:spar :session] f args)
-    s))
 
 (defn start
   "A new session of the assistant `kind`, on the document `path`.

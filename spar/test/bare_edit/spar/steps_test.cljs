@@ -7,17 +7,21 @@
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.fixtures :as fixtures]
-            [bare-edit.spar.session :as session]
             [bare-edit.spar.steps :as asteps]
             [bare-edit.spar.talk :as talk]
             [bare-edit.steps :as steps]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
+(defn- session-of
+  "BareSpar's session in the page state `s`, or `nil` when none is open."
+  [s]
+  (get-in s [:spar :session]))
+
 (defn- document-tab
   "The id of the tab that holds the document of the session in the state `s`, or `nil`."
   [s]
-  (host/tab-of s (:path (session/of s))))
+  (host/tab-of s (:path (session-of s))))
 
 (defn- run
   "The result of running `events` in order, starting from the state `s`.
@@ -185,7 +189,7 @@
       (is (= (:call req) (:from (last (:calls a)))))
       (is (= (:call req) (:id (talk/running a)))))
     (let [s2 (:state (replied s "I want flashcards." idea))
-          a2 (session/of s2)
+          a2 (session-of s2)
           turn (last (:talk a2))]
       (testing "the reply makes the assistant turn, with its move, text and suggestion"
         (is (= {:role :assistant :move :restate :text "So you want cards." :suggestion 1}
@@ -269,7 +273,7 @@
 (deftest a-suggestion-that-cannot-be-placed
   (let [s (:state (replied (:state (started connected)) "Hi"
                            {:section "The problem" :op "replace" :find "nowhere" :text "x"}))
-        a (session/of s)]
+        a (session-of s)]
     (is (nil? (:at (first (:suggestions a)))))
     (is (= {:kind :unplaced :section "The problem" :find "nowhere" :reason :not-found :count 0}
            (last-note s)))))
@@ -286,7 +290,7 @@
 (deftest a-bare-yes-accepts-the-latest-suggestion
   (let [s (:state (replied (:state (started connected)) "Hi" idea))
         s2 (:state (run s [:spar/send "yes"]))
-        a (session/of s2)]
+        a (session-of s2)]
     (testing "the edit is made in the document, as a change by the suggestion"
       (is (str/includes? (document s2) "## The idea as first stated\n\n\"Flashcards from my notes.\"\n"))
       (is (= [1] (:by (last (:changes a)))))
@@ -312,7 +316,7 @@
         old (get-in s [:buffers id :state])
         edited (editor/replaced old (str/replace (document s) "Flashcards" "Flashcardz"))
         s2 (:state (run s [:editor-state old edited]))
-        a (session/of s2)]
+        a (session-of s2)]
     (is (= :developer (:by (last (:changes a)))))
     (is (= 2 (talk/version a)))
     (testing "the suggestion its edit touched is stale, and cannot be accepted"
@@ -356,9 +360,9 @@
 (deftest exiting
   (let [s (:state (started connected))]
     (testing "a running reply keeps the session open"
-      (is (session/of (:state (run (:state (run s [:spar/send "Hi"])) [:command {:id :spar/exit-exploration}])))))
+      (is (session-of (:state (run (:state (run s [:spar/send "Hi"])) [:command {:id :spar/exit-exploration}])))))
     (testing "otherwise the session ends"
-      (is (nil? (session/of (:state (run s [:command {:id :spar/exit-exploration}]))))))))
+      (is (nil? (session-of (:state (run s [:command {:id :spar/exit-exploration}]))))))))
 
 ;; ── Next step, reviews and the exit check ──────────────────────────────
 
@@ -404,7 +408,7 @@
                          (event (:call req) :spar/point {:point point-a})
                          (event (:call req) :spar/point {:point point-b})
                          (ended-ok req {:points [point-a point-b] :checks [{:check "The problem is stable" :holds false}]})))
-          a (session/of s)
+          a (session-of s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :source :why :point) sa)))
@@ -450,7 +454,7 @@
       (testing "yes all answers the exit check's points, the latest block of points"
         (is (= {:kind :accepted :ids [2]} (last-note (:state (run s2 [:spar/send "yes all"]))))))
       (testing "discard rejects what is pending and closes"
-        (is (nil? (session/of (:state (run s2 [:spar/send "discard"]))))))
+        (is (nil? (session-of (:state (run s2 [:spar/send "discard"]))))))
       (testing "any other message goes on with the talk"
         (is (= "Wait" (get-in (request-of (run s2 [:spar/send "Wait"]) :spar/call) [:parts :text]))))
       (testing "accepting it, then exit again, finds nothing and closes"
@@ -459,11 +463,11 @@
               req4 (request-of r4 :spar/call)]
           (is (= {:kind :accepted :ids [2]} (last-note s3)))
           (is (= :exit-check (:recipe req4)))
-          (is (nil? (session/of (:state (run (:state r4) (ended-ok req4 {:points [] :text "Nothing."})))))))))
+          (is (nil? (session-of (:state (run (:state r4) (ended-ok req4 {:points [] :text "Nothing."})))))))))
     (testing "with nothing found, the session closes at once"
-      (is (nil? (session/of (:state (run (:state r) (ended-ok req {:points [] :text "Nothing."})))))))
+      (is (nil? (session-of (:state (run (:state r) (ended-ok req {:points [] :text "Nothing."})))))))
     (testing "a failed exit check does not keep the session open"
-      (is (nil? (session/of (:state (run (:state r) (reply-to req :error {:message "The service is busy."})))))))))
+      (is (nil? (session-of (:state (run (:state r) (reply-to req :error {:message "The service is busy."})))))))))
 
 (deftest the-commands-put-the-focus-in-the-pane
   (testing "after a command of the session, what is typed next goes to the pane"
@@ -534,10 +538,10 @@
       (is (= [:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]
              (last (:fx (run exploring [:command {:id :spar/start-spec}]))))))
     (testing "Exit spec does not end an exploration, nor Exit exploration a spec"
-      (is (some? (session/of (:state (run exploring [:command {:id :spar/exit-spec}])))))
+      (is (some? (session-of (:state (run exploring [:command {:id :spar/exit-spec}])))))
       (is (some #{[:toast :info "The spec assistant is open. Run Exit spec assistant first."]}
                 (:fx (run speccing [:command {:id :spar/exit-exploration}]))))
-      (is (nil? (session/of (:state (run speccing [:command {:id :spar/exit-spec}]))))))))
+      (is (nil? (session-of (:state (run speccing [:command {:id :spar/exit-spec}]))))))))
 
 (deftest starting-from-a-spec-in-the-open-tab
   (let [s (with-open-file connected "docs/old.md" (documents/markdown :spec))
@@ -570,7 +574,7 @@
           s3 (:state (run (:state r2)
                           (event (:call req) :spar/point {:point point})
                           (ended-ok req {:points [point] :text "One section."})))
-          a3 (session/of s3)]
+          a3 (session-of s3)]
       (testing "its points are suggestions of the skeleton, answered with yes all"
         (is (= :skeleton (:source (last (:suggestions a3)))))
         (is (= (:call req) (:id (talk/latest-points a3))))
