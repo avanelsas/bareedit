@@ -543,7 +543,11 @@
         (is (str/includes? text "src/app/settings.clj"))
         (is (str/includes? text "Shows it."))
         (is (str/includes? text "It may delete something."))
-        (is (str/includes? text "It runs with your rights on this machine."))))
+        (is (str/includes? text "It runs with your rights on this machine."))
+        (testing "and its buttons answer the question, Run with :run and Cancel with :cancel"
+          (is (= #{[:answer :run] [:answer :cancel]}
+                 (set (keep #(when (and (vector? %) (= :x-button (first %))) (:on-click (second %)))
+                            (tree-seq coll? seq dialog))))))))
     (testing "Run asks the server for the file's scratch namespace"
       (let [r (run (:state (run s [:spar/send (str "yes " (:id sugg))])) [:answer :run])
             req (request-of r :spar/scratch-ns)]

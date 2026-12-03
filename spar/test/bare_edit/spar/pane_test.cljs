@@ -139,9 +139,8 @@
 ;; ── The views ──────────────────────────────────────────────────────────
 
 (deftest the-pane-and-its-bar
-  (let [events (atom [])
-        s (replied started)
-        h (page/page s #(swap! events conj %))]
+  (let [s (replied started)
+        h (page/page s (fn [_]))]
     (testing "the split under the editor is open, with the pane in it and the bar below"
       (let [split (first (elements h :x-split-pane))]
         (is (some #(= "vertical" (:orientation (second %))) (elements h :x-split-pane)))
@@ -154,16 +153,13 @@
         (is (str/includes? (text line) "Add to The idea as first stated"))
         (is (str/includes? (text line) "(yes/no)"))
         (is (str/includes? (text line) "\"Cards.\""))
-        ((:on-click (second (first (with-class line :span "id")))) nil)
-        (is (= [:spar/goto 1] (last @events)))))
+        (is (= [:spar/goto 1] (:on-click (second (first (with-class line :span "id"))))))))
     (testing "the move shows as a label in capitals, then the model, the options and where the call went"
       (is (= "RESTATE" (first (filter string? (first (with-class h :div "move"))))))
       (is (= "m · 1h · high · api.anthropic.com" (text (with-class h :span "via")))))
-    (testing "the bar's controls"
-      ((:on-click (second (first (with-class h :span "pending")))) nil)
-      (is (= [:spar/do {:control :pending}] (last @events)))
-      ((:on-click (second (first (elements (with-class h :div "spar-bar") :x-button)))) nil)
-      (is (= [:spar/minimize] (last @events))))))
+    (testing "the bar's controls are the events they send"
+      (is (= [:spar/do {:control :pending}] (:on-click (second (first (with-class h :span "pending"))))))
+      (is (= [:spar/minimize] (:on-click (second (first (elements (with-class h :div "spar-bar") :x-button)))))))))
 
 (deftest a-minimized-pane
   (let [h (page/page (:state (run started [:spar/minimize])) (fn [_]))]
@@ -184,26 +180,29 @@
       (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration assistant"))))))
 
 (deftest the-input-box
-  (let [events (atom [])
-        h (page/page (:state (run started [:spar/draft "one\ntwo"])) #(swap! events conj %))
-        box (second (first (elements h :x-text-area)))
-        key (fn [k shift?] (let [prevented (atom false)]
-                             ((:on-keydown box) #js {:key k :shiftKey shift? :preventDefault #(reset! prevented true)})
-                             @prevented))]
+  (let [h (page/page (:state (run started [:spar/draft "one\ntwo"])) (fn [_]))
+        box (second (first (elements h :x-text-area)))]
     (testing "it grows with its lines"
       (is (= 2 (:rows box))))
-    (testing "Enter submits, and Shift-Enter is left to the box"
-      (is (key "Enter" false))
-      (is (= [:spar/submit] (last @events)))
-      (is (not (key "Enter" true))))
-    (testing "Escape with no reply running is left to the page"
-      (is (not (key "Escape" false))))))
+    (testing "what is typed is the draft"
+      (is (= {:event [:spar/draft] :value? true} (:on-x-text-area-input box))))
+    (testing "its keys are the pane's bindings"
+      (is (= {:keys (pane/input-keys (session-of started))} (:on-keydown box))))))
+
+(deftest the-input-keys
+  (testing "Enter sends the box's text, Shift-Enter is left to the box, and up in an empty box recalls"
+    (is (= [{:key "Enter" :shift? false :event [:spar/submit] :value? true}
+            {:key "ArrowUp" :empty? true :event [:spar/recall]}]
+           (pane/input-keys (session-of started)))))
+  (testing "Escape stops a reply, and is bound only while one runs"
+    (let [running (session-of (:state (run started [:spar/send "Hi"])))]
+      (is (some #{{:key "Escape" :event [:spar/stop]}} (pane/input-keys running))))))
 
 ;; ── The pane's steps ───────────────────────────────────────────────────
 
 (deftest the-pane-steps
   (testing "submitting empties the box and handles its text"
-    (let [r (run started [:spar/draft "read notes/idea.md"] [:spar/submit])]
+    (let [r (run started [:spar/draft "read notes/idea.md"] [:spar/submit "read notes/idea.md"])]
       (is (= "" (get-in r [:state :spar :pane :draft])))
       (is (= :reads (:kind (last (get-in r [:state :spar :session :notes])))))))
   (testing "a control with its meaning does what the typed word does"
@@ -294,20 +293,18 @@
         s (:state (run state (message (p/reply (:id req) :ok {:value nil :problem why
                                                               :asked {:role :user :texts []} :answered {:role :assistant :text ""} :usage {}
                                                               :stop-reason :end :sent {}}))))
-        events (atom [])
-        h (page/page s #(swap! events conj %))]
+        h (page/page s (fn [_]))]
     (testing "the note says what happens next, and why is folded under it"
       (is (str/includes? (text h) "The reply could not be used, so it is left out of our chat. Try again."))
       (is (not (str/includes? (text h) why)))
       (is (str/includes? (text h) "Show why")))
     (testing "a click on the fold unfolds why, and the whole message shows"
-      (let [fold (first (filter #(= "Show why" (text %)) (with-class h :span "fold")))]
-        ((:on-click (second fold)) nil)
-        (let [[e] @events
-              h2 (page/page (:state (run s e)) (fn [_]))]
-          (is (= [:spar/unfold [:why (:call req)]] e))
-          (is (str/includes? (text (with-class h2 :div "detail")) why))
-          (is (str/includes? (text h2) "Show less")))))))
+      (let [fold (first (filter #(= "Show why" (text %)) (with-class h :span "fold")))
+            e (:on-click (second fold))
+            h2 (page/page (:state (run s e)) (fn [_]))]
+        (is (= [:spar/unfold [:why (:call req)]] e))
+        (is (str/includes? (text (with-class h2 :div "detail")) why))
+        (is (str/includes? (text h2) "Show less"))))))
 
 (deftest the-cost-line
   (are [usage spent words] (= words (pane/cost-text usage spent))

@@ -4,8 +4,7 @@
   `:t` into rows, and each row has a view. The pane holds no state of its own. How it
   shows, the draft and the folds are in `:pane` of BareSpar's value, which the page state
   holds under `:spar`, see [[layout]]."
-  (:require [bare-edit.editor :as editor]
-            [bare-edit.spar.assistants :as assistants]
+  (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.notes :as notes]
@@ -113,6 +112,10 @@
   "The class of the pane's input box, by which the page finds it to give it the focus."
   "input-box")
 
+(def transcript-class
+  "The class of the pane's transcript, by which the page finds it to keep it following."
+  "transcript")
+
 (defn- waiting-view
   "The spinner and the words that say a call of `recipe` waits for the model."
   [recipe]
@@ -151,11 +154,12 @@
   {:accepted "accepted" :rejected "rejected" :stale "stale" :conflicting "conflict" :unplaced "not placed"})
 
 (defn- markdown-view
-  "The Markdown text `text`, highlighted, in an element of `tag` and `class`.
-  `more` are children that follow the text."
-  [tag class text & more]
+  "The Markdown text `text`, coloured by `highlight`, in an element of `tag` and `class`.
+  `highlight` is the editor's highlighter, see [[pane-view]]. `more` are children that
+  follow the text."
+  [highlight tag class text & more]
   (into [tag {:class class}
-         (for [[piece cls] (editor/highlighted text :markdown)]
+         (for [[piece cls] (highlight text :markdown)]
            (if cls [:span {:class cls} piece] piece))]
         more))
 
@@ -175,15 +179,15 @@
   An add shows its new text, a replace the old text struck through and then the new text,
   and a delete the old text struck through. An experiment shows what it finds out, its
   `:why`: its code shows in the dialog that opens on yes, see [[experiment-dialog]]. Long
-  text is folded unless `unfolded?`. A click on the id calls `dispatch` with
-  `[:spar/goto id]`, and on the fold with `[:spar/unfold id]`."
-  [a {:keys [id op section file find text why] :as s} unfolded? dispatch]
+  text is folded unless `unfolded?`. A click on the id sends `[:spar/goto id]`, and on the
+  fold `[:spar/unfold id]`."
+  [a {:keys [id op section file find text why] :as s} unfolded?]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
         [new new-cut?] (when (#{:add :replace} op) (folded-text "new" text unfolded?))]
     [:div {:class (str "suggestion " (name status))}
      [:div {:class "suggestion-head"}
-      [:span {:class "id" :title "Show it in the document" :on-click (fn [_] (dispatch [:spar/goto id]))}
+      [:span {:class "id" :title "Show it in the document" :on-click [:spar/goto id]}
        (str "#" id)]
       [:span (str (op-words op) " " (or section file))]
       (when-let [p (:principle s)] [:span {:class "principle"} p])
@@ -194,7 +198,7 @@
      new
      (when (= :run op) [:div {:class "why"} why])
      (when (or old-cut? new-cut? unfolded?)
-       [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold id]))}
+       [:span {:class "fold" :on-click [:spar/unfold id]}
         (if unfolded? "Show less" "Show all")])]))
 
 (defn marks
@@ -210,12 +214,12 @@
   "The dialog that shows the whole code of the experiment `id`, before it runs.
   The experiment is a suggestion of the session in BareSpar's value `spar`. The dialog
   says what the experiment finds out, names its file and its warnings, and says that it
-  runs with the developer's rights. Run calls `answer` with `:run`. Cancel, Escape and a
-  click outside call it with `:cancel`, and the experiment stays pending."
+  runs with the developer's rights. `answer` is the event that carries the choice, which
+  is added to it last: Run sends `:run`, and Cancel, Escape and a click outside send
+  `:cancel`, and the experiment stays pending."
   [spar id answer]
-  (let [{:keys [file text why warnings]} (talk/suggestion (:session spar) id)
-        on (fn [choice] (fn [_] (answer choice)))]
-    [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (on :cancel)}
+  (let [{:keys [file text why warnings]} (talk/suggestion (:session spar) id)]
+    [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (conj answer :cancel)}
      [:div {:slot "header"} (str "Run experiment #" id)]
      [:p why]
      [:p (str "It runs in a scratch namespace of " file ". Read it before you run it.")]
@@ -224,21 +228,21 @@
        [:p {:class "warnings"} (str "It may " (str/join ", " (map warning-words warnings)) ".")])
      [:p {:class "muted"} "It runs with your rights on this machine. Its result goes to the model with your next message."]
      [:div {:slot "footer" :class "actions"}
-      [:x-button {:variant "secondary" :on-click (on :cancel)} "Cancel"]
-      [:x-button {:variant "primary" :on-click (on :run)} "Run"]]]))
+      [:x-button {:variant "secondary" :on-click (conj answer :cancel)} "Cancel"]
+      [:x-button {:variant "primary" :on-click (conj answer :run)} "Run"]]]))
 
 (defn- request-view
   "The request body of the call `call`, as indented JSON, from `last-sent`, `{:call :body}`.
-  It is folded to [[fold-lines]] lines unless `unfolded?`, and a click on the fold calls
-  `dispatch` with `[:spar/unfold [:request call]]`. Only the latest request is kept,
-  so for an earlier call it says so instead."
-  [last-sent call unfolded? dispatch]
+  It is folded to [[fold-lines]] lines unless `unfolded?`, and a click on the fold sends
+  `[:spar/unfold [:request call]]`. Only the latest request is kept, so for an earlier
+  call it says so instead."
+  [last-sent call unfolded?]
   (if (= call (:call last-sent))
     (let [[view cut?] (folded-text "request" (js/JSON.stringify (clj->js (:body last-sent)) nil 2) unfolded?)]
       [:div
        view
        (when (or cut? unfolded?)
-         [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:request call]]))}
+         [:span {:class "fold" :on-click [:spar/unfold [:request call]]}
           (if unfolded? "Show less" "Show all")])])
     [:div {:class "request"} "The request of that call is no longer kept."]))
 
@@ -295,8 +299,8 @@
   its suggestion line. When it is the latest such row and has ended with points still
   pending, a footer names the answers. A review of the whole document ends with its
   readiness checks, its principles and their verdict, see [[readiness-view]]. The suggestions use the
-  pane's `unfolded` ids, and their controls call `dispatch`."
-  [a unfolded dispatch {:keys [ids checks principles running? stopped? latest?] :as r}]
+  pane's `unfolded` ids, and the points' text is coloured by `highlight`, see [[pane-view]]."
+  [a unfolded highlight {:keys [ids checks principles running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
@@ -307,8 +311,8 @@
            :let [s (by-id id)]]
        [:div {:class "point"}
         [:div {:class "move"} (str/upper-case (str (:why s)))]
-        (markdown-view :div "text" (str (:point s)))
-        (suggestion-view a s (contains? unfolded id) dispatch)])
+        (markdown-view highlight :div "text" (str (:point s)))
+        (suggestion-view a s (contains? unfolded id))])
      (cond
        running? (waiting-view (:recipe r))
        stopped? [:div {:class "muted"} "(stopped)"])
@@ -356,8 +360,8 @@
 
 (defn- row-view
   "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` ids.
-  Its controls call `dispatch`."
-  [a unfolded dispatch {:keys [row] :as r}]
+  Its text is coloured by `highlight`, see [[pane-view]]."
+  [a unfolded highlight {:keys [row] :as r}]
   (case row
     :said  [:div {:class "said"} [:span {:class "prompt"} "> "] (:text r)]
     :reply (if (and (:streaming? r) (nil? (:move r)) (= "" (:text r)))
@@ -365,66 +369,55 @@
              [:div {:class "reply"}
               (when-let [move (:move r)]
                 [:div {:class "move"} (str/upper-case (name move)) (when (:via r) [:span {:class "via"} (:via r)])])
-              (markdown-view :div "text" (:text r)
+              (markdown-view highlight :div "text" (:text r)
                              (when (:streaming? r) [:span {:class "cursor"} "▌"])
                              (when (:stopped? r) [:span {:class "muted"} " (stopped)"]))
               (when (and (:follows? r) (empty? (:suggestions r)))
                 [:div {:class "follows"} "suggestion follows …"])
               (for [id (:suggestions r)
                     :let [s (talk/suggestion a id)]]
-                (suggestion-view a s (contains? unfolded id) dispatch))])
+                (suggestion-view a s (contains? unfolded id)))])
     :note  (let [n (:note r)]
              [:div {:class (str "note " (name (notes/tone n)))}
               (when (= :accepted (:kind n)) "✓ ")
               (notes/text n)
               (when (= :request (:kind n))
-                (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)]) dispatch))
+                (request-view (:last-sent a) (:call n) (contains? unfolded [:request (:call n)])))
               (when (= :unusable (:kind n))
                 (let [open? (contains? unfolded [:why (:call n)])]
                   [:div
                    (when open? [:div {:class "detail"} (:problem (talk/reply-of a (:call n)))])
-                   [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:why (:call n)]]))}
+                   [:span {:class "fold" :on-click [:spar/unfold [:why (:call n)]]}
                     (if open? "Show less" "Show why")]]))
               (when (= :reviewing (:kind n))
                 (let [open? (contains? unfolded [:asks (:t n)])]
                   [:div
                    (when open? (asks-view (:lens n)))
-                   [:span {:class "fold" :on-click (fn [_] (dispatch [:spar/unfold [:asks (:t n)]]))}
+                   [:span {:class "fold" :on-click [:spar/unfold [:asks (:t n)]]}
                     (if open? "Show less" "Show what each asks")]]))
               (when (= :lenses (:kind n))
                 (lenses-view (:lens n)))
               (when (= :principles (:kind n))
                 (principles-view (:stage n)))])
-    :points (points-view a unfolded dispatch r)
+    :points (points-view a unfolded highlight r)
     :cut   [:div {:class "cut"} "Turns above this line are no longer sent to the LLM."]))
 
 (def max-rows
   "The most lines the input box grows to before it scrolls."
   5)
 
-(defn- stick!
-  "Marks the transcript of the scroll event `e` as following while it is at the bottom.
-  A scroll up so stops the following, and a scroll back to the bottom resumes it."
-  [^js e]
-  (let [el (.-currentTarget e)]
-    (set! (.-stick el) (< (- (.-scrollHeight el) (.-scrollTop el) (.-clientHeight el)) 8))))
-
-(defn- on-input-key
-  "Handles the key event `e` in the input box of the session `a`, whose draft is `draft`.
-  `Enter` submits the draft, and `Shift-Enter` adds a line. `Esc` stops a running reply.
-  `↑` in an empty box brings back the last message. Each key it handles calls `dispatch`
-  and goes no further, so the page's commands do not see it."
-  [^js e a draft dispatch]
-  (let [k (.-key e)]
-    (cond
-      (and (= "Enter" k) (not (.-shiftKey e)))
-      (do (.preventDefault e) (dispatch [:spar/submit]))
-
-      (and (= "Escape" k) (talk/running a))
-      (do (.preventDefault e) (dispatch [:spar/stop]))
-
-      (and (= "ArrowUp" k) (= "" draft))
-      (do (.preventDefault e) (dispatch [:spar/recall])))))
+(defn input-keys
+  "The keys of the input box while the session `a` is open, as bindings, data.
+  `Enter` sends the box's text, and `Shift-Enter` adds a line. `Esc` stops a running
+  reply, and is bound only while one runs. `↑` in an empty box brings back the last
+  message. Each binding is `{:key :event}`, with `:shift?` when the Shift key must be
+  down or up, `:empty?` when the box must be empty, and `:value?` when the box's text
+  goes with the event, added last. BareEdit's page matches them in the keydown, see
+  [[pane-view]]."
+  [a]
+  (cond-> [{:key "Enter" :shift? false :event [:spar/submit] :value? true}
+           {:key "ArrowUp" :empty? true :event [:spar/recall]}]
+    (talk/running a) (conj {:key "Escape" :event [:spar/stop]})))
 
 (defn awaiting
   "What the session `a` waits for the developer to answer, as data, or `nil`.
@@ -490,12 +483,16 @@
   It reads the session `:session` and, of `:pane`, the draft `:draft` and the folds
   `:unfolded`.
   Right above the input box, a line says what the pane waits for you to answer, see
-  [[awaiting]], and the placeholder follows it. Its controls call `dispatch`."
-  [{a :session {:keys [draft unfolded]} :pane} dispatch]
+  [[awaiting]], and the placeholder follows it.
+  Its controls are the events they send, data, and BareEdit's page dispatches them. The
+  input box sends its text as `[:spar/draft text]`, and its keys are [[input-keys]]. Its
+  text is coloured by `highlight`, the editor's highlighter, which takes a text and a
+  language and gives `[piece class]` pairs, so the pane needs no function of the editor."
+  [{a :session {:keys [draft unfolded]} :pane} highlight]
   (let [waiting (awaiting a)]
     [:div {:class "spar"}
-     [:div {:class "transcript" :on-scroll stick!}
-      (for [r (transcript a)] (row-view a (or unfolded #{}) dispatch r))
+     [:div {:class transcript-class}
+      (for [r (transcript a)] (row-view a (or unfolded #{}) highlight r))
       (when-let [queued (:queued a)]
         [:div {:class "said queued"} [:span {:class "prompt"} "> "] queued
          [:span {:class "muted"} "  sends when the reply ends"]])]
@@ -505,8 +502,8 @@
       [:x-text-area {:class input-class :value (or draft "") :resize "none"
                      :rows (max 1 (min max-rows (count (str/split (or draft "") #"\n" -1))))
                      :placeholder (placeholders (:kind waiting))
-                     :on-x-text-area-input (fn [^js e] (dispatch [:spar/draft (.. e -detail -value)]))
-                     :on-keydown (fn [e] (on-input-key e a (or draft "") dispatch))}]]]))
+                     :on-x-text-area-input {:event [:spar/draft] :value? true}
+                     :on-keydown {:keys (input-keys a)}}]]]))
 
 (defn- tokens-text
   "The number of tokens `n` in few characters, such as `940` or `48k`."
@@ -544,9 +541,8 @@
   which opens its tab. A spinner shows while a call runs.
   On the right the pending count lists the
   pending suggestions, the cost line says what the session used, see [[cost-text]], and
-  the button minimizes or restores the pane. Its controls call
-  `dispatch`."
-  [{a :session {:keys [minimized?]} :pane} dispatch]
+  the button minimizes or restores the pane. Its controls are the events they send."
+  [{a :session {:keys [minimized?]} :pane}]
   (let [n (count (talk/pending a))]
     [:div {:class "spar-bar"}
      [:span {:class "title"}
@@ -554,7 +550,7 @@
            (when (assistants/levels? (:kind a))
              (str " · " (:title (threads/level-info (threads/level a (:id (threads/current a))))))))]
      (when-let [path (or (:path a) (:path (:scope (threads/current a))))]
-       [:span {:class "path" :title "Show the file" :on-click (fn [_] (dispatch [:spar/document]))}
+       [:span {:class "path" :title "Show the file" :on-click [:spar/document]}
         path])
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
@@ -562,9 +558,9 @@
      [:span {:class "fill"}]
      (when (pos? n)
        [:span {:class "pending" :title "List them in the pane"
-               :on-click (fn [_] (dispatch [:spar/do {:control :pending}]))}
+               :on-click [:spar/do {:control :pending}]}
         (str n " pending")])
      [:span {:class "cost"} (cost-text (talk/usage a) (talk/spent a))]
      [:x-button {:variant "ghost" :size "sm" :title (if minimized? "Restore the pane" "Minimize the pane")
-                 :on-click (fn [_] (dispatch [:spar/minimize]))}
+                 :on-click [:spar/minimize]}
       (if minimized? "+" "–")]]))

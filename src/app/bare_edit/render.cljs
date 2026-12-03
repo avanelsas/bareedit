@@ -5,7 +5,11 @@
   that something else owns, such as a CodeMirror view or a toaster's toasts. A prop key in
   the `prop` namespace, such as `:prop/items`, sets a JS property instead of an attribute,
   with the value converted to JS, and only when the value changed. A `:key` prop is not set
-  on the element: an element whose key changes is replaced, not patched."
+  on the element: an element whose key changes is replaced, not patched.
+  A listener is a function, or data, such as an event vector, which goes with the DOM
+  event to the function that [[render!]] is given for data. Data is equal from one render
+  to the next, so its listener is kept, where a function made anew on each render replaces
+  its listener every time."
   (:require [clojure.string :as str]))
 
 ;;; ── Prop helpers ──────────────────────────────────────────────────────────
@@ -35,10 +39,13 @@
   "__bd_props")
 
 (defn- set-listener!
-  "Makes `handler` the listener of `el` for the event of key `k`, replacing an earlier one."
-  [^js el k handler]
+  "Makes `handler` the listener of `el` for the event of key `k`, replacing an earlier one.
+  A `handler` that is not a function is data: the listener calls `on-data` with it and the
+  DOM event, see [[render!]]."
+  [on-data ^js el k handler]
   (let [ename (event-name k)
-        store (or (aget el listeners-key) #js {})]
+        store (or (aget el listeners-key) #js {})
+        handler (if (fn? handler) handler (fn [e] (on-data handler e)))]
     (when-let [old (aget store ename)]
       (.removeEventListener el ename old))
     (.addEventListener el ename handler)
@@ -56,14 +63,15 @@
 
 (defn- set-prop!
   "Sets the prop `k` of `el` to `v`.
-  A listener key sets a listener, and a property key sets the property to `v` as JS. For an
-  attribute, `nil` and `false` remove it, `true` sets it empty, and any other value sets it
-  as a string."
-  [^js el k v]
+  A listener key sets a listener, with `on-data` for a listener that is data, see
+  [[set-listener!]]. A property key sets the property to `v` as JS. For an attribute,
+  `nil` and `false` remove it, `true` sets it empty, and any other value sets it as a
+  string."
+  [on-data ^js el k v]
   (cond
     (= :key k)        nil
     (property-key? k) (aset el (name k) (clj->js v))
-    (on-key? k)  (set-listener! el k v)
+    (on-key? k)  (set-listener! on-data el k v)
     (nil? v)     (.removeAttribute el (name k))
     (true? v)    (.setAttribute el (name k) "")
     (false? v)   (.removeAttribute el (name k))
@@ -112,30 +120,33 @@
 (declare create-node)
 
 (defn- create-element
-  "A new DOM element for the hiccup vector `v`, with its props and children."
-  [v]
+  "A new DOM element for the hiccup vector `v`, with its props and children.
+  `on-data` handles the listeners that are data, see [[render!]]."
+  [on-data v]
   (let [[tag props children] (parse-vnode v)
         ^js el (.createElement js/document (name tag))]
     (doseq [[k val] props]
-      (set-prop! el k val))
+      (set-prop! on-data el k val))
     (store-props! el props)
     (doseq [child (flatten-children children)]
-      (.appendChild el (create-node child)))
+      (.appendChild el (create-node on-data child)))
     el))
 
 (defn- create-node
-  "A new DOM node for `x`: a text node for a string, an element for a vector."
-  [x]
+  "A new DOM node for `x`: a text node for a string, an element for a vector.
+  `on-data` handles the listeners that are data, see [[render!]]."
+  [on-data x]
   (cond
     (string? x) (.createTextNode js/document x)
-    (vector? x) (create-element x)
+    (vector? x) (create-element on-data x)
     :else       (.createTextNode js/document "")))
 
 ;;; ── Reconciler ────────────────────────────────────────────────────────────
 
 (defn- patch-props!
-  "Updates the props of `el` from `old-props` to `new-props`, touching only what changed."
-  [^js el old-props new-props]
+  "Updates the props of `el` from `old-props` to `new-props`, touching only what changed.
+  `on-data` handles the listeners that are data, see [[render!]]."
+  [on-data ^js el old-props new-props]
   ;; Remove props that no longer exist
   (doseq [[k _] old-props]
     (when-not (contains? new-props k)
@@ -147,7 +158,7 @@
   (doseq [[k v] new-props]
     (let [old-v (get old-props k)]
       (when (not= v old-v)
-        (set-prop! el k v)))))
+        (set-prop! on-data el k v)))))
 
 (declare patch-children!)
 
@@ -167,8 +178,9 @@
 
 (defn- patch-node!
   "Makes `old-node`, a child of `parent`, match `new-vnode`.
-  A text node or an element of the same tag is patched in place; anything else is replaced."
-  [^js parent ^js old-node new-vnode]
+  A text node or an element of the same tag is patched in place; anything else is replaced.
+  `on-data` handles the listeners that are data, see [[render!]]."
+  [on-data ^js parent ^js old-node new-vnode]
   (cond
     ;; Text → text: update in place
     (and (string? new-vnode) (text-node? old-node))
@@ -179,28 +191,29 @@
     (same-tag? old-node new-vnode)
     (let [[_ new-props new-children] (parse-vnode new-vnode)
           old-props (get-stored-props old-node)]
-      (patch-props! old-node old-props new-props)
+      (patch-props! on-data old-node old-props new-props)
       (store-props! old-node new-props)
       (when-not (:data-keep new-props)
-        (patch-children! old-node (flatten-children new-children))))
+        (patch-children! on-data old-node (flatten-children new-children))))
 
     ;; Type or tag mismatch: replace
     :else
-    (.replaceChild parent (create-node new-vnode) old-node)))
+    (.replaceChild parent (create-node on-data new-vnode) old-node)))
 
 (defn- patch-children!
-  "Makes the children of `parent` match `new-vnodes`, position by position."
-  [^js parent new-vnodes]
+  "Makes the children of `parent` match `new-vnodes`, position by position.
+  `on-data` handles the listeners that are data, see [[render!]]."
+  [on-data ^js parent new-vnodes]
   (let [old-nodes (array-seq (.-childNodes parent))
         old-count (count old-nodes)
         new-count (count new-vnodes)]
     ;; Patch positions that exist in both old and new
     (dotimes [i (min old-count new-count)]
-      (patch-node! parent (nth old-nodes i) (nth new-vnodes i)))
+      (patch-node! on-data parent (nth old-nodes i) (nth new-vnodes i)))
     ;; Append new children
     (when (> new-count old-count)
       (doseq [vnode (subvec new-vnodes old-count)]
-        (.appendChild parent (create-node vnode))))
+        (.appendChild parent (create-node on-data vnode))))
     ;; Remove excess old children
     (when (> old-count new-count)
       (dotimes [_ (- old-count new-count)]
@@ -210,12 +223,14 @@
 
 (defn render!
   "Renders the hiccup that `view-fn` returns into `container`.
-  The first render creates the nodes; later renders patch them in place."
-  [^js container view-fn]
+  The first render creates the nodes; later renders patch them in place. `on-data` is
+  called with a listener's data and the DOM event, for each listener that is data, see
+  this namespace's docstring."
+  [^js container view-fn on-data]
   (let [vnodes (flatten-children [(view-fn)])]
     (if (zero? (.-childNodes.length container))
       ;; First render: create from scratch
       (doseq [vnode vnodes]
-        (.appendChild container (create-node vnode)))
+        (.appendChild container (create-node on-data vnode)))
       ;; Subsequent renders: reconcile
-      (patch-children! container vnodes))))
+      (patch-children! on-data container vnodes))))
