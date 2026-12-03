@@ -10,7 +10,7 @@
             [bare-edit.render :as render]
             [bare-edit.spar.pane :as pane]
             [bare-edit.spar.session :as session]
-            [bare-edit.spar-host]
+            [bare-edit.spar-host :as host]
             [bare-edit.steps :as steps]
             [baredom.exports.x-button :as x-button]
             [baredom.exports.x-checkbox :as x-checkbox]
@@ -232,7 +232,7 @@
         (when (not= q (editor/find-of (.-state v)))
           (.dispatch v #js {:effects (editor/find-effect q)})))
       (let [marks (if-let [a (session/of s)]
-                    (session/marks a (if (= id (session/buffer-id s)) :document (get-in s [:buffers id :path])))
+                    (session/marks a (if (= id (host/tab-of s (:path a))) :document (get-in s [:buffers id :path])))
                     [])]
         (when (not= marks (editor/suggestions-of (.-state v)))
           (.dispatch v #js {:effects (editor/suggestions-effect marks)}))))))

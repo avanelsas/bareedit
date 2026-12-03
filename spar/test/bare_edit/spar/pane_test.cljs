@@ -4,7 +4,7 @@
   (:require [bare-edit.editor :as editor]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
-            [bare-edit.spar-host]
+            [bare-edit.spar-host :as host]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.fixtures :as fixtures]
             [bare-edit.spar.pane :as pane]
@@ -13,6 +13,11 @@
             [bare-edit.steps :as steps]
             [clojure.string :as str]
             [clojure.test :refer [are deftest is testing]]))
+
+(defn- document-tab
+  "The id of the tab that holds the document of the session in the state `s`, or `nil`."
+  [s]
+  (host/tab-of s (:path (session/of s))))
 
 (defn- run
   "The result of running `events` in order, starting from the state `s`."
@@ -232,7 +237,7 @@
     (testing "once accepted, it shows nothing"
       (is (empty? (session/marks (session/of (:state (run s [:spar/send "yes"]))) :document))))
     (testing "an edit that touches it makes it stale, at the point it moved to, with the reason"
-      (let [id (session/buffer-id s)
+      (let [id (document-tab s)
             old (get-in s [:buffers id :state])
             doc (editor/text old)
             at (:from m)
@@ -244,7 +249,7 @@
 
 (deftest going-to-a-stale-suggestion
   (let [s (replied started)
-        id (session/buffer-id s)
+        id (document-tab s)
         old (get-in s [:buffers id :state])
         at (:from (first (session/marks (session/of s) :document)))
         ;; many lines above it, then an edit across it
@@ -390,7 +395,7 @@
 
 (deftest a-review-of-the-changes-names-the-one-before
   (let [s (reviewed (replied started) [] true)
-        id (session/buffer-id s)
+        id (document-tab s)
         old (get-in s [:buffers id :state])
         s2 (:state (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]
                         [:command {:id :spar/review-changes}]))]

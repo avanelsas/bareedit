@@ -1,8 +1,7 @@
 (ns bare-edit.spar.session
   "The exploration session, as pure functions of it, and where it sits in the page state.
   Most functions here take the session and return it. [[of]] and [[updated]] find it in
-  the page state, and [[file-state]] and the functions beside it read the editor's
-  buffers there, until BareSpar's steps stop reading the editor's state.
+  the page state.
 
   BareSpar's state in the browser is one value, which the page state holds under `:spar`
   and the editor does not read inside: `:session` is the open session, or none,
@@ -15,7 +14,7 @@
   `:kind`, the assistant it is, see [[bare-edit.spar.assistants/assistants]], `:path`,
   the document's project path, or `nil` for an assistant bound to no document, `:seen`,
   the text each file it watches had when the session last saw it, by the file, see
-  [[file-state]], so its changes are counted from there, `:scratch`, the move and the
+  [[text-in]], so its changes are counted from there, `:scratch`, the move and the
   text that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`,
   the request body of the latest call that ended, and `:queued`, a message that waits
   for the running reply to end. Only the facts are history. The rest is kept for a
@@ -55,16 +54,6 @@
   [a path text]
   (cond-> a
     (and path text (not (contains? (:seen a) path))) (assoc-in [:seen path] text)))
-
-(declare state-of)
-
-(defn file-state
-  "The editor state of the file `file` in the state `s`, or `nil`.
-  A change or a suggestion names its file as `:file`. The session's document is
-  `:document`, so its changes and suggestions follow it when it is renamed. Any other file,
-  such as code in a coding session, is its project path."
-  [s file]
-  (state-of s (if (= :document file) (:path (of s)) file)))
 
 (defn add-fact
   "Returns the session `a` with `fact` added to its list `k`, with the next `:t`."
@@ -119,23 +108,6 @@
     (cond-> a
       (= from (:path a)) (assoc :path to)
       open               (add-fact :notes {:kind :renamed-away :from from :to to}))))
-
-(defn buffer-of
-  "The id of the buffer that holds the file `path` in the state `s`, or `nil`."
-  [s path]
-  (when path
-    (first (sort (keep (fn [[id b]] (when (= path (:path b)) id)) (:buffers s))))))
-
-(defn state-of
-  "The editor state of the file `path` in the state `s`, or `nil`.
-  It is `nil` when no tab holds the file, or while it loads."
-  [s path]
-  (get-in s [:buffers (buffer-of s path) :state]))
-
-(defn buffer-id
-  "The id of the buffer that holds the session's document in the state `s`, or `nil`."
-  [s]
-  (buffer-of s (:path (of s))))
 
 (defn text-in
   "The text of the file `file` as the open files `open` hold it, or `nil` when none does.
@@ -207,7 +179,7 @@
 
 (defn marks
   "What the file `path` shows of each open suggestion of the session `a` in it, as data.
-  `path` is a project path, or `:document` for the session's document, see [[file-state]].
+  `path` is a project path, or `:document` for the session's document, see [[text-in]].
   Each is `{:id :op :text :status :from :to}`, in the coordinates of the file now.
   A pending or conflicting suggestion covers its range. A stale one has no range, since
   an edit touched it, so it sits at the point its start moved to, with `:from` and `:to`

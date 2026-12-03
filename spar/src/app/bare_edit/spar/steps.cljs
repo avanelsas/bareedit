@@ -37,8 +37,7 @@
   Every step adds facts to the session and computes the rest, see
   [[bare-edit.spar.talk]]. A note is data, see [[bare-edit.spar.notes]]. Nothing
   here touches the page or the socket."
-  (:require [bare-edit.editor :as editor]
-            [bare-edit.spar.anchors :as anchors]
+  (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.diff :as diff]
             [bare-edit.spar.documents :as documents]
@@ -51,7 +50,6 @@
             [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
-            [bare-edit.steps :as steps]
             [clojure.string :as str]))
 
 (def continue-words
@@ -70,6 +68,34 @@
   the top."
   {:minimized? false :position 65 :draft "" :unfolded #{}})
 
+;; ── The result ─────────────────────────────────────────────────────────
+
+(defn- change
+  "Returns the result `r` with `f` and `args` applied to the page state, as in `update`.
+  BareSpar changes only `:spar` in it. What it wants of the editor is an effect, see
+  [[effect]]."
+  [r f & args]
+  (apply update r :state f args))
+
+(defn- effect
+  "Returns the result `r` with the effect `fx` added after the ones before it.
+  An effect is a vector that names what BareSpar wants of the editor, which BareEdit does
+  after the step, in order, see [[step]]."
+  [r fx]
+  (update r :fx conj fx))
+
+(defn- send
+  "Returns the result `r` with the request for `op` with `args` to send, as an effect.
+  `keep`, when given, are keys kept with the request and never sent, which its reply
+  reads, see [[on-reply]]."
+  ([r op args] (send r op args nil))
+  ([r op args keep] (effect r [:send op args keep])))
+
+(defn- toast
+  "Returns the result `r` with a toast of `kind` showing `text`, as an effect."
+  [r kind text]
+  (effect r [:toast kind text]))
+
 ;; ── Entry points ───────────────────────────────────────────────────────
 
 (defmulti step
@@ -83,7 +109,9 @@
   the latest evaluation that ended. BareSpar reads the editor only there. A step sees the
   editor as it was when its event came, and what it changes itself only as it records
   it: a file it makes, or a text it changes, it puts in its own view, see
-  [[with-made-file]] and [[with-written-text]]."
+  [[with-made-file]] and [[with-written-text]]. A step changes only `:spar` of the page
+  state, see [[change]]. What it wants of the editor it adds to `:fx`, which is empty
+  when the step starts, as effects, see [[effect]], and BareEdit does them after it."
   (fn [_r event] (first event)))
 
 (defmulti run-command
@@ -119,26 +147,26 @@
 (defmethod step :spar/answered [r [_ question choice]] (answer r question choice))
 
 (defmethod step :spar/renamed [r [_ from to]]
-  (steps/change r session/updated session/renamed from to))
+  (change r session/updated session/renamed from to))
 
 (defmethod step :spar/evaluated [r [_ evaluation]]
-  (steps/change r session/updated session/evaluation-ended evaluation))
+  (change r session/updated session/evaluation-ended evaluation))
 
 (defmethod step :spar/disconnected [r _]
-  (steps/change r session/updated session/ended-running "Disconnected before the reply came."))
+  (change r session/updated session/ended-running "Disconnected before the reply came."))
 
 (defmethod step :spar/observe [{v :view :as r} [_ by]]
-  (steps/change r session/updated session/observed (:open v) by))
+  (change r session/updated session/observed (:open v) by))
 
 (defmethod step :spar/settings [r [_ settings]]
-  (steps/change r assoc-in [:spar :settings] settings))
+  (change r assoc-in [:spar :settings] settings))
 
 ;; ── Small helpers ──────────────────────────────────────────────────────
 
 (defn- add
   "Returns the result `r` with `fact` added to the session's list `k`."
   [r k fact]
-  (steps/change r session/updated session/add-fact k fact))
+  (change r session/updated session/add-fact k fact))
 
 (defn- note
   "Returns the result `r` with a note of the kind `kind` in the pane, holding `values`."
@@ -151,7 +179,7 @@
   [{s :state :as r}]
   (if (get-in s [:spar :privacy-noted?])
     r
-    (-> r (steps/change assoc-in [:spar :privacy-noted?] true) (note :privacy))))
+    (-> r (change assoc-in [:spar :privacy-noted?] true) (note :privacy))))
 
 (defn- begin
   "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
@@ -159,8 +187,8 @@
   changes. The privacy note comes first, once per page."
   [r kind path text]
   (-> r
-      (steps/change assoc-in [:spar :session] (session/start kind path text))
-      (steps/change assoc-in [:spar :pane] pane-defaults)
+      (change assoc-in [:spar :session] (session/start kind path text))
+      (change assoc-in [:spar :pane] pane-defaults)
       privacy))
 
 (defn- to-pane
@@ -168,14 +196,14 @@
   A command of the session ends with it, so what is typed next, such as an answer, goes
   to the pane and not into the document."
   [r]
-  (update r :fx conj [:focus-assistant]))
+  (effect r [:focus]))
 
 (defn- end
   "Returns the result `r` with the session, its pane and the questions about its experiments gone."
   [r]
-  (steps/change r #(-> %
-                       (update :spar dissoc :session :pane)
-                       (update :questions (fn [qs] (filterv (fn [q] (not= :spar/experiment (:kind q))) qs))))))
+  (-> r
+      (change update :spar dissoc :session :pane)
+      (effect [:withdraw :spar/experiment])))
 
 (defn- close-session
   "Returns the result `r` with the session ended.
@@ -183,13 +211,13 @@
   experiments ran in are removed from the Clojure REPL. ClojureScript cannot remove a
   namespace, so they stay there until the page reloads."
   [{s :state :as r}]
-  (let [id (session/buffer-id s)
+  (let [path (:path (session/of s))
         scratch (distinct (for [{:keys [ns path repl]} (:runs (session/of s))
                                 :when (= :clj repl)]
                             [ns path]))]
     (-> r
-        (cond-> (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id))
-        (#(reduce (fn [r [ns path]] (steps/send r :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")}))
+        (cond-> path (effect [:save path]))
+        (#(reduce (fn [r [ns path]] (send r :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")}))
                   % scratch))
         end)))
 
@@ -262,12 +290,12 @@
         document (session/text-in a (:open v) :document)
         files (talk/files-now (:reads a))]
     (-> r
-        (steps/change assoc-in [:spar :next-call] (inc id))
+        (change assoc-in [:spar :next-call] (inc id))
         (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
                                   :files files :from from :provider provider}))
-        (steps/send :spar/call {:call id :assistant (:kind a) :recipe recipe :provider provider
-                                     :parts (parts-of {:a a :from from :document document :files files
-                                                       :provider provider})}))))
+        (send :spar/call {:call id :assistant (:kind a) :recipe recipe :provider provider
+                          :parts (parts-of {:a a :from from :document document :files files
+                                            :provider provider})}))))
 
 (defn- talk-parts
   "The parts of a talk call that says `text`, from what [[call-model]] gives."
@@ -398,7 +426,7 @@
           code (get-in v [:open (:path scope) :text])
           code? (= :code (threads/level a (:id (threads/current a))))]
       (-> r
-          (cond-> code? (steps/change session/updated session/watching (:path scope) code))
+          (cond-> code? (change session/updated session/watching (:path scope) code))
           (call-model :talk #(coding-parts v text scope %)
                       (cond-> {:scope-path (:path scope)
                                :level      (threads/level a (:id (threads/current a)))}
@@ -416,7 +444,7 @@
   ([{s :state v :view :as r} text given-scope]
   (let [a (session/of s)]
     (if (talk/running a)
-      (steps/change r session/updated assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
+      (change r session/updated assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
       (if-let [[kind values] (cannot-call s v)]
         (note r kind values)
         (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now v)))]
@@ -430,7 +458,7 @@
   "Returns the result `r` with the waiting message sent, when there is one."
   [{s :state :as r}]
   (if-let [text (:queued (session/of s))]
-    (-> r (steps/change session/updated assoc :queued nil) (say text))
+    (-> r (change session/updated assoc :queued nil) (say text))
     r))
 
 ;; ── Commands ───────────────────────────────────────────────────────────
@@ -463,7 +491,7 @@
   open, a toast says so."
   [{s :state v :view :as r} assistant]
   (if-let [open (session/of s)]
-    (steps/toast r :info (assistants/open-text (:kind open)))
+    (toast r :info (assistants/open-text (:kind open)))
     (let [document (assistants/document assistant)]
       (cond
         (nil? document)
@@ -483,11 +511,11 @@
                        (open-document v from-kind))
               passed-over (when-not from (:path (open-markdown v)))]
           ;; a document is Markdown, so the dialog takes a Markdown path only
-          (steps/change r steps/ask (cond-> {:kind :spar/new-document :assistant assistant
-                                             :path (get-in documents/kinds [document :default-path])
-                                             :language :markdown}
-                                      from        (assoc :starts-from from)
-                                      passed-over (assoc :passed-over passed-over)))))))))
+          (effect r [:ask (cond-> {:kind :spar/new-document :assistant assistant
+                                   :path (get-in documents/kinds [document :default-path])
+                                   :language :markdown}
+                            from        (assoc :starts-from from)
+                            passed-over (assoc :passed-over passed-over))])))))))
 
 (defn- skeleton
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
@@ -530,14 +558,10 @@
 (defmethod answer :spar/new-document [r {:keys [assistant path language starts-from]} choice]
   (case choice
     :start  (let [document (assistants/document assistant)
-                  text (documents/markdown document)
-                  state (editor/new-state text language)
-                  r (-> r
-                        (steps/change steps/add-buffer {:path path :disk-text "" :disk-version :absent
-                                                        :state state})
-                        (with-made-file path language text))]
+                  text (documents/markdown document)]
               (-> r
-                  (steps/save-buffer (get-in r [:state :active]))
+                  (effect [:create-document path language text])
+                  (with-made-file path language text)
                   (begin assistant path text)
                   (note (get-in assistants/assistants [assistant :opening]))
                   (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
@@ -575,7 +599,7 @@
       (if-let [[kind values] (cannot-call s v)]
         (note r kind values)
         (-> r
-            (steps/change session/updated session/watching (:path scope) code)
+            (change session/updated session/watching (:path scope) code)
             (note :reviewing (merge {:lens (:lens lens)} (select-keys scope [:name :path])))
             (call-model :review
                         (fn [{:keys [files]}]
@@ -601,7 +625,7 @@
       (let [[kind values] (cannot-call s v)] (note r kind values))
 
       :else
-      (steps/send r :git/changes {} {:lens (:lens lens) :reply-as :spar/changes}))))
+      (send r :git/changes {} {:lens (:lens lens) :reply-as :spar/changes}))))
 
 (defmethod on-reply :spar/changes [{s :state v :view :as r} req {:keys [status message paths diff texts]}]
   (let [a (session/of s)
@@ -616,7 +640,7 @@
             k (:lens req)
             watch (fn [a] (reduce (fn [a p] (session/watching a p (get-in v [:open p :text]))) a paths))]
         (-> r
-            (steps/change session/updated watch)
+            (change session/updated watch)
             (note :reviewing {:lens k :changes (count paths)})
             (call-model :review-changes
                         (fn [{:keys [files]}]
@@ -663,8 +687,6 @@
   (let [a (session/of s)
         sugg (talk/suggestion a id)
         file (:file sugg)
-        buffer (when (string? file) (session/buffer-of s file))
-        state (session/state-of s file)
         open (get-in v [:open file])
         [from to] (or (:range (talk/anchor-of a sugg))
                       (some-> (anchors/point-now sugg (talk/changes-of a file)) (#(vector % %))))]
@@ -679,9 +701,7 @@
       (let [scope (scope-in file open from to)]
         (-> r
             ;; the selection shows the point, and the scope says what the thread is about
-            (steps/change #(-> %
-                               (assoc :active buffer)
-                               (assoc-in [:buffers buffer :state] (editor/with-selection state from to))))
+            (effect [:select file from to])
             (new-thread scope {:point id})
             (say (str "Help me with point " id ": " (:point sugg)) scope))))))
 
@@ -698,7 +718,7 @@
   See [[refusal]]. The focus then goes to the pane, see [[to-pane]]."
   [{s :state :as r} f]
   (if-let [why (refusal s)]
-    (steps/toast r :info why)
+    (toast r :info why)
     (to-pane (f r))))
 
 (def ^:private document-assistants
@@ -717,7 +737,7 @@
   says where the command labelled `label` works."
   [{s :state :as r} {:keys [fits? where]} label f]
   (if (and (session/of s) (not (fits? (:kind (session/of s)))))
-    (steps/toast r :info (where label))
+    (toast r :info (where label))
     (with-session r f)))
 
 (defmethod run-command :spar/suggest-next-step [r command]
@@ -758,7 +778,7 @@
   (if-let [[kind values] (cannot-call s v)]
     (note r kind values)
     (let [{:keys [plan spec]} (assistants/document-paths (:kind (session/of s)) documents/kinds)]
-      (steps/send r :read {:paths [plan spec] :known {}} {:reply-as :spar/what-next}))))
+      (send r :read {:paths [plan spec] :known {}} {:reply-as :spar/what-next}))))
 
 (defmethod run-command :spar/what-next [r command]
   (with-session-in r coding-assistants (:label command) what-next))
@@ -779,7 +799,7 @@
       (empty? (plan/steps plan-text)) (note r :no-steps {:path plan})
       :else
       (-> r
-          (steps/change session/updated session/watching plan (get-in v [:open plan :text]))
+          (change session/updated session/watching plan (get-in v [:open plan :text]))
           (note :checking-plan {:path plan})
           (call-model :what-next
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
@@ -811,7 +831,7 @@
       (let [open (:kind (session/of s))]
         (cond
           (not= assistant open)
-          (steps/toast r :info (assistants/open-text open))
+          (toast r :info (assistants/open-text open))
 
           ;; with no document there is nothing to add to, with no talk there is nothing to
           ;; check, and without a call the exit goes on with what the session holds
@@ -840,7 +860,7 @@
   call's recipe. It is placed against what the call sent: in a document by its section,
   in code within the scope's `:range` of the code, or in the whole file the value's
   `:path` names, for a review of changes. A call's `:code` is `{path text}`. It names its
-  `:file`: the code's path, or `:document`, see [[bare-edit.spar.session/file-state]].
+  `:file`: the code's path, or `:document`, see [[bare-edit.spar.session/text-in]].
   One that cannot be placed is kept without `:at`, and a note says why. A talk call below
   the Code level, as its `:level` records, keeps no code, so an edit its reply holds
   anyway, which its schema does not allow, is one of those."
@@ -936,7 +956,7 @@
 (defn- scratch!
   "Returns the result `r` with `f` and `args` applied to the scratch of the call `call`."
   [r call f & args]
-  (steps/change r session/updated #(apply update-in % [:scratch (:id call)] f args)))
+  (change r session/updated #(apply update-in % [:scratch (:id call)] f args)))
 
 (defmethod on-event :spar/move [r event]
   (on-call r event #(scratch! %1 %2 assoc :move (keyword (:move event)))))
@@ -1047,8 +1067,8 @@
                 stopped (note :stopped))
         (completed call value (true? stopped))
         ;; an exit check may have closed the session
-        (steps/change session/updated #(-> % (update :scratch dissoc id)
-                                            (assoc :last-sent {:call id :body sent}))))))
+        (change session/updated #(-> % (update :scratch dissoc id)
+                                       (assoc :last-sent {:call id :body sent}))))))
 
 (defn- failed
   "Returns the result `r` after the call `call` failed with `message`.
@@ -1058,7 +1078,7 @@
   (-> r
       (add :replies {:call (:id call) :error message})
       (note :error {:message message})
-      (steps/change session/updated update :scratch dissoc (:id call))
+      (change session/updated update :scratch dissoc (:id call))
       (cond-> (= :exit-check (:recipe call)) finish-exit)))
 
 (defmethod on-reply :spar/call [r req {:keys [status message] :as reply}]
@@ -1067,7 +1087,7 @@
            (fn [r call]
              (send-queued (cond
                             (= :ok status)       (ended r call reply)
-                            (= :conflict status) (-> (failed r call message) (steps/send :config {}))
+                            (= :conflict status) (-> (failed r call message) (send :config {}))
                             :else                (failed r call message))))))
 
 (defmethod on-reply :spar/stop [r _req _reply] r)
@@ -1108,8 +1128,8 @@
       (-> r
           (add :decisions {:suggestion (:id sugg) :decision :accepted :version version})
           (note :running-experiment {:id (:id sugg)})
-          (steps/send :spar/scratch-ns {:path file :text text}
-                      {:experiment (:id sugg) :repl (get-in v [:open file :repl])})))))
+          (send :spar/scratch-ns {:path file :text text}
+                                 {:experiment (:id sugg) :repl (get-in v [:open file :repl])})))))
 
 (defn- confirm-experiment
   "Returns the result `r` with a question that shows the code of the experiment `sugg`.
@@ -1118,7 +1138,7 @@
   is asked."
   [{v :view :as r} sugg]
   (if (get-in v [:open (:file sugg)])
-    (steps/change r steps/ask {:kind :spar/experiment :experiment (:id sugg)})
+    (effect r [:ask {:kind :spar/experiment :experiment (:id sugg)}])
     (note r :closed {:path (:file sugg) :for :run})))
 
 (defmethod answer :spar/experiment [{s :state :as r} {:keys [experiment]} choice]
@@ -1142,34 +1162,34 @@
       (let [text-hash (some-> (get-in v [:open path :text]) hash)]
         (-> r
             ;; the scratch namespace first, then the experiment in it, in the same session
-            (steps/send :eval {:path path :ns nil :line 1 :code form})
-            (steps/send-with-entry :eval {:path path :ns ns :line 1 :code (:text sugg)
-                                          :limits (select-keys experiment-limits [:length :level])
-                                          :timeout (:timeout experiment-limits)}
-                                   {:kind :eval :path path :line 1 :form (:text sugg)
-                                    :text-hash text-hash :experiment (:id sugg)})
+            (send :eval {:path path :ns nil :line 1 :code form})
+            (effect [:run {:path path :ns ns :code (:text sugg)
+                           :limits (select-keys experiment-limits [:length :level])
+                           :timeout (:timeout experiment-limits)
+                           :text-hash text-hash :experiment (:id sugg)}])
             (add :runs {:suggestion (:id sugg) :ns ns :path path :repl (:repl req)
                         :thread (:id (threads/current a))}))))))
 
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
-  `file` is a project path, or `:document`, see [[bare-edit.spar.session/file-state]].
+  `file` is a project path, or `:document`, see [[bare-edit.spar.session/text-in]].
   An addition is joined by the file's language, Markdown for the document.
-  Each of `ready` is `{:suggestion :range}`. Their edits are made in the file's editor
-  state, and the session sees that state, so the change is made by the suggestions, not
-  by the developer. When no tab holds the file, a note says so and nothing changes."
+  Each of `ready` is `{:suggestion :range}`. Their edits are made in the file's text, see
+  [[bare-edit.spar.anchors/apply-edits]], and the editor makes them in its tab as one
+  change, as the effect `[:edit path edits]`. The session sees that text, so the change
+  is made by the suggestions, not by the developer. When no tab holds the file, a note
+  says so and nothing changes."
   [{s :state v :view :as r} file ready]
-  (if-let [before (session/file-state s file)]
+  (if-let [before (session/text-in (session/of s) (:open v) file)]
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
-          {:keys [edits ids skipped]} (anchors/edits-for (editor/text before) ready language)
-          now (editor/with-edits before edits)
-          text (editor/text now)
+          {:keys [edits ids skipped]} (anchors/edits-for before ready language)
+          text (anchors/apply-edits before edits)
           version (inc (talk/version (session/of s)))
           path (if (= :document file) (:path (session/of s)) file)
           r (-> r
-                (steps/change assoc-in [:buffers (session/buffer-of s path) :state] now)
+                (effect [:edit path edits])
                 (with-written-text path text)
-                (steps/change session/updated assoc-in [:seen file] text)
+                (change session/updated assoc-in [:seen file] text)
                 (add :changes {:file file :version version :by ids :edits edits}))]
       (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
         (seq ids)     (note :accepted {:ids ids})
@@ -1326,7 +1346,7 @@
   ;; a note of BareSpar, with no call, so it needs an open session but may come while a reply runs
   (if (session/of s)
     (to-pane (control r {:control :principles}))
-    (steps/toast r :info (assistants/nothing-open-text))))
+    (toast r :info (assistants/nothing-open-text))))
 
 ;; ── Typed lines and stop ───────────────────────────────────────────────
 
@@ -1348,51 +1368,41 @@
 
 (defmethod step :spar/stop [{s :state :as r} _]
   (if-let [call (some-> (session/of s) talk/running)]
-    (steps/send r :spar/stop {:call (:id call)})
+    (send r :spar/stop {:call (:id call)})
     r))
 
 ;; ── The pane ───────────────────────────────────────────────────────────
 
 (defmethod step :spar/draft [r [_ text]]
-  (steps/change r assoc-in [:spar :pane :draft] text))
+  (change r assoc-in [:spar :pane :draft] text))
 
 (defmethod step :spar/submit [{s :state :as r} _]
   (let [draft (get-in s [:spar :pane :draft])]
     (-> r
-        (steps/change assoc-in [:spar :pane :draft] "")
+        (change assoc-in [:spar :pane :draft] "")
         (step [:spar/send draft]))))
 
 (defmethod step :spar/recall [{s :state :as r} _]
   (let [said (last (filter #(= :developer (:role %)) (:talk (session/of s))))]
     (if (and said (= "" (get-in s [:spar :pane :draft])))
-      (steps/change r assoc-in [:spar :pane :draft] (:text said))
+      (change r assoc-in [:spar :pane :draft] (:text said))
       r)))
 
 (defmethod step :spar/minimize [r _]
-  (steps/change r update-in [:spar :pane :minimized?] not))
+  (change r update-in [:spar :pane :minimized?] not))
 
 (defmethod step :spar/position [r [_ position]]
-  (steps/change r assoc-in [:spar :pane :position] position))
+  (change r assoc-in [:spar :pane :position] position))
 
 (defmethod step :spar/unfold [r [_ id]]
-  (steps/change r update-in [:spar :pane :unfolded]
-                #(if (contains? % id) (disj % id) (conj (or % #{}) id))))
-
-(defn- show-document
-  "Returns the result `r` with the session's document in the active tab, or else opened.
-  `line`, when given, is where the cursor goes."
-  [{s :state :as r} line]
-  (if-let [id (session/buffer-id s)]
-    (cond-> (steps/change r assoc :active id)
-      line (update :fx conj [:goto line]))
-    (steps/step r [:open-file (:path (session/of s))])))
+  (change r update-in [:spar :pane :unfolded]
+          #(if (contains? % id) (disj % id) (conj (or % #{}) id))))
 
 (defmethod step :spar/document [{s :state :as r} _]
   (let [a (session/of s)]
-    (cond
-      (:path a) (show-document r nil)
-      (some-> (threads/current a) :scope :path) (steps/step r [:open-file (:path (:scope (threads/current a)))])
-      :else r)))
+    (if-let [path (or (:path a) (some-> (threads/current a) :scope :path))]
+      (effect r [:open path nil])
+      r)))
 
 (defmethod step :spar/goto [{s :state v :view :as r} [_ id]]
   ;; where its start is now, also for a stale suggestion, as its chip in the file
@@ -1402,10 +1412,9 @@
         from (some-> sugg (anchors/point-now (talk/changes-of a path)))
         text (session/text-in a (:open v) path)]
     (cond
-      (nil? sugg)          r
-      (= :document path)   (show-document r (when (and from text) (line-of text from)))
-      (and from text) (-> (steps/change r assoc :active (session/buffer-of s path))
-                          (update :fx conj [:goto (line-of text from)]))
+      (nil? sugg)        r
+      (= :document path) (effect r [:open (:path a) (when (and from text) (line-of text from))])
+      (and from text)    (effect r [:open path (line-of text from)])
       ;; a file in no tab: its line in the text the suggestion's call saw, where it still is
-      :else         (let [seen (get-in (call-of a (:call sugg)) [:code path])]
-                      (steps/open-at r path (if (and seen from) (line-of seen from) 1))))))
+      :else              (let [seen (get-in (call-of a (:call sugg)) [:code path])]
+                           (effect r [:open path (if (and seen from) (line-of seen from) 1)])))))

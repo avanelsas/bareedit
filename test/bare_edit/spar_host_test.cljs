@@ -57,3 +57,72 @@
     (is (= ["src/a.clj" "notes.md"] (:paths v)))
     (is (false? (:connected? v)))
     (is (true? (:connected? (host/view (assoc state :conn :open)))))))
+
+(defn- did
+  "The result of BareSpar's effect `fx` on the state `s`, as the host does it."
+  [s fx]
+  (#'host/run-effect {:state (assoc s :next-buffer 6 :conn :open) :fx []} fx))
+
+(defn- sent
+  "The operations of the requests in the effects of the result `r`, in order."
+  [r]
+  (keep #(when (= :send (first %)) (:op (second %))) (:fx r)))
+
+(defn- in-tab
+  "The text of the active tab of the result `r`."
+  [r]
+  (let [s (:state r)]
+    (editor/text (get-in s [:buffers (:active s) :state]))))
+
+(deftest showing-a-file
+  (let [s (assoc state :active 2 :paths ["src/a.clj" "notes.md" "src/b.clj"])]
+    (testing "an open file's tab, with the cursor at the line when one is given"
+      (let [r (did s [:open "src/a.clj" 3])]
+        (is (= 1 (get-in r [:state :active])))
+        (is (= [[:goto 3]] (:fx r)))))
+    (testing "without a line, the cursor stays"
+      (let [r (did s [:open "src/a.clj" nil])]
+        (is (= 1 (get-in r [:state :active])))
+        (is (empty? (:fx r)))))
+    (testing "a file in no tab opens in a new one, which loads, and the cursor goes to the line"
+      (let [r (did s [:open "src/b.clj" 4])]
+        (is (= {:path "src/b.clj" :loading? true :goto 4}
+               (select-keys (get-in r [:state :buffers (get-in r [:state :active])]) [:path :loading? :goto])))
+        (is (= [:read] (sent r)))))
+    (testing "and without a line, it opens"
+      (let [r (did s [:open "src/b.clj" nil])]
+        (is (= "src/b.clj" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
+        (is (= [:read] (sent r)))))))
+
+(deftest changing-a-tab
+  (testing "an edit is made in the file's tab"
+    (is (= "# Ideas" (in-tab (did (assoc state :active 2) [:edit "notes.md" [[2 7 "Ideas"]]])))))
+  (testing "a selection is made in the file's tab, which becomes active"
+    (is (= {:path "notes.md" :selection [2 7]} (:active (host/view (:state (did state [:select "notes.md" 2 7])))))))
+  (testing "a file in no tab is left alone"
+    (is (= state (:state (#'host/run-effect {:state state :fx []} [:edit "src/b.clj" [[0 0 "x"]]]))))))
+
+(deftest saving-and-making-files
+  (testing "a tab with unsaved changes is saved"
+    (is (= [:save] (sent (did state [:save "notes.md"]))))
+    (is (empty? (sent (did (assoc-in state [:buffers 2 :disk-text] "# Notes") [:save "notes.md"])))))
+  (testing "a new document opens in a new, active tab, and is saved"
+    (let [r (did state [:create-document "docs/x.md" :markdown "# X"])]
+      (is (= "docs/x.md" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
+      (is (= "# X" (in-tab r)))
+      (is (= [:save] (sent r))))))
+
+(deftest questions-and-focus
+  (testing "a question is asked, and the open questions of a kind are taken back"
+    (let [r (did state [:ask {:kind :spar/experiment :experiment 1}])]
+      (is (= [{:kind :spar/experiment :experiment 1}] (get-in r [:state :questions])))
+      (is (empty? (get-in (#'host/run-effect r [:withdraw :spar/experiment]) [:state :questions])))))
+  (testing "the focus goes to the pane"
+    (is (= [[:focus-assistant]] (:fx (did state [:focus]))))))
+
+(deftest what-barespar-may-not-do
+  (testing "an effect the host does not know is an error"
+    (is (thrown-with-msg? js/Error #"not known" (did state [:goto 3]))))
+  (testing "a change of the page state outside :spar is found"
+    (is (= [:questions] (#'host/changed-outside-spar state (assoc state :questions [{:kind :close}]))))
+    (is (empty? (#'host/changed-outside-spar state (assoc-in state [:spar :pane :draft] "x"))))))
