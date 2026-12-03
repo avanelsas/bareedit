@@ -80,7 +80,7 @@
                    (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
 
       :spar/experiment
-      (pane/experiment-dialog (:spar s) (:experiment question) #(dispatch [:answer %]))
+      (pane/experiment-dialog (:spar s) (:experiment question) [:answer])
 
       nil)))
 
@@ -600,8 +600,8 @@
           (when (empty? tabs)
             [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
          [:div {:class "slot"} (find-bar s dispatch)]]
-        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar dispatch))]]
-       [:div {:class "slot"} (when bar? (pane/bar-view spar dispatch))]]
+        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar editor/highlighted))]]
+       [:div {:class "slot"} (when bar? (pane/bar-view spar))]]
       [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)
      ;; render matches children by position, so each overlay has a fixed slot and one

@@ -25,8 +25,9 @@
     [[bare-edit.spar.input/interpret]] returns, such as `{:control :pending}`. A
     control that knows its meaning sends it here, not as text.
   - `[:spar/stop]` stops the running reply.
-  - `[:spar/draft text]` stores the text in the input box, `[:spar/submit]`
-    empties the box and handles its text as `:spar/send` does, and
+  - `[:spar/draft text]` stores the text in the input box, `[:spar/submit text]`
+    empties the box and handles `text`, the box's text when it was sent, as
+    `:spar/send` does, and
     `[:spar/recall]` puts the last message to the model back in an empty box.
   - `[:spar/minimize]` minimizes the pane to its bar, or restores it, and
     `[:spar/position position]` stores the height the pane was dragged to.
@@ -1389,11 +1390,10 @@
 (defmethod step :spar/draft [r [_ text]]
   (change r assoc-in [:pane :draft] text))
 
-(defmethod step :spar/submit [{spar :spar :as r} _]
-  (let [draft (get-in spar [:pane :draft])]
-    (-> r
-        (change assoc-in [:pane :draft] "")
-        (step [:spar/send draft]))))
+(defmethod step :spar/submit [r [_ text]]
+  (-> r
+      (change assoc-in [:pane :draft] "")
+      (step [:spar/send text])))
 
 (defmethod step :spar/recall [{spar :spar :as r} _]
   (let [said (last (filter #(= :developer (:role %)) (:talk (:session spar))))]

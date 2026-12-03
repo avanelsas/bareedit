@@ -4,6 +4,7 @@
   [[bare-edit.steps/advance]] for the new state and the effects, stores the state once, so the
   page renders once, and then runs the effects."
   (:require [bare-edit.editor :as editor]
+            [bare-edit.handlers :as handlers]
             [bare-edit.keys :as keys]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
@@ -147,6 +148,24 @@
     (sync-view! @state)
     (run! run-effect! (filter later? fx))))
 
+(defn- dom-event
+  "The DOM event `e` as the data [[bare-edit.handlers/handled]] reads, `{:key :shift? :value}`.
+  `:value` is the value of the element the event happened on: an input event's own value,
+  or else the value of the element that listens."
+  [^js e]
+  {:key    (.-key e)
+   :shift? (boolean (.-shiftKey e))
+   :value  (or (some-> e .-detail .-value) (some-> e .-currentTarget .-value))})
+
+(defn- on-data!
+  "Handles the DOM event `e` for a listener the page wrote as `data`, see [[bare-edit.handlers]].
+  It stops the browser's own handling when the rules say so, and dispatches the event they
+  give, if any, see [[dispatch!]]."
+  [data ^js e]
+  (when-let [{:keys [event prevent?]} (handlers/handled data (dom-event e))]
+    (when prevent? (.preventDefault e))
+    (dispatch! event)))
+
 ;; ── Keys ───────────────────────────────────────────────────────────────────
 
 (def mac?
@@ -185,12 +204,22 @@
     (when (not= size (.-fontSize style))
       (set! (.-fontSize style) size))))
 
+(defn- stick!
+  "Marks the transcript of the scroll event `e` as following while it is at the bottom.
+  A scroll up so stops the following, and a scroll back to the bottom resumes it. The page
+  listens for scrolls in the capture phase, since a scroll does not bubble, and this
+  takes only those of BareSpar's transcript."
+  [^js e]
+  (let [^js el (.-target e)]
+    (when (some-> el .-classList (.contains pane/transcript-class))
+      (set! (.-stick el) (< (- (.-scrollHeight el) (.-scrollTop el) (.-clientHeight el)) 8)))))
+
 (defn follow-transcript!
   "Scrolls the assistant pane's transcript in `app` to its newest text.
-  It does so unless the developer scrolled up: the transcript marks itself as following
-  while it is scrolled to the bottom, see [[bare-edit.spar.pane/pane-view]]."
+  It does so unless the developer scrolled up: the transcript is marked as following
+  while it is scrolled to the bottom, see [[stick!]]."
   [^js app]
-  (when-let [^js t (.querySelector app ".transcript")]
+  (when-let [^js t (.querySelector app (str "." pane/transcript-class))]
     (when-not (false? (.-stick t))
       (set! (.-scrollTop t) (.-scrollHeight t)))))
 
@@ -199,7 +228,7 @@
   The root is outside the page, see [[sync-root!]]. The transcript then follows its newest
   text, see [[follow-transcript!]]."
   [app s]
-  (render/render! app #(page/page s dispatch!))
+  (render/render! app #(page/page s dispatch!) on-data!)
   (sync-root! s)
   (follow-transcript! app))
 
@@ -271,7 +300,8 @@
   connect, see [[connector]]. The app takes the look and feel from the
   page, so the first render already shows it, see [[page-config]]. It registers the
   components, renders the page, mounts the editor and renders again on every state change.
-  It listens for keys, for window focus, and for leaving the page, which warns while a
+  It listens for keys, for scrolls of BareSpar's transcript, see [[stick!]], for window
+  focus, and for leaving the page, which warns while a
   buffer has unsaved changes. An effect kind without a method is reported on the console."
   [connect]
   (doseq [k steps/effect-kinds :when (nil? (get-method run-effect! k))]
@@ -283,7 +313,8 @@
     (swap! editor-view assoc :view (editor/mount! (js/document.getElementById "editor")
                                                   (fn [old new] (dispatch! [:editor-state old new]))
                                                   complete!))
-    (add-watch state ::render (fn [_ _ _ s] (show! app s))))
+    (add-watch state ::render (fn [_ _ _ s] (show! app s)))
+    (.addEventListener app "scroll" stick! true))
   (.addEventListener js/window "keydown" on-keydown)
   (.addEventListener js/window "focus" #(dispatch! [:focus]))
   (.addEventListener js/window "beforeunload"
