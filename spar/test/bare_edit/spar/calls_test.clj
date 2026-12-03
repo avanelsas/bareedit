@@ -52,7 +52,7 @@
 
 (def ^:private talk-request
   "A talk call, as the browser sends it."
-  {:op :spar/call :id 7 :assistant :exploration :recipe :talk :provider entry
+  {:op :spar/call :id 7 :call 70 :assistant :exploration :recipe :talk :provider entry
    :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
            :document "# Exploration\n" :pending []}})
 
@@ -74,9 +74,9 @@
       (spar/handle spar ctx talk-request)
       (let [reply (wait-for-reply sent 7)
             events (filter :event @sent)]
-        (testing "the events carry the call's id, and the reply is an :ok with every reply key"
+        (testing "the events carry the call's key, not the request's id, and the reply is an :ok with every reply key"
           (is (seq events))
-          (is (every? #(= 7 (:call %)) events))
+          (is (every? #(= 70 (:call %)) events))
           (is (every? sp/events (map :event events)))
           (is (= :ok (:status reply)))
           (is (every? #(contains? reply %) (get-in sp/ops [:spar/call :reply]))))

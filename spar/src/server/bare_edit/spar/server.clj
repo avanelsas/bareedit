@@ -69,15 +69,17 @@
                           :sent body))))
 
 (defn- start-call!
-  "Starts the call `id` from the page in `ctx` with the request `built`, in `spar`'s state.
+  "Starts the call `call` from the page in `ctx` with the request `built`, in `spar`'s state.
+  The request `id` gets the reply. The call is named by `call`, BareSpar's key, in the
+  running calls and in its events, so `:spar/stop` finds it by that key.
   The adapter the request's provider entry names makes the body from the neutral request.
   It is sent with the API key `key`, and streamed as `stream`, the recipe's stream
   description. The call is among the running calls before it starts, so even one that
   ends at once is added before it is removed. Its entry stops it once the transport has
   given its stop function."
-  [spar {:keys [page reply! event! api-url]} id built key stream]
+  [spar {:keys [page reply! event! api-url]} id call built key stream]
   (let [stop (promise)
-        k [page id]
+        k [page call]
         {:keys [request asked]} built
         adapter (get adapters/by-name (get-in request [:provider :adapter]))
         body ((:body adapter) adapter request)]
@@ -89,7 +91,7 @@
                     :body     body
                     :schema   (:schema request)
                     :stream   stream
-                    :on-event #(event! (:event %) (assoc (dissoc % :event) :call id))
+                    :on-event #(event! (:event %) (assoc (dissoc % :event) :call call))
                     :on-done  (fn [r]
                                 (swap! (:calls spar) dissoc k)
                                 (answer! reply! id asked body r))}))))
@@ -125,7 +127,7 @@
                          " to your key, then start the editor again.")])))
 
 (defmethod handle :spar/call [spar {:keys [settings reply! resolve paths getenv] :as ctx}
-                              {:keys [id assistant recipe parts provider] :as req}]
+                              {:keys [id call assistant recipe parts provider] :as req}]
   (let [data @(:data spar)
         never-send (:never-send settings)]
     (if-let [[status message] (refusal data settings resolve getenv req)]
@@ -139,7 +141,7 @@
                                  provider data)]
         (if (:missing built)
           (reply! id :error {:message (str "The call lacks the parts " (str/join ", " (:missing built)) ".")})
-          (start-call! spar ctx id built (api-key getenv provider) (get-in data [:recipes assistant recipe :stream])))))))
+          (start-call! spar ctx id call built (api-key getenv provider) (get-in data [:recipes assistant recipe :stream])))))))
 
 (defmethod handle :spar/stop [spar {:keys [page reply!]} {:keys [id] :as req}]
   (when-let [stop! (get @(:calls spar) [page (:call req)])]

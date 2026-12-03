@@ -74,7 +74,7 @@
   [s text suggestion]
   (let [r (run s [:spar/send text])
         req (request-of r :spar/call)
-        id (:id req)
+        id (:call req)
         value {:move "restate" :text "So you want cards." :suggestion suggestion}]
     (apply run (:state r)
            (concat [(event id :spar/move {:move "restate"})
@@ -164,10 +164,10 @@
       (is (= {:talk [] :result nil :text "I want flashcards." :read {:files []}
               :document (documents/markdown :exploration) :pending []}
              (:parts req)))
-      (is (= {:role :developer :call (:id req) :text "I want flashcards."}
+      (is (= {:role :developer :call (:call req) :text "I want flashcards."}
              (dissoc (last (:talk a)) :t)))
-      (is (= (:id req) (:from (last (:calls a)))))
-      (is (= (:id req) (:id (talk/running a)))))
+      (is (= (:call req) (:from (last (:calls a)))))
+      (is (= (:call req) (:id (talk/running a)))))
     (let [s2 (:state (replied s "I want flashcards." idea))
           a2 (session/of s2)
           turn (last (:talk a2))]
@@ -191,7 +191,7 @@
 (deftest what-arrives-while-a-reply-runs
   (let [s (:state (started connected))
         r (run s [:spar/send "Hi"])
-        id (:id (request-of r :spar/call))
+        id (:call (request-of r :spar/call))
         a (get-in (run (:state r)
                        (event id :spar/move {:move "ask"})
                        (event id :spar/text {:text "Who "})
@@ -245,7 +245,7 @@
       (is (nil? (talk/running a)))
       (is (= problem (:problem (last (:replies a)))))
       (is (= 5 (:output (talk/usage a))))
-      (is (= {:kind :unusable :call (:id req) :recipe :talk} (dissoc (last (:notes a)) :t))))
+      (is (= {:kind :unusable :call (:call req) :recipe :talk} (dissoc (last (:notes a)) :t))))
     (testing "the next call does not send it again"
       (let [req2 (request-of (run (assoc-in s [:spar :session] a) [:spar/send "Again"]) :spar/call)]
         (is (= [] (get-in req2 [:parts :talk])))))))
@@ -260,7 +260,7 @@
 
 (deftest stopping-a-reply
   (let [r (run (:state (started connected)) [:spar/send "Hi"])
-        id (:id (request-of r :spar/call))]
+        id (:call (request-of r :spar/call))]
     (is (= {:call id} (select-keys (request-of (run (:state r) [:spar/stop]) :spar/stop) [:call])))
     (testing "with no reply running, nothing is sent"
       (is (empty? (requests (run (:state (started connected)) [:spar/stop])))))))
@@ -384,16 +384,16 @@
       (is (= "whole" (get-in req [:parts :scope])))
       (is (nil? (get-in req [:parts :diff]))))
     (let [s (:state (run (:state r)
-                         (event (:id req) :spar/point {:point point-a})
-                         (event (:id req) :spar/point {:point point-b})
+                         (event (:call req) :spar/point {:point point-a})
+                         (event (:call req) :spar/point {:point point-b})
                          (ended-ok req {:points [point-a point-b] :checks [{:check "The problem is stable" :holds false}]})))
           a (session/of s)
           [sa sb] (take-last 2 (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :source :why :point) sa)))
-        (is (= {:call (:id req) :checks [{:check "The problem is stable" :holds false}]}
+        (is (= {:call (:call req) :checks [{:check "The problem is stable" :holds false}]}
                (select-keys (talk/latest-review a) [:call :checks])))
-        (is (= [(:id sa) (:id sb)] (talk/points-of a (:id req)))))
+        (is (= [(:id sa) (:id sb)] (talk/points-of a (:call req)))))
       (testing "a point that overlaps an earlier point of its review conflicts with it"
         (is (= {:status :conflicting :with (:id sa)} (talk/suggestion-status a sb))))
       (testing "yes all accepts the review's pending points"
@@ -551,12 +551,12 @@
     (let [point {:why "From the exploration" :point "The purpose."
                  :edit {:section "Purpose" :op "add" :find "" :text "Cards from marks."}}
           s3 (:state (run (:state r2)
-                          (event (:id req) :spar/point {:point point})
+                          (event (:call req) :spar/point {:point point})
                           (ended-ok req {:points [point] :text "One section."})))
           a3 (session/of s3)]
       (testing "its points are suggestions of the skeleton, answered with yes all"
         (is (= :skeleton (:source (last (:suggestions a3)))))
-        (is (= (:id req) (:id (talk/latest-points a3))))
+        (is (= (:call req) (:id (talk/latest-points a3))))
         (let [s4 (:state (run s3 [:spar/send "yes all"]))]
           (is (str/includes? (document s4) "## Purpose\n\nCards from marks.\n")))))))
 
