@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
+BareSpar's coding chat can send the callers of the code you ask about, and each Clojure
+experiment runs in a namespace of its own.
+
 ### Added
 
 - **`callers` in the coding chat.** It sends up to five places that call the var you ask
@@ -255,7 +260,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.0
 [0.8.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.8.0
 [0.7.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.7.0
 [0.6.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.1
