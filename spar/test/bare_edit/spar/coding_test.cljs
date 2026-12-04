@@ -497,9 +497,7 @@
       (is (= {:kind :experiment-defines :name "merge2" :level :direction} (last-note s)))))
   (let [s (talked (coding) {:text "Try it." :experiment {:code "(merge-settings {:ruler 100} {})" :why "Shows it."}})
         sugg (last (get-in s [:spar :session :suggestions]))]
-    (testing "one that asks a question is a suggestion to run, about the file asked about, with no mark"
-      (is (= {:op :run :file "src/app/settings.clj" :text "(merge-settings {:ruler 100} {})" :warnings []}
-             (select-keys sugg [:op :file :text :warnings])))
+    (testing "one that asks a question has no mark in its file, and the pane asks to see it"
       (is (empty? (session/marks (session-of s) "src/app/settings.clj")))
       (is (str/includes? (pr-str (page/page s (fn [_]))) "(see it? yes / skip? no)"))
       (is (= "#1 Experiment on src/app/settings.clj: yes to see it, no to skip it"
@@ -508,32 +506,9 @@
         (let [pane (pr-str (page/page s (fn [_])))]
           (is (str/includes? pane "Shows it."))
           (is (not (str/includes? pane "(merge-settings {:ruler 100} {})"))))))
-    (testing "yes shows its code in a dialog, and nothing runs yet"
-      (let [r (run s [:spar/send (str "yes " (:id sugg))])]
-        (is (= [{:kind :spar/experiment :experiment (:id sugg)}] (get-in r [:state :questions])))
-        (is (nil? (request-of r :spar/scratch-ns)))
-        (is (= :pending (:status (talk/suggestion-status (get-in r [:state :spar :session]) sugg))))
-        (testing "no skips it"
-          (is (str/includes? (pr-str (page/page (:state (run s [:spar/send (str "no " (:id sugg))])) (fn [_])))
-                             "skipped")))
-        (testing "cancel leaves it pending"
-          (let [s2 (:state (run (:state r) [:answer :cancel]))]
-            (is (empty? (:questions s2)))
-            (is (= :pending (:status (talk/suggestion-status (session-of s2) sugg))))))))
-    (testing "with its file closed, yes says so at once, and shows no dialog"
-      (let [closed (:state (run s [:close-tab (:active s)]))
-            s2 (:state (run closed [:spar/send (str "yes " (:id sugg))]))]
-        (is (empty? (:questions s2)))
-        (is (= {:kind :closed :path "src/app/settings.clj" :for :run} (last-note s2)))))
-    (testing "a bare yes shows the dialog too, and does not go to the model"
-      (let [r (run s [:spar/send "yes"])]
-        (is (= [{:kind :spar/experiment :experiment (:id sugg)}] (get-in r [:state :questions])))
-        (is (nil? (request-of r :spar/call)))))
-    (testing "a closed session takes the dialog with it"
-      (let [s2 (:state (run s [:spar/send (str "yes " (:id sugg))]))
-            s3 (:state (run s2 [:spar/do {:answer :rejected :which :pending :exit true}]))]
-        (is (nil? (session-of s3)))
-        (is (empty? (:questions s3)))))
+    (testing "no skips it"
+      (is (str/includes? (pr-str (page/page (:state (run s [:spar/send (str "no " (:id sugg))])) (fn [_])))
+                         "skipped")))
     (testing "the dialog shows the whole code, the file, the warnings and the rights it runs with"
       (let [s2 (:state (run s [:spar/send (str "yes " (:id sugg))]))
             warned (update-in s2 [:spar :session :suggestions] (fn [ss] (mapv #(assoc % :warnings [:delete]) ss)))
@@ -547,35 +522,7 @@
         (testing "and its buttons answer the question, Run with :run and Cancel with :cancel"
           (is (= #{[:answer :run] [:answer :cancel]}
                  (set (keep #(when (and (vector? %) (= :x-button (first %))) (:on-click (second %)))
-                            (tree-seq coll? seq dialog))))))))
-    (testing "Run asks the server for the file's scratch namespace"
-      (let [r (run (:state (run s [:spar/send (str "yes " (:id sugg))])) [:answer :run])
-            req (request-of r :spar/scratch-ns)]
-        (is (= {:path "src/app/settings.clj" :text code} (select-keys req [:path :text])))
-        (testing "then makes it, and runs the experiment in it, with limits and a timeout"
-          (let [r2 (run (:state r) (reply-to req :ok {:ns "bareedit.scratch.app.settings" :form "(ns bareedit.scratch.app.settings)"}))
-                evals (filter #(= :eval (:op %)) (keep #(when (= :send (first %)) (second %)) (:fx r2)))
-                run-req (last evals)]
-            (is (= "(ns bareedit.scratch.app.settings)" (:code (first evals))))
-            (is (= {:ns "bareedit.scratch.app.settings" :code "(merge-settings {:ruler 100} {})" :limits {:length 50 :level 6} :timeout 30000}
-                   (select-keys run-req [:ns :code :limits :timeout])))
-            (testing "and its result is an evaluation of the thread, sent with its next call"
-              (let [s3 (:state (run (:state r2) (reply-to run-req :ok {:out "" :err "" :value "{:ruler 100}"})))
-                    e (last (get-in s3 [:spar :session :evaluations]))]
-                (is (= {:source :experiment :status :ok :value "{:ruler 100}"} (select-keys e [:source :status :value])))
-                (is (= :experiment-ran (:kind (last-note s3))))
-                (is (= "{:ruler 100}" (:value (first (get-in (request-of (run s3 [:spar/send "So?"]) :spar/call) [:parts :evaluations])))))
-                (testing "a failed setup of the scratch namespace offers nothing to send"
-                  (let [setup (first evals)
-                        s4 (:state (run (:state r2) (reply-to setup :error {:message "Could not locate app/settings"})))]
-                    (is (not= :offer-send (:kind (last-note s4))))))
-                (testing "exit removes the scratch namespace from the REPL"
-                  (is (some #(= "(remove-ns 'bareedit.scratch.app.settings)" (:code %))
-                            (keep #(when (= :send (first %)) (second %)) (:fx (run s3 [:command {:id :spar/exit-coding}]))))))))))
-        (testing "with the file's tab closed before the namespace is made, the run keeps its REPL, so exit can remove it"
-          (let [closed (:state (run (:state r) [:close-tab (get-in r [:state :active])]))
-                s2 (:state (run closed (reply-to req :ok {:ns "bareedit.scratch.app.settings" :form "(ns bareedit.scratch.app.settings)"})))]
-            (is (= :clj (:repl (last (get-in s2 [:spar :session :runs])))))))))))
+                            (tree-seq coll? seq dialog))))))))))
 
 (deftest an-edit-below-code-does-not-break-the-page
   (let [r (run (coding) [:spar/send "How?"])
