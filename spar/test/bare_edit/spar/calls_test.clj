@@ -1,6 +1,6 @@
 (ns bare-edit.spar.calls-test
-  "Tests BareSpar's calls to the model, from request to events to reply.
-  They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]."
+  "Tests BareSpar's requests to its server, through [[bare-edit.spar.server/handle]].
+  The calls to the model run against a fake API on this machine."
   (:require [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
@@ -20,22 +20,19 @@
   spar-config/defaults)
 
 (defn- context
-  "BareSpar's state and a context for the page `:c`, with the API at `url` and the key `key`.
-  The messages it sends go into the atom `sent`, and `settings-now` replaces the settings when
-  given. Returns `[spar ctx]`."
-  ([sent url key] (context sent url key settings))
-  ([sent url key settings-now]
-   (let [root (str (fs/canonicalize (fs/create-temp-dir)))]
-     (spit (str (fs/path root "idea.md")) "Cards.")
-     [(spar/start)
-      {:page     :c
-       :settings settings-now
-       :reply!   (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))
-       :event!   (fn [kind m] (swap! sent conj (assoc m :event kind)))
-       :resolve  (seam/resolver root)
-       :paths    (constantly ["idea.md"])
-       :getenv   {"ANTHROPIC_API_KEY" key}
-       :api-url  url}])))
+  "BareSpar's state and a context for the page `:c`, as `[spar ctx]`.
+  It has the key `key` and the settings `settings-now`, and sends into the atom `sent`."
+  [sent key settings-now]
+  (let [root (str (fs/canonicalize (fs/create-temp-dir)))]
+    (spit (str (fs/path root "idea.md")) "Cards.")
+    [(spar/start)
+     {:page     :c
+      :settings settings-now
+      :reply!   (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))
+      :event!   (fn [kind m] (swap! sent conj (assoc m :event kind)))
+      :resolve  (seam/resolver root)
+      :paths    (constantly ["idea.md"])
+      :getenv   {"ANTHROPIC_API_KEY" key}}]))
 
 (defn- answer
   "The first message `handle` sends for the request `req`, with the state `spar` and `ctx`."
@@ -48,11 +45,23 @@
   "The default provider entry, as the browser copies it from the server's settings."
   (get-in settings [:providers "anthropic"]))
 
-(def ^:private talk-request
-  "A talk call, as the browser sends it."
-  {:op :spar/call :id 7 :call 70 :assistant :exploration :recipe :talk :provider entry
+(defn- talk-request-to
+  "A talk call, as the browser sends it, to the provider entry `provider`."
+  [provider]
+  {:op :spar/call :id 7 :call 70 :assistant :exploration :recipe :talk :provider provider
    :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
            :document "# Exploration\n" :pending []}})
+
+(def ^:private talk-request
+  "A talk call to the default entry."
+  (talk-request-to entry))
+
+(defn- api-at
+  "The settings and the talk call for a fake API on this machine at `port`.
+  The default entry `\"anthropic\"` gets its address, in both."
+  [port]
+  (let [s (assoc-in settings [:providers "anthropic" :url] (str "http://127.0.0.1:" port "/v1/messages"))]
+    [s (talk-request-to (get-in s [:providers "anthropic"]))]))
 
 (defn- wait-for-reply
   "The reply with the id `id` among the messages in `sent`, once it is there."
@@ -67,9 +76,10 @@
                              {:status 200 :headers {"content-type" "text/event-stream"} :body talk-stream})
                            {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         sent (atom [])
-        [spar ctx] (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+        [s req] (api-at (hk/server-port api))
+        [spar ctx] (context sent "k" s)]
     (try
-      (spar/handle spar ctx talk-request)
+      (spar/handle spar ctx req)
       (let [reply (wait-for-reply sent 7)
             events (filter :event @sent)]
         (testing "the events carry the call's key, not the request's id, and the reply is an :ok with every reply key"
@@ -89,9 +99,10 @@
 (deftest a-call-that-fails-at-once-is-not-left-running
   (let [api (hk/run-server (fn [_] {:status 401 :body "no"}) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         sent (atom [])
-        [spar ctx] (context sent (str "http://127.0.0.1:" (hk/server-port api) "/v1/messages") "k")]
+        [s req] (api-at (hk/server-port api))
+        [spar ctx] (context sent "k" s)]
     (try
-      (spar/handle spar ctx talk-request)
+      (spar/handle spar ctx req)
       (is (= {:id 7 :status :error :message "The API key was not accepted."} (wait-for-reply sent 7)))
       (Thread/sleep 100)
       (is (empty? @(:calls spar)))
@@ -99,10 +110,10 @@
 
 (deftest an-unknown-recipe
   (is (= {:id 7 :status :error :message "Unknown recipe: :exploration :dance"}
-         (answer (context (atom []) "http://127.0.0.1:1" "k") (assoc talk-request :recipe :dance))))
+         (answer (context (atom []) "k" settings) (assoc talk-request :recipe :dance))))
   (testing "an assistant with no recipes is unknown too"
     (is (= {:id 7 :status :error :message "Unknown recipe: :poem :talk"}
-           (answer (context (atom []) "http://127.0.0.1:1" "k") (assoc talk-request :assistant :poem))))))
+           (answer (context (atom []) "k" settings) (assoc talk-request :assistant :poem))))))
 
 (deftest whether-a-key-is-ready
   (are [env ready] (= ready (spar/key-ready? env entry))
@@ -135,26 +146,26 @@
     (is (contains? sp/events ev) (str kind " " role " " ev))))
 
 (deftest no-key
-  (let [reply (answer (context (atom []) "http://127.0.0.1:1" nil) talk-request)]
+  (let [reply (answer (context (atom []) nil settings) talk-request)]
     (is (= :unavailable (:status reply)))
     (is (str/includes? (:message reply) "ANTHROPIC_API_KEY"))))
 
 (deftest a-file-outside-the-project
-  (let [reply (answer (context (atom []) "http://127.0.0.1:1" "k")
+  (let [reply (answer (context (atom []) "k" settings)
                       (assoc-in talk-request [:parts :read :files] ["../secret"]))]
     (is (= {:id 7 :status :error :message "Not a file in this project: ../secret"} reply))))
 
 (deftest a-missing-part
-  (let [reply (answer (context (atom []) "http://127.0.0.1:1" "k")
+  (let [reply (answer (context (atom []) "k" settings)
                       (update talk-request :parts dissoc :document))]
     (is (= {:id 7 :status :error :message "The call lacks the parts :document."} reply))))
 
 (deftest stopping-a-call-that-is-not-running
   (is (= {:id 8 :status :ok}
-         (answer (context (atom []) "http://127.0.0.1:1" "k") {:op :spar/stop :id 8 :call 7}))))
+         (answer (context (atom []) "k" settings) {:op :spar/stop :id 8 :call 7}))))
 
 (deftest an-entry-the-settings-no-longer-give
-  (let [sp+ctx (context (atom []) "http://127.0.0.1:1" "k")]
+  (let [sp+ctx (context (atom []) "k" settings)]
     (testing "a call whose entry differs from the settings file's is refused, and says to try again"
       (is (= {:id 7 :status :conflict :message spar/settings-changed}
              (answer sp+ctx (assoc-in talk-request [:provider :model] "other")))))
@@ -167,6 +178,19 @@
     (let [sent (atom [])
           local {:adapter :anthropic :model "m" :url "http://127.0.0.1:1/v1/messages"}
           resolved (assoc (merge {:max-output 64000 :talk-limit 100000} local) :name "local")
-          [spar ctx] (context sent nil nil (assoc settings :provider "local" :providers {"local" resolved}))]
+          [spar ctx] (context sent nil (assoc settings :provider "local" :providers {"local" resolved}))]
       (spar/handle spar ctx (assoc talk-request :provider resolved))
       (is (= "Could not reach the API." (:message (wait-for-reply sent 7)))))))
+
+(deftest each-clojure-run-gets-a-namespace-of-its-own
+  (let [scratch (fn [repl]
+                  (let [sent (atom [])]
+                    (spar/handle (spar/start) {:reply! (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))}
+                                 {:op :spar/scratch-ns :id 9 :path "src/app/a.clj" :text "(ns app.a)" :experiment 3 :repl repl})
+                    (:ns (first @sent))))
+        [a b] [(scratch :clj) (scratch :clj)]]
+    (testing "two runs of the same experiment in Clojure get two names, each with its number"
+      (is (re-matches #"bareedit\.scratch\.app\.a\.experiment-3-[a-z2-9]{5}" a))
+      (is (not= a b)))
+    (testing "a run in ClojureScript gets the file's one scratch namespace"
+      (is (= "bareedit.scratch.app.a" (scratch :cljs))))))

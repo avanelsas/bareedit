@@ -118,6 +118,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | `principles` | lists the design principles, with what to watch for at this stage, and its practices. **Show the design principles** in the palette does the same | every assistant |
 | `discard` | right after the question at exit: rejects what is open and exits | every assistant |
 | `more`, `less` | a more specific or a more general answer, see [Levels](#writing-code-with-the-assistant) | coding |
+| `callers` | sends up to five places that call the var you ask about with your next message | coding |
 | `new` | starts a new thread | coding |
 | `review`, `review file`, `review changes` | reviews the code you ask about, its file, or what changed since the last commit | coding |
 | `review bugs`, `lenses` | reviews through one lens, lists the lenses | coding |
@@ -194,13 +195,13 @@ The coding assistant answers questions about the code you are writing. It has no
 
 Only at Code does an answer hold an edit to your file.
 
-**Experiments.** The model may propose a form to try. The pane says what it finds out, and `yes` opens a dialog with its whole code, and only Run runs it, in a scratch namespace. Cancel, or Escape, leaves it pending, and `no` skips it. Its result goes with your next message. It runs in your REPL with your rights on this machine, so it can do anything your own code can. Read it before you run it: the warnings are a reading of the text, not a guarantee. They say when it may read or write a file, reach the network, read the environment, run a program, or evaluate code it builds. An experiment that names a file matching `:never-send` is refused, since its result would carry the file to the model. Below Code, an experiment that defines something is refused too, and a note says so. When one of your own evaluations fails, type `send` to share it.
+**Experiments.** The model may propose a form to try. The pane says what it finds out, and `yes` opens a dialog with its whole code, and only Run runs it, in a scratch namespace. In Clojure each run has a namespace of its own, removed when it stops, so an experiment never sees what an earlier one defined. A ClojureScript REPL cannot remove a namespace, so there the runs about a file share one. Cancel, or Escape, leaves it pending, and `no` skips it. Its result goes with your next message. It runs in your REPL with your rights on this machine, so it can do anything your own code can. Read it before you run it: the warnings are a reading of the text, not a guarantee. They say when it may read or write a file, reach the network, read the environment, run a program, or evaluate code it builds. An experiment that names a file matching `:never-send` is refused, since its result would carry the file to the model. Below Code, an experiment that defines something is refused too, and a note says so. When one of your own evaluations fails, type `send` to share it.
 
 **Review this** reviews the code you ask about, as `review` does. Its points mark places in the code and have no edit. See [What you can type](#barespar-the-assistants) for the other scopes and the lenses.
 
 **What next** compares the plan with the code. It reads the spec's Acceptance section and an outline of the project: each namespace with its public functions and its tests. When the current step looks done, it proposes marking it `(done)` in the plan, which `yes` accepts with the plan open in a tab. If you edit that step before you answer, the proposal becomes stale. Then it names the next step and why. Without a plan, it says how to make one.
 
-**What is sent:** the code you ask about and its file, the project's dependency files, the spec, the plan's current step, the signatures of the project functions the code uses, and the chat of the thread. A review also sends up to five places that call the var.
+**What is sent:** the code you ask about and its file, the project's dependency files, the spec, the plan's current step, the signatures of the project functions the code uses, and the chat of the thread. A review also sends up to five places that call the var, and so does your next message after `callers`.
 
 ## Settings
 

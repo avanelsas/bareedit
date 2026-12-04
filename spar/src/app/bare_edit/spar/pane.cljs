@@ -188,7 +188,8 @@
     [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (conj answer :cancel)}
      [:div {:slot "header"} (str "Run experiment #" id)]
      [:p why]
-     [:p (str "It runs in a scratch namespace of " file ". Read it before you run it.")]
+     [:p (str "It runs in a scratch namespace made from " file ", its own in Clojure. "
+              "Read it before you run it.")]
      [:x-code {:language "clojure" :line-numbers true :wrap true :code (str text)}]
      (when (seq warnings)
        [:p {:class "warnings"} (str "It may " (str/join ", " (map warning-words warnings)) ".")])

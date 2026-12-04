@@ -407,14 +407,19 @@
   "The server's reply with the scratch namespace of `src/app/settings`."
   {:ns "bareedit.scratch.app.settings" :form "(ns bareedit.scratch.app.settings)"})
 
+(defn- running
+  "A coding session on `path` whose experiment is running, in the REPL of its file, and its id."
+  [path]
+  (let [[c id] (proposed path)
+        c2 (d/run c [:spar/send (str "yes " id)] [:spar/answered {:kind :spar/experiment :experiment id} :run])]
+    [(d/run c2 (d/reply-to (d/request-of c2 :spar/scratch-ns) :ok scratch)) id]))
+
 (defn- ran
   "A coding session on `path` whose experiment ran well, in the REPL of its file."
   [path]
-  (let [[c id] (proposed path)
-        c2 (d/run c [:spar/send (str "yes " id)] [:spar/answered {:kind :spar/experiment :experiment id} :run])
-        c3 (d/run c2 (d/reply-to (d/request-of c2 :spar/scratch-ns) :ok scratch))]
-    (d/run c3 [:spar/evaluated {:path path :repl (get-in c3 [:view :open path :repl]) :form (:code (:experiment experiment))
-                                :status :ok :value "{:ruler 100}" :experiment id}])))
+  (let [[c id] (running path)]
+    (d/run c [:spar/evaluated {:path path :repl (get-in c [:view :open path :repl]) :form (:code (:experiment experiment))
+                               :status :ok :value "{:ruler 100}" :experiment id}])))
 
 (deftest an-experiment-runs-only-after-run
   (let [[c id] (proposed)
@@ -465,11 +470,16 @@
       (is (= :experiment-ran (:kind (d/last-note c))))
       (is (= "{:ruler 100}" (:value (first (get-in (d/request-of (d/run c [:spar/send "So?"]) :spar/call)
                                                    [:parts :evaluations]))))))
-    (testing "exit removes the scratch namespace from the Clojure REPL"
-      (is (= "(remove-ns 'bareedit.scratch.app.settings)" (:code (d/request-of (d/run c exit-coding) :eval))))))
-  (testing "exit leaves it in the ClojureScript REPL, which cannot remove one"
+    (testing "its result removes its scratch namespace from the Clojure REPL, so exit has none left to remove"
+      (is (= "(remove-ns 'bareedit.scratch.app.settings)" (:code (d/request-of c :eval))))
+      (is (nil? (d/request-of (d/run c exit-coding) :eval)))))
+  (testing "exit removes the scratch namespace of a run still going"
+    (is (= "(remove-ns 'bareedit.scratch.app.settings)"
+           (:code (d/request-of (d/run (first (running s/settings-path)) exit-coding) :eval)))))
+  (testing "the ClojureScript REPL keeps it, as it cannot remove one"
     (let [c (ran "src/app/settings.cljs")]
       (is (= :cljs (:repl (last (:runs (d/session c))))))
+      (is (empty? (d/requests c)))
       (is (empty? (d/requests (d/run c exit-coding)))))))
 
 (deftest experiments-that-are-refused

@@ -181,11 +181,11 @@
 
 (defn scratch-ns
   "The scratch namespace an experiment about the file read as `file` runs in, as `{:ns :form}`.
-  Its `ns` form, as text, refers the file's public vars and repeats its aliases and refers,
-  so a form reads there as it would in the file."
-  [file]
+  Its name ends in `suffix`, unless that is `nil`. Its `ns` form, as text, refers the file's
+  public vars and repeats its aliases and refers, so a form reads there as it would in the file."
+  [file suffix]
   (let [ns (:ns file)
-        scratch (str "bareedit.scratch." ns)
+        scratch (cond-> (str "bareedit.scratch." ns) suffix (str "." suffix))
         publics (sort (keep #(when-not (:private %) (symbol (:name %))) (:defs file)))
         by-target (group-by val (:refers file))]
     {:ns   scratch

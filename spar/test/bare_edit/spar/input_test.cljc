@@ -62,8 +62,10 @@
 (deftest levels-are-controls-where-the-chat-climbs-them
   (is (= {:control :more} (input/interpret "more" {:levels? true})))
   (is (= {:control :new} (input/interpret " New " {:levels? true})))
+  (is (= {:control :callers} (input/interpret "callers" {:levels? true})))
   (testing "elsewhere they are talk"
-    (is (= {:talk "less"} (input/interpret "less" {})))))
+    (is (= {:talk "less"} (input/interpret "less" {})))
+    (is (= {:talk "callers"} (input/interpret "callers" {})))))
 
 (deftest review-and-advice-are-controls-of-the-coding-chat
   (is (= {:control :review :scope nil :lens nil} (input/interpret "review" {:levels? true})))

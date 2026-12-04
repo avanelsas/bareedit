@@ -129,6 +129,7 @@
                      (str "The LLM reads " (paths-text paths) ".")
                      "The LLM reads no files. Type read and a path to add one.")
     :reads         (str "The LLM now reads " path ".")
+    :callers-next  "The LLM gets the callers of the code you ask about with your next message."
     :forgets       (str "The LLM no longer reads " path ".")
     :reads-already (str "The LLM reads " path " already.")
     :not-reading   (str "The LLM does not read " path ".")

@@ -81,8 +81,8 @@
                                                       @project-readings)]
                            (when (seq sigs) (index/signatures-text sigs))))
 
-      (and text code? (want? :callers))
-      (assoc :callers (when-let [nm (index/defined-at @file lines)]
+      (and text (want? :callers))
+      (assoc :callers (when-let [nm (and code? (index/defined-at @file lines))]
                         (let [found (index/callers @project-readings (:ns @file) nm)]
                           (when (seq found) (index/callers-text found read-text caller-limit))))))))
 

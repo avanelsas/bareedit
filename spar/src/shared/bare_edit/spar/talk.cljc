@@ -3,7 +3,8 @@
   A session is one map of facts, each added once, never changed, and holding `:t`, its
   place in the session. A session starts as [[empty-session]]. Its lists:
 
-  - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :op :path}`
+  - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :op :path}`, where `:op`
+    is `:read`, `:forget`, or `:callers` with no path
   - `:talk`, `{:t :role :call :text}`, with `:move` and `:suggestion` for the assistant
   - `:notes`, `{:t :kind}` and the values the kind names
   - `:calls`, `{:t :id :recipe :version :document :files :from}`, where `:from` is the
@@ -85,6 +86,12 @@
               (= op :read) (conj path)))
           []
           reads))
+
+(defn callers-asked?
+  "Whether `callers` was typed in `session` since its last talk call."
+  [session]
+  (let [since (or (:t (last (filter #(= :talk (:recipe %)) (:calls session)))) -1)]
+    (boolean (some #(and (= :callers (:op %)) (> (:t %) since)) (:reads session)))))
 
 (defn latest-review
   "The latest review in `session`, or `nil`."

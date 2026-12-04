@@ -107,22 +107,30 @@
     (testing "the var defined on a form's lines"
       (is (= "inside?" (index/defined-at (first project) [6 6]))))))
 
-(deftest a-review-gets-the-callers-and-a-chat-does-not
+(deftest the-callers-come-only-when-wanted
   (let [root (str (fs/create-temp-dir {:prefix "bareedit-callers-"}))
         write (fn [rel text] (fs/create-dirs (fs/parent (fs/path root rel))) (spit (str (fs/path root rel)) text))
         _ (write "src/app/paths.clj" paths-src)
         _ (write "src/app/files.cljc" files-src)
-        fill (fn [wanted]
+        at-inside {:path "src/app/paths.clj" :name "inside?" :lines [4 8] :text "(defn inside? ...)"}
+        fill (fn [wanted & [focus]]
                (context/fill {:read {:source "src/app/paths.clj" :files []}
-                              :focus {:path "src/app/paths.clj" :name "inside?" :lines [4 8] :text "(defn inside? ...)"}}
+                              :focus (or focus at-inside)}
                              :coding (context/reader (seam/resolver root) {}) (:never-send sp/default-settings)
                              {:paths ["src/app/files.cljc" "src/app/paths.clj"] :cache (index/new-cache)}
                              wanted))]
     (is (str/includes? (:callers (fill [:source :callers])) "src/app/files.cljc lines 5-8"))
-    (is (not (contains? (fill [:source :signatures]) :callers)))))
+    (is (not (contains? (fill [:source :signatures]) :callers)))
+    (testing "with no code at the focus, there are none, and the part is there to leave out"
+      (let [filled (fill [:source :callers] {:path "src/app/paths.clj" :name "" :lines [3 3] :text " "})]
+        (is (contains? filled :callers))
+        (is (nil? (:callers filled)))))))
 
 (deftest the-scratch-namespace-of-a-file
-  (let [{:keys [ns form]} (index/scratch-ns (index/reading "src/app/files.cljc" files-src))]
+  (testing "its name ends in the suffix, when there is one"
+    (is (= "bareedit.scratch.app.files.experiment-3-abcde"
+           (:ns (index/scratch-ns (index/reading "src/app/files.cljc" files-src) "experiment-3-abcde")))))
+  (let [{:keys [ns form]} (index/scratch-ns (index/reading "src/app/files.cljc" files-src) nil)]
     (is (= "bareedit.scratch.app.files" ns))
     (testing "it refers the file's public vars, and repeats its aliases and refers"
       (is (= (str "(ns bareedit.scratch.app.files (:require [app.files :refer [host save!]] "

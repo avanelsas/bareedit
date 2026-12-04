@@ -228,7 +228,24 @@
       (is (not (str/includes? text "<spec"))))
     (testing "its prompt lists the levels from their data, so the model reads the one definition"
       (is (str/includes? (get-in body [:system 0 :text]) (threads/levels-text)))
-      (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))))
+      (is (not (str/includes? (get-in body [:system 0 :text]) "{{LEVELS}}"))))
+    (testing "the callers come only when asked for"
+      (is (not (str/includes? text "<callers")))
+      (is (some #(str/includes? % "<callers of the asked-about var>\nsrc/b.clj lines 2-4")
+                (texts-of (build :coding :talk (assoc parts :requested #{:callers} :callers "src/b.clj lines 2-4:\n(f x)")
+                                 entry data)))))))
+
+(deftest a-part-on-request
+  (let [recipe (get-in data [:recipes :coding :talk])]
+    (testing "a coding talk call sends the callers only when they are asked for"
+      (is (not (some #{:callers} (request/wanted recipe nil))))
+      (is (some #{:callers} (request/wanted recipe #{:callers}))))
+    (testing "a review sends them always"
+      (is (some #{:callers} (request/wanted (get-in data [:recipes :coding :review]) nil))))
+    (testing "every part a recipe sends on request is one of its parts"
+      (doseq [[kind by-role] (:recipes data)
+              [role r] by-role]
+        (is (every? (set (:parts r)) (:on-request r)) (str kind " " role))))))
 
 (deftest a-review-of-code-looks-through-its-lens
   (let [parts {:lens "bugs" :deps [] :spec nil :plan-step nil :signatures nil :callers nil :files []

@@ -23,8 +23,13 @@
   A call is named by its `:call`, BareSpar's own key, which its events carry."
   {:spar/call       {:request {:call :int :assistant :keyword :recipe :keyword :parts :map :provider :map}
                      :reply #{:value :asked :answered :model :usage :stop-reason :sent}}
-   :spar/scratch-ns {:request {:path :string :text :string} :reply #{:ns :form}}
+   :spar/scratch-ns {:request {:path :string :text :string :experiment :int :repl :keyword} :reply #{:ns :form}}
    :spar/stop       {:request {:call :int}                  :reply #{}}})
+
+(def removes-namespaces
+  "The REPLs that can remove a namespace, where each experiment run gets one of its own.
+  There it is removed when the run stops. A ClojureScript REPL cannot remove one."
+  #{:clj})
 
 (def events
   "The events BareSpar's server sends unasked, each holding the `:call` it belongs to."

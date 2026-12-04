@@ -412,7 +412,8 @@
     (testing "it shows the whole code, what it finds out, its file, its warnings and the rights it runs with"
       (is (= "(merge-settings {:ruler (swap! a inc)} {})" (:code (second (first (elements dialog :x-code))))))
       (is (contains? paragraphs "Shows it."))
-      (is (contains? paragraphs (str "It runs in a scratch namespace of " s/settings-path ". Read it before you run it.")))
+      (is (contains? paragraphs (str "It runs in a scratch namespace made from " s/settings-path ", its own in Clojure. "
+                                     "Read it before you run it.")))
       (is (= [(str "It may " (get pane/warning-words :bang) ".")] (texts dialog :p "warnings")))
       (is (= ["It runs with your rights on this machine. Its result goes to the model with your next message."]
              (texts dialog :p "muted"))))

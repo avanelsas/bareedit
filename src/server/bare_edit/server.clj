@@ -187,8 +187,7 @@
      :event!   (fn [kind m] (reply! (p/event kind m)))
      :resolve  #(paths/resolve-in root %)
      :paths    #(:paths (files/listing root (shown checked)))
-     :getenv   (getenv ctx)
-     :api-url  (:assistant-url ctx)}))
+     :getenv   (getenv ctx)}))
 
 (defmethod handle :default [ctx {:keys [id op] :as req}]
   ;; BareSpar answers through :reply!, so nothing is returned to answer with
@@ -329,9 +328,9 @@
 
 (defn start!
   "Starts the server for the project at `:root` in `opts`, on `127.0.0.1` and a free port.
-  `opts` may give `:build`, `:config-file`, `:close-wait-ms`, and for tests `:assistant-url`
-  and `:getenv`. Returns the context: `opts` with the canonical `:root`, `:port`, `:token`,
-  `:repl`, `:spar`, `:url`, `:stop`, and the places `:pages`, an atom of the open pages, and
+  `opts` may give `:build`, `:config-file`, `:close-wait-ms`, and for tests `:getenv`.
+  Returns the context: `opts` with the canonical `:root`, `:port`, `:token`, `:repl`,
+  `:spar`, `:url`, `:stop`, and the places `:pages`, an atom of the open pages, and
   `:stopping`, a promise delivered once the last page has closed."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)

@@ -140,12 +140,18 @@
                      :when text]
                  text))})
 
+(defn wanted
+  "The parts a call of the recipe `recipe` sends, in its order, with the set `requested`.
+  A part the recipe sends only on request, under `:on-request`, is there when `requested` has it."
+  [recipe requested]
+  (vec (remove #(and (contains? (:on-request recipe) %) (not (contains? requested %))) (:parts recipe))))
+
 (defn missing
-  "The parts that the recipe `recipe` names and `parts` lacks, as keywords.
+  "The parts that the recipe `recipe` sends and `parts` lacks, as keywords, see [[wanted]].
   A part whose wording in `wording` has nothing to fill in needs no value. `:talk` is
   needed when the recipe sends the earlier turns."
   [recipe parts wording]
-  (vec (concat (for [k (:parts recipe)
+  (vec (concat (for [k (wanted recipe (:requested parts))
                      :when (and (not (fixed? (get wording k))) (not (contains? parts k)))]
                  k)
                (for [k (:prefix recipe)
@@ -167,7 +173,7 @@
         lacking (missing recipe parts wording)]
     (if (seq lacking)
       {:missing lacking}
-      (let [newest (asked (:parts recipe) parts wording)]
+      (let [newest (asked (wanted recipe (:requested parts)) parts wording)]
         {:asked   newest
          :request {:system   [{:text   (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
                                :stable true}]

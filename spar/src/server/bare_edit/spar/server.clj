@@ -9,13 +9,13 @@
   - `:event!`, a function of an event's kind and its keys, which sends it to the page
   - `:resolve`, a function from a project path to its file, or `nil` outside the project
   - `:paths`, a function that lists the project's files
-  - `:getenv`, a function from an environment variable's name to its value
-  - `:api-url`, for tests, an address that replaces every provider's API, or `nil`"
+  - `:getenv`, a function from an environment variable's name to its value"
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.config :as config]
             [bare-edit.spar.context :as context]
             [bare-edit.spar.index :as index]
+            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
             [bare-edit.spar.transport :as transport]
             [clojure.string :as str]))
@@ -62,7 +62,7 @@
   "Starts the call `call` from the page in `ctx` with the request `built`, in `spar`'s state.
   The request `id` gets the reply. It is sent with the API key `key` and streamed as
   `stream`, and it is among the running calls, by `call`, until it ends."
-  [spar {:keys [page reply! event! api-url]} id call built key stream]
+  [spar {:keys [page reply! event!]} id call built key stream]
   (let [stop (promise)
         k [page call]
         {:keys [request asked]} built
@@ -71,7 +71,7 @@
     (swap! (:calls spar) assoc k #((deref stop)))
     (deliver stop (transport/start!
                    {:adapter  adapter
-                    :url      (or api-url (get-in request [:provider :url]))
+                    :url      (get-in request [:provider :url])
                     :key      key
                     :body     body
                     :schema   (:schema request)
@@ -118,7 +118,8 @@
                      :cache (:index spar)}
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project
-                                               (get-in data [:recipes assistant recipe :parts]))
+                                               (request/wanted (get-in data [:recipes assistant recipe])
+                                                               (:requested parts)))
                                  provider data)]
         (if (:missing built)
           (reply! id :error {:message (str "The call lacks the parts " (str/join ", " (:missing built)) ".")})
@@ -129,11 +130,21 @@
     (stop!))
   (reply! id :ok {}))
 
-(defmethod handle :spar/scratch-ns [_spar {:keys [reply!]} {:keys [id path text]}]
+(def ^:private suffix-chars
+  "The characters of the random part of a run's scratch namespace."
+  "abcdefghijkmnpqrstuvwxyz23456789")
+
+(defn- run-suffix
+  "The end of the name of the scratch namespace for a run of the experiment `experiment`.
+  It holds a random part, so no two runs share a namespace in the developer's REPL."
+  [experiment]
+  (str "experiment-" experiment "-" (apply str (repeatedly 5 #(rand-nth suffix-chars)))))
+
+(defmethod handle :spar/scratch-ns [_spar {:keys [reply!]} {:keys [id path text experiment repl]}]
   (let [{:keys [problem] :as r} (index/reading path text)]
     (if (or problem (nil? (:ns r)))
       (reply! id :error {:message (str "Could not read the namespace of " path ".")})
-      (reply! id :ok (index/scratch-ns r)))))
+      (reply! id :ok (index/scratch-ns r (when (sp/removes-namespaces repl) (run-suffix experiment)))))))
 
 (defn close!
   "Stops every call to the model that the page `page` started, in `spar`'s state.
