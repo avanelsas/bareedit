@@ -7,6 +7,10 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
+BareSpar's documents are Markdown, and its settings are read only from `:spar`.
+
 ### Changed
 
 - **A BareSpar document is Markdown.** The dialog that names a new exploration, spec or
@@ -239,7 +243,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.8.0
 [0.7.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.7.0
 [0.6.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.1
 [0.6.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.6.0
