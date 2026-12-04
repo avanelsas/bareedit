@@ -22,8 +22,12 @@
   [ctx]
   (second (first (d/effects-of ctx :ask))))
 
+(def document-path
+  "The default path of an exploration's document, where [[started]] starts one."
+  "docs/exploration.md")
+
 (defn started
-  "An exploration started on its default path, `docs/exploration.md`, with nothing open before."
+  "An exploration started on its default path, [[document-path]], with nothing open before."
   []
   (let [c (d/run nothing-open start-exploration)]
     (d/run c [:spar/answered (asked c) :start])))
@@ -36,6 +40,11 @@
   "An exploration whose first reply suggests [[idea]], as suggestion 1."
   []
   (d/talked (started) "Hi" {:move "restate" :text "So you want cards." :suggestion idea}))
+
+(defn accepted
+  "An exploration whose document holds the idea, accepted from the first reply."
+  []
+  (d/talked (suggested) "yes" {:move "ask" :text "Who?"}))
 
 (def code
   "A Clojure file with two functions."
@@ -66,3 +75,20 @@
   "A coding session at Code whose reply suggests [[merge-one-level-down]], as suggestion 1."
   []
   (d/talked (at-code) "Write it." {:text "Merge one level down." :suggestion merge-one-level-down}))
+
+(defn with-points
+  "The context `ctx` after the call of `req` streams `points` and ends with them."
+  [ctx req points]
+  (apply d/run ctx (concat (for [p points] (d/event (:call req) :spar/point {:point p}))
+                           [(d/ended req {:points points :checks [] :text "Points."})])))
+
+(def two-points
+  "Two points about merge-settings, as a review of code returns them."
+  [{:why "Decomplecting" :point "Two things in one." :find "(merge defaults user)"}
+   {:why "Names" :point "Says little." :find "[defaults user]"}])
+
+(defn reviewed
+  "A coding session whose review of merge-settings found [[two-points]], as points 1 and 2."
+  []
+  (let [c (d/run (coding) [:spar/send "review"])]
+    (with-points c (d/request-of c :spar/call) two-points)))

@@ -4,4 +4,4 @@
 ;; so this list can only get shorter. It is empty when BareSpar stands on its own.
 {"spar/test/bare_edit/spar/coding_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.spar-host bare-edit.steps}
  "spar/test/bare_edit/spar/pane_test.cljs" #{bare-edit.editor bare-edit.page bare-edit.protocol bare-edit.spar-host bare-edit.steps}
- "spar/test/bare_edit/spar/steps_test.cljs" #{bare-edit.editor bare-edit.protocol bare-edit.spar-host bare-edit.steps}}
+ "spar/test/bare_edit/spar/steps_test.cljs" #{bare-edit.steps}}

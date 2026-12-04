@@ -23,6 +23,8 @@
     "Could not place a suggestion for Assumptions: \"My notes\" occurs 2 times."
     {:kind :unplaced :section "Nowhere" :reason :no-section :count 0}
     "Could not place a suggestion: there is no section Nowhere."
+    {:kind :unplaced :path "src/app/nowhere.clj" :find "(inc x)" :reason :no-file :count 0}
+    "Could not place a point: src/app/nowhere.clj is not one of the files the review saw."
     {:kind :pending :ids []}                                     "Nothing is pending."
     {:kind :pending :ids [3 5]}                                  "Pending: #3 and #5."
     {:kind :files :paths []}                                     "The LLM reads no files. Type read and a path to add one."
@@ -42,6 +44,17 @@
     "3 suggestions are pending, 2 of them new from our chat. Type discard to reject them and exit, or answer them first."
     {:kind :exit-question :pending 1 :new 0}
     "1 suggestion is pending. Type discard to reject it and exit, or answer it first."))
+
+(deftest what-next-says-what-the-plan-says
+  (let [next-step {:number 2 :name "Load settings" :why "Left."}]
+    (are [facts words] (= words (notes/text (assoc facts :kind :what-next)))
+      {:next next-step :text "Step 1 looks done."}       "Step 1 looks done. Next: step 2, Load settings. Left."
+      {:done-already 1 :next next-step :text "Done."}    "Done. Step 1 is marked done already. Next: step 2, Load settings. Left."
+      {:not-current 2 :next next-step :text "Ok."}
+      "Ok. Step 2 is not the current step, so it is not marked done. Next: step 2, Load settings. Left."
+      {:not-in-plan [9 7] :left [1 2] :text "Hm."}       "Hm. The plan has no step 9 or 7. Steps 1 and 2 are not done yet."
+      {:left [1 2] :text "All done."}                    "All done. Steps 1 and 2 are not done yet."
+      {:all-done? true :text "All done."}                "All done. Every step of the plan is done.")))
 
 (deftest every-kind-has-words
   (doseq [kind [:privacy :opening :no-review :none-stale :request :no-request :not-connected

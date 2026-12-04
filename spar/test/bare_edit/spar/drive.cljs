@@ -4,8 +4,8 @@
   [[run]], and answers the requests it finds among the effects, see [[request-of]] and
   [[reply-to]]. Between two events, the effects that change what the next event sees are
   applied to the view, as a small editor of data would, see [[next-view]]. What the
-  developer does in the editor is a change of the view, see [[edited]], [[at]] and
-  [[renamed]]."
+  developer does in the editor is a change of the view, see [[edited]], [[at]],
+  [[opened]] and [[renamed]]."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.fixtures :as fixtures]
             [bare-edit.spar.steps :as steps]
@@ -73,6 +73,14 @@
   ([v] (context settled v))
   ([spar v] {:spar spar :view v :fx []}))
 
+(defn- opening
+  "The view `v` with the file `path` holding `text` open in a tab, active, and in the project."
+  [v path text]
+  (-> v
+      (assoc-in [:open path] (file path text))
+      (update :paths #(vec (distinct (conj (vec %) path))))
+      (assoc :active {:path path :selection [0 0]})))
+
 (defn next-view
   "The view `v` after the effects `fx`, as the editor would show it to the next event.
   A document made is open and active. A file opened or selected is made active, and an
@@ -83,10 +91,7 @@
   (reduce (fn [v [kind & more]]
             (case kind
               :create-document (let [[path _ text] more]
-                                 (-> v
-                                     (assoc-in [:open path] (file path text))
-                                     (update :paths #(vec (distinct (conj (vec %) path))))
-                                     (assoc :active {:path path :selection [0 0]})))
+                                 (opening v path text))
               :edit            (let [[path edits] more]
                                  (if-let [{:keys [text]} (get-in v [:open path])]
                                    (assoc-in v [:open path] (file path (anchors/apply-edits text edits)))
@@ -145,6 +150,18 @@
     (when-not pos
       (throw (ex-info (str path " does not hold " (pr-str marker) ".") {:path path :marker marker})))
     (assoc-in ctx [:view :active] {:path path :selection [pos pos]})))
+
+(defn opened
+  "The context `ctx` after the file `path`, holding `text`, opens in a tab and is active.
+  BareSpar observes the files it watches then, as after any event in BareEdit. It throws
+  when the file is open already."
+  [ctx path text]
+  (when (get-in ctx [:view :open path])
+    (throw (ex-info (str path " is open already.") {:path path})))
+  (-> ctx
+      (update :view opening path text)
+      (assoc :fx [])
+      (observed :disk)))
 
 (defn renamed
   "The context `ctx` after the file `from` is renamed `to`, as BareEdit tells BareSpar."

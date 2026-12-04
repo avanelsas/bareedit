@@ -1,6 +1,6 @@
 (ns bare-edit.spar.pane-test
   "Tests BareSpar's pane as a value, with no browser.
-  It checks the transcript rows, the views and their events, and the pane's own steps."
+  It checks the transcript rows, and the views and their events."
   (:require [bare-edit.editor :as editor]
             [bare-edit.page :as page]
             [bare-edit.protocol :as p]
@@ -200,35 +200,6 @@
 
 ;; ── The pane's steps ───────────────────────────────────────────────────
 
-(deftest the-pane-steps
-  (testing "submitting empties the box and handles its text"
-    (let [r (run started [:spar/draft "read notes/idea.md"] [:spar/submit "read notes/idea.md"])]
-      (is (= "" (get-in r [:state :spar :pane :draft])))
-      (is (= :reads (:kind (last (get-in r [:state :spar :session :notes])))))))
-  (testing "a control with its meaning does what the typed word does"
-    (is (= {:kind :pending :ids []}
-           (dissoc (last (get-in (run started [:spar/do {:control :pending}]) [:state :spar :session :notes])) :t))))
-  (testing "exit ends the pane with the session"
-    (is (nil? (get-in (run started [:command {:id :spar/exit-exploration}]) [:state :spar :pane]))))
-  (testing "a line sent from elsewhere leaves the draft alone"
-    (is (= "half" (get-in (run started [:spar/draft "half"] [:spar/send "pending"])
-                          [:state :spar :pane :draft]))))
-  (testing "the up arrow in an empty box brings back the last message"
-    (let [s (replied started)]
-      (is (= "Hi" (get-in (run s [:spar/recall]) [:state :spar :pane :draft])))))
-  (testing "minimizing and restoring keep the height the pane was dragged to"
-    (let [s (:state (run started [:spar/position 40] [:spar/minimize] [:spar/minimize]))]
-      (is (= 40 (get-in s [:spar :pane :position])))
-      (is (false? (get-in s [:spar :pane :minimized?])))))
-  (testing "a suggestion's change unfolds and folds"
-    (is (= #{3} (get-in (run started [:spar/unfold 3]) [:state :spar :pane :unfolded])))
-    (is (= #{} (get-in (run started [:spar/unfold 3] [:spar/unfold 3]) [:state :spar :pane :unfolded]))))
-  (testing "going to a suggestion shows the document at its line"
-    (let [s (:state (run (replied started) [:open-file "notes/idea.md"]))
-          r (run s [:spar/goto 1])]
-      (is (= "docs/exploration.md" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
-      (is (= [:goto 4] (last (:fx r)))))))
-
 ;; ── The suggestions in the document ────────────────────────────────────
 
 (deftest the-marks-in-the-document
@@ -255,20 +226,6 @@
         (is (str/includes? doc "stated\n\n"))
         (is (= :stale (:status stale)))
         (is (= "#1 is stale: your edit changed this text." (:why stale)))))))
-
-(deftest going-to-a-stale-suggestion
-  (let [s (replied started)
-        id (document-tab s)
-        old (get-in s [:buffers id :state])
-        at (:from (first (session/marks (session-of s) :document)))
-        ;; many lines above it, then an edit across it
-        edited (editor/with-edits old [[0 0 (apply str (repeat 30 "\n"))] [(dec at) (inc at) "Z"]])
-        s2 (:state (run s [:editor-state old edited]))
-        [stale] (session/marks (session-of s2) :document)
-        r (run s2 [:spar/goto 1])]
-    (is (= :stale (:status stale)))
-    (is (= [:goto (inc (count (filter #{"\n"} (subs (editor/text edited) 0 (:from stale)))))]
-           (last (:fx r))))))
 
 (deftest showing-the-last-request
   (let [s (replied started)
