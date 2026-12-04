@@ -1,15 +1,8 @@
 (ns bare-edit.spar.config
   "BareSpar's settings: their rules, as data, and what follows from the file once checked.
-  The settings are the `:spar` map of BareEdit's settings file, or the `:assistant` map it
-  held before, which is still read. BareEdit reads the file, asks [[source]] which key to
-  read and by which rules, and checks that part with its own checker. [[settings]] then
-  makes BareSpar's settings from the checked value. Pure functions over values, both.
-
-  The rules are the kinds BareEdit's checker knows, see `bare-edit.config/check-map`: a
-  rule with `:keys` is a map whose keys have rules of their own, any other rule is a value
-  with the test `:valid?` and `:must`, what it must be, and a value rule with `:entries` is
-  a map of named entries, each checked by the rules that `:entries` gives for its name and
-  the entry. BareSpar's own problems hold `:owner :spar`, and [[problem-text]] says them."
+  BareEdit reads the settings file, asks [[source]] which key to read and by which rules,
+  and checks that part with its own checker, and [[settings]] makes BareSpar's settings
+  from the checked value. BareSpar's own problems hold `:owner :spar`."
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.protocol :as sp]
             [clojure.string :as str]
@@ -32,8 +25,7 @@
                (vals x))))
 
 (defn- prices-rule
-  "The rule for the prices of an entry whose adapter reports the kinds of token `kinds`.
-  A price for a kind the adapter does not report would never be used, so it is not valid."
+  "The rule for the prices of an entry whose adapter reports the kinds of token `kinds`."
   [kinds]
   {:valid? #(prices? kinds %)
    :must   (str "a map from a model name to its prices, of the kinds " (str/join ", " (sort kinds))
@@ -66,10 +58,7 @@
        (get adapters/by-name (get-in sp/default-settings [:providers name :adapter]))))
 
 (defn- entry-rules
-  "The rules of the provider entry `entry` named `name`, by its adapter, see [[adapter-of]].
-  Its options are the adapter's, checked by its `:option-rules`, and its prices name only
-  the kinds of token the adapter reports. Without an adapter, no option and no price is
-  valid."
+  "The rules of the provider entry `entry` named `name`, by its adapter, see [[adapter-of]]."
   [name entry]
   (let [adapter (adapter-of name entry)]
     {:adapter    adapter-rule
@@ -110,10 +99,8 @@
 
 (defn source
   "Which part of the settings file `file`, its top map, holds BareSpar's settings.
-  Returns `{:key :rules :leave-out :problems}`: the key to read, its rules, the keys
-  BareEdit leaves out of the check, and the problems this choice gives. It is `:spar` when the file
-  has it, and the old `:assistant` is then dropped, with a problem. It is `:assistant` when
-  the file has only that, with a problem that asks to rename it. Read until 0.8.0."
+  Returns `{:key :rules :leave-out :problems}`. The key is `:spar`, or the old
+  `:assistant` when the file has only that, with a problem that asks to rename it."
   [file]
   (cond
     (contains? file :spar)
@@ -135,8 +122,7 @@
 
 (defn resolved
   "The provider entry `entry` named `name`, as a call carries it.
-  The adapter's `:url`, `:max-output` and `:talk-limit` are filled in where the entry sets
-  none, and `:name` is the entry's name, so the entry is the whole value a call needs."
+  The adapter's `:url`, `:max-output` and `:talk-limit` fill in what the entry leaves out."
   [name entry]
   (merge (select-keys (get adapters/by-name (:adapter entry)) [:url :max-output :talk-limit])
          entry
@@ -144,10 +130,8 @@
 
 (defn- providers
   "The checked provider entries `entries`, each laid over its default, under the key `k`.
-  The default of an entry is the default entry of its name, if any, and the default
-  entries stay, so `\"anthropic\"` is always there. An entry is left out when it has no
-  adapter, or when it has no model or no address once [[resolved]]. Returns
-  `{:value providers :problems problems}`."
+  Returns `{:value :problems}`. An entry with no adapter, model or address once
+  [[resolved]] is left out, with a problem."
   [entries k]
   (reduce (fn [acc [name entry]]
             (let [merged (over (get-in sp/default-settings [:providers name]) entry)
@@ -166,11 +150,8 @@
 
 (defn settings
   "BareSpar's settings from `checked`, the map under the key `k` of the file as checked.
-  Returns `{:value settings :problems problems}`, where `settings` is
-  `{:provider :providers :never-send}` with every entry [[resolved]]. Under `:assistant`,
-  without `:providers`, the old keys are read as the entry `\"anthropic\"`, and a problem
-  says so. With it, the old keys are not read, and each is a problem. A `:provider` that
-  names no entry falls back to the default one."
+  Returns `{:value :problems}`, where the value is `{:provider :providers :never-send}`
+  with every entry [[resolved]]."
   [checked k]
   (let [old (select-keys checked old-keys)
         providers? (contains? checked :providers)
@@ -213,9 +194,7 @@
                            " in config.edn: with :providers, it belongs in a provider entry.")))
 
 (defn same-entry?
-  "Whether the provider entry `a` is the entry `b`, as a call carries it.
-  Numbers are compared by value, since the browser has one kind of number: a price of
-  `4.0` comes back from it as `4`."
+  "Whether the provider entry `a` is the entry `b`, as a call carries it, numbers by value."
   [a b]
   (let [plain (fn [x] (walk/postwalk #(if (number? %) (double %) %) x))]
     (= (plain a) (plain b))))

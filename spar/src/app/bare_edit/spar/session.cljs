@@ -1,32 +1,19 @@
 (ns bare-edit.spar.session
-  "The exploration session, as pure functions of it.
-  Each function here takes a session, and those that change it return it.
-
-  BareSpar's state in the browser is one value, which the page state holds under `:spar`
-  and the editor does not read inside: `:session` is the open session, or none,
-  `:pane` how its pane shows, see [[bare-edit.spar.pane/layout]], `:settings` BareSpar's
-  settings from the server, and `:privacy-noted?` whether the pane has said what is
-  sent to the model, which it does once per page, and `:next-call` the key of BareSpar's
-  next call, which it names its calls with.
-
-  The session is the map of the facts of [[bare-edit.spar.talk/empty-session]], and also
-  `:kind`, the assistant it is, see [[bare-edit.spar.assistants/assistants]], `:path`,
-  the document's project path, or `nil` for an assistant bound to no document, `:seen`,
-  the text each file it watches had when the session last saw it, by the file, see
-  [[text-in]], so its changes are counted from there, `:scratch`, the move and the
-  text that arrived for a call while it runs, by call id, `:last-sent`, `{:call :body}`,
-  the request body of the latest call that ended, and `:queued`, a message that waits
-  for the running reply to end. Only the facts are history. The rest is kept for a
-  short time and may be replaced."
+  "BareSpar's session, as pure functions of it.
+  BareSpar's value in the browser, under `:spar`, holds `:session`, the open session or
+  none, `:pane`, `:settings`, `:privacy-noted?` and `:next-call`. The session is the facts
+  of [[bare-edit.spar.talk/empty-session]], with `:kind`, `:path`, `:seen`, the text each
+  watched file had when last seen, `:scratch`, what arrived for a running call,
+  `:last-sent`, the latest request body, and `:queued`, a message that waits for the
+  running reply. Only the facts are history."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.talk :as talk]))
 
 (defn start
-  "A new session of the assistant `kind`, on the document `path`.
-  `text` is the document's text now, from which its changes are counted. An assistant
-  bound to no document has no `path`, and watches no file yet."
+  "A new session of the assistant `kind`, on the document `path` whose text is `text` now.
+  An assistant bound to no document has no `path`."
   [kind path text]
   (merge talk/empty-session
          {:kind kind :path path :seen (if path {:document text} {})
@@ -34,8 +21,7 @@
 
 (defn watching
   "Returns the session `a` watching the file `path`, whose text is `text` now.
-  Its changes are counted from then on. A file it watches already is unchanged, since its
-  changes are counted from earlier."
+  A file it watches already is left as it is."
   [a path text]
   (cond-> a
     (and path text (not (contains? (:seen a) path))) (assoc-in [:seen path] text)))
@@ -46,17 +32,10 @@
   (update a k conj (assoc fact :t (talk/next-t a))))
 
 (defn evaluation-ended
-  "Returns the session `a` after the evaluation `e` ended.
-  `e` is BareSpar's evaluation, `{:path :repl :form :text-hash :status :value :out :err
-  :message}`, and `:experiment` for an experiment's run, or `nil` for an evaluation
-  BareEdit kept no entry of. An experiment's, whose
-  `:experiment` is one of the session's `:runs`, becomes an evaluation fact of its
-  thread, with its result cut, see [[bare-edit.spar.talk/cut]], since the yes that ran
-  it covers sending it, and a note says how it ended. Any other evaluation the developer
-  made that failed while an assistant whose questions are about code is open gets a note
-  written by BareSpar that offers to send it, and no call is made. An evaluation with no
-  entry, such as the setup of a scratch namespace, is offered nothing: when it fails, the
-  experiment after it fails too, and says why."
+  "Returns the session `a` after the evaluation `e`, or `nil`, ended.
+  An experiment's run becomes an evaluation of its thread, with a note. A failed
+  evaluation of the developer's, in an assistant about code, gets a note that offers to
+  send it. Any other changes nothing."
   [a e]
   (let [run (when-let [id (:experiment e)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
     (cond
@@ -84,10 +63,8 @@
 
 (defn renamed
   "Returns the session `a` after the file `from` was renamed `to`.
-  When `from` is the session's document, the session follows it to `to`, since it is
-  still the same document. When `from` is code with open suggestions of the session,
-  they stay with the old name, since they are facts about that file, and a note says
-  so."
+  The session follows its document. Open suggestions in renamed code stay with the old
+  name, and a note says so."
   [a from to]
   (let [open (seq (filter #(= from (:file (:suggestion %))) (talk/pending a)))]
     (cond-> a
@@ -95,21 +72,15 @@
       open               (add-fact :notes {:kind :renamed-away :from from :to to}))))
 
 (defn text-in
-  "The text of the file `file` as the open files `open` hold it, or `nil` when none does.
-  `open` is the view's `{path {:text}}`, see [[bare-edit.spar.steps]]. `file` is a project
-  path, or `:document` for the session `a`'s document, so a change or a suggestion that
-  names `:document` follows it when it is renamed."
+  "The text of `file` as the open files `open` hold it, or `nil` when none does.
+  `file` is a project path, or `:document` for the session `a`'s document."
   [a open file]
   (get-in open [(if (= :document file) (:path a) file) :text]))
 
 (defn- watch-opened
-  "Returns the session `a` watching each code file with suggestions that it did not watch.
-  Such a file was in no tab when its suggestions came, as after a review of changes. Once
-  the open files `open` hold its text, its changes are counted from then, and what differs
-  from the text the latest call about it saw, by when its suggestions arrived, is a change
-  of its own, made by the disk, so its suggestions follow it. A suggestion whose call saw
-  another text cannot be followed through that change, so it is lost, a fact, and shows as
-  changed, not in a wrong place."
+  "Returns the session `a` watching the code files with suggestions that `open` now holds.
+  What differs from the text their call saw is a change by the disk. A suggestion whose
+  call saw another text is lost."
   [open a]
   (reduce (fn [a [file suggs]]
             (let [now (text-in a open file)]
@@ -131,12 +102,8 @@
 
 (defn observed
   "Returns the session `a` with the latest edit to each file it watches as a change.
-  `open` holds the text of each open file now, `{path {:text}}`, see [[text-in]]. For
-  each file of `:seen`, the edit is what turns the text seen into the file's text now, as
-  one edit, made `by` `:developer` or `:disk`, and the change names its `:file`, a path or
-  `:document`. Nothing changes for a file `open` lacks, since no tab holds it, or whose
-  text is the one seen. A code file with suggestions that opened since is watched
-  from now on, see [[watch-opened]]."
+  `open` is the view's `{path {:text}}`. Each change is one edit, made `by` `:developer` or
+  `:disk`. A file `open` lacks is unchanged."
   [a open by]
   (reduce (fn [a [path seen]]
             (let [now (text-in a open path)]
@@ -163,14 +130,11 @@
     a))
 
 (defn marks
-  "What the file `path` shows of each open suggestion of the session `a` in it, as data.
-  `path` is a project path, or `:document` for the session's document, see [[text-in]].
-  Each is `{:id :op :text :status :from :to}`, in the coordinates of the file now.
-  A pending or conflicting suggestion covers its range. A stale one has no range, since
-  an edit touched it, so it sits at the point its start moved to, with `:from` and `:to`
-  the same. A conflicting or stale one has `:why`, the words that say why. An accepted,
-  rejected, unplaced or lost suggestion shows nothing, and neither does an experiment,
-  which has no place in the text."
+  "What the file `path` shows of each open suggestion of the session `a`, as data.
+  `path` is a project path or `:document`. Each mark is `{:id :op :text :status :from :to}`
+  in the file's coordinates now, with `:why` for a conflicting or stale one, whose `:from`
+  and `:to` are the same when stale. Decided, unplaced and lost suggestions and
+  experiments show nothing."
   [a path]
   (vec (for [sugg (:suggestions a)
              :when (and (= path (:file sugg)) (not= :run (:op sugg)))

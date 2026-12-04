@@ -1,19 +1,13 @@
 (ns bare-edit.spar.documents
   "The kinds of document the assistant helps write, as data, and what is made from them.
-  A document is Markdown with a fixed set of level-two sections. The headings are fixed
-  words, because the assistant's suggestions name a section to say where they go. A kind
-  is data, see [[kinds]]. The Markdown file of a new document, the list of headings the
-  model may name, and the description of the sections in its prompts are all made from
-  the kind's template, so they cannot drift apart."
+  A document is Markdown with a fixed set of level-two sections. Its file, its headings
+  and the prompts' description of its sections are all made from the kind's template."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.plan :as plan]
             [clojure.string :as str]))
 
 (def exploration-template
-  "The sections of an exploration document, in order.
-  Each is `{:heading :holds :asks}`: its heading, what it holds, and the questions that
-  guide what to explore in it. The assistant uses the questions to tell which areas are
-  untouched or thin."
+  "The sections of an exploration document, in order, each `{:heading :holds :asks}`."
   [{:heading "The idea as first stated"
     :holds   "The developer's own words, as first written."
     :asks    []}
@@ -52,15 +46,11 @@
     :asks    []}])
 
 (def acceptance-heading
-  "The heading of the spec's section that says how to check the work is done.
-  What next sends this section, so its name is here once, and [[spec-template]] uses it."
+  "The heading of the spec's section that says how to check the work is done."
   "Acceptance")
 
 (def spec-template
-  "The sections of a spec, in order.
-  Each is `{:heading :holds :asks}`, as in [[exploration-template]]. The questions carry
-  what is particular to a spec: example values before behaviour, what a vague word means,
-  and why an option was rejected."
+  "The sections of a spec, in order, each `{:heading :holds :asks}`."
   [{:heading "Purpose"
     :holds   "The problem, and who has it."
     :asks    ["What problem does this solve, and for whom?"
@@ -116,10 +106,8 @@
    "Open questions is empty, or each one left is marked as an accepted risk"])
 
 (def plan-template
-  "The sections of a plan, in order.
-  Each is `{:heading :holds :asks}`, as in [[exploration-template]]. Steps is one section,
-  each step a list item, so a plan can have as many steps as the work needs, see
-  [[bare-edit.spar.plan/steps]]."
+  "The sections of a plan, in order, each `{:heading :holds :asks}`.
+  Steps is one section, each step a list item, see [[bare-edit.spar.plan/steps]]."
   [{:heading "Goal"
     :holds   "What the plan delivers, in a sentence or two, from the spec's Purpose."
     :asks    ["What does done look like for the whole plan?"]}
@@ -153,16 +141,13 @@
 
 (def kinds
   "The kinds of document, by kind. Each is a map of:
-
+  
   - `:title`, the level-one heading of a new document
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
   - `:checks`, its readiness checks in order, each a sentence
-  - `:starts-from`, for a kind whose new document may start from another kind's, that kind
-
-  These are all that differ by kind of document. What differs by assistant, its name and
-  its opening note, is in [[bare-edit.spar.assistants/assistants]]."
+  - `:starts-from`, for a kind whose new document may start from another kind's, that kind"
   {:exploration {:title        "Exploration"
                  :a-noun       "an exploration"
                  :default-path "docs/exploration.md"
@@ -188,11 +173,7 @@
   (str path " is not " (get-in kinds [kind :a-noun]) ". Its sections differ, so a new one starts."))
 
 (defn of-kind?
-  "Whether the Markdown text `text` has every section of the kind `kind`.
-  A section is there when a suggestion could be placed in it, see
-  [[bare-edit.spar.anchors/section-range]]. It is a guess from the headings. Start
-  uses it only to decide whether to continue the document in the open tab, or to begin a
-  new one from it, and says what it decided."
+  "Whether the Markdown text `text` has every section of the kind `kind`, judged by its headings."
   [kind text]
   (every? #(anchors/section-range (str text) %) (map :heading (get-in kinds [kind :template]))))
 
@@ -214,9 +195,7 @@
        (str/join "\n" (map #(str "## " (:heading %) "\n") (template kind)))))
 
 (defn sections-text
-  "The sections of a document of the kind `kind`, described for a prompt.
-  There is one line per section, with its heading, what it holds and its guiding
-  questions."
+  "The sections of a document of the kind `kind`, described for a prompt, one line each."
   [kind]
   (str/join "\n"
             (for [{:keys [heading holds asks]} (template kind)]
@@ -236,9 +215,8 @@
 
 (defn readiness
   "The readiness of a document of the kind `kind`, from the model's `answers`.
-  It is every check of the kind, in order, as `{:check :holds}`. `answers` are the
-  `{:check :holds}` a review returned. A check holds only when an answer for it says so,
-  so a check the model left out is open, and the verdict cannot skip it."
+  It is every check of the kind, in order, as `{:check :holds}`, and a check holds only
+  when one of the `answers` says so."
   [kind answers]
   (let [held (set (map :check (filter :holds answers)))]
     (mapv (fn [c] {:check c :holds (contains? held c)}) (checks kind))))

@@ -1,20 +1,11 @@
 (ns bare-edit.spar.threads
   "The threads of a coding session and their levels, as pure functions of the session.
-  A thread is a run of chat turns about one scope. Its level says how specific an answer
-  may be, from Direction to Code, and the developer moves it. Threads and level changes
-  are facts of the session, `:threads` and `:levels`. The current thread, and the level of
-  each, are computed from them.
-
-  A thread is identified by what it is about, not by where it is: the file and the var its
-  scope's form defines. Only a scope that names no var is compared by its range, by
-  position, without mapping it through the edits made since. Such a scope is rare, a
-  selection outside any `def`, and the pane marks every new thread."
+  A thread is a run of chat turns about one scope, at a level from Direction to Code. It
+  is known by the file and the var its scope defines, or by its range when it names none."
   (:require [clojure.string :as str]))
 
 (def levels
-  "The levels, from the least specific to the most, each with its name and what it allows.
-  The prompt lists them from here, see [[levels-text]], and the pane says the same words
-  when the developer moves to one, so the model and the developer read one definition."
+  "The levels, from the least specific to the most, each with its name and what it allows."
   [{:level :direction :title "Direction"
     :allows "questions, what to consider, which principle is at stake. No structure, no data shapes, no function names"}
    {:level :data :title "Data"
@@ -25,8 +16,7 @@
     :allows "the solution"}])
 
 (defn levels-text
-  "The levels, described for a prompt, one line each.
-  Each line is a list item: the level's title, then what it allows."
+  "The levels, described for a prompt, one line each."
   []
   (str/join "\n" (for [{:keys [title allows]} levels] (str "- " title ": " allows "."))))
 
@@ -62,9 +52,8 @@
 
 (defn same?
   "Whether the scope `scope` is about what the scope `thread-scope` is about.
-  Two scopes that name a var are the same when they name the same var in the same file.
-  Two that name none are the same when their file is and their ranges overlap. A scope
-  that names a var is never the same as one that names none."
+  Scopes that name a var are the same when they name it in the same file, and scopes that
+  name none when their file is the same and their ranges overlap."
   [thread-scope scope]
   (and (= (:path thread-scope) (:path scope))
        (= (some? (:name thread-scope)) (some? (:name scope)))
@@ -82,8 +71,7 @@
     :else           nil))
 
 (defn lines-text
-  "The lines `from` to `to` of a scope, as the words a prompt shows, such as `12-30` or `12`.
-  It is only for showing: a program keeps the lines as numbers."
+  "The lines `from` to `to` of a scope, as the words a prompt shows, such as `12-30` or `12`."
   [from to]
   (if (= from to) (str from) (str from "-" to)))
 

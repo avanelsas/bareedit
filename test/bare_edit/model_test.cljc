@@ -1,7 +1,5 @@
 (ns bare-edit.model-test
-  "Tests the pure functions over the editor's files.
-  They build the file tree, apply the rule for files changed on disk, read the code of a
-  file and find the source files that the REPL names."
+  "Tests the pure functions over the editor's files: the tree, changes on disk, code and sources."
   (:require [bare-edit.model :as model]
             [clojure.test :refer [deftest is are testing]]))
 

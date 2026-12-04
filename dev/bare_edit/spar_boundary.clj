@@ -1,10 +1,7 @@
 (ns bare-edit.spar-boundary
-  "Checks the boundary between BareSpar and the editor: what BareSpar's files require.
-  Every source and test file under `spar/` may require namespaces under `bare-edit.spar`
-  and any library, such as `clojure.string`. A require of another `bare-edit.*` namespace
-  is a crossing, and the check fails on any crossing.
-  Only the `ns` form is read, with each reader conditional branch of a `.cljc` file, so a
-  namespace loaded at run time, such as with `requiring-resolve`, is not seen."
+  "Checks that BareSpar's files require no editor namespace.
+  A file under `spar/` may require `bare-edit.spar` namespaces and libraries. Only the `ns`
+  form is read, so a namespace loaded at run time is not seen."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [edamame.core :as e]))
@@ -17,11 +14,7 @@
 
 (defn- libs
   "The namespaces that the entry `spec` of a require clause names.
-  An entry is a namespace, `[ns :as alias]` and the like, or a prefix list, written
-  `(prefix ns ...)` or `[prefix ns [ns :as alias] ...]`, whose namespaces are the prefix,
-  a dot and each name. A string, such as a JavaScript module, names none, and so does a
-  flag such as `:reload`. Any other entry throws, so a form the check cannot read fails
-  it instead of passing unseen."
+  A string or a flag names none. An entry it cannot read throws, so the check fails."
   [spec]
   (let [head (when (sequential? spec) (first spec))
         after (when (sequential? spec) (second spec))
@@ -89,8 +82,7 @@
 
 (defn -main
   "Checks that no file under `spar/` crosses the boundary.
-  Prints each problem and exits with status 1 when there are any, so CI can run it. A
-  require it cannot read is a problem too, see [[crossings]]."
+  Exits with 1 when one does, or when a require cannot be read."
   [& _]
   (try
     (let [broken (problems (found-in "spar"))]

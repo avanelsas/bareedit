@@ -9,9 +9,7 @@
 
 (defn kind-for
   "The session kind for the file at `path`, or `nil` for a file that is not evaluated.
-  A `path` that is not a string, such as the settings file's `:settings`, is not evaluated.
-  It is `:clj` for `.clj` and `.cljc` files and `:cljs` for `.cljs` files. A `.cljc` file
-  goes to Clojure, and its reader conditionals take their `:clj` branch."
+  It is `:clj` for `.clj` and `.cljc` files and `:cljs` for `.cljs` files."
   [path]
   (condp re-find (if (string? path) path "")
     #"\.cljs$"      :cljs
@@ -20,16 +18,12 @@
 
 (def close-wait-ms
   "How long the server waits, after the last page closes, before it stops, in milliseconds.
-  A reload closes the page's connection and opens a new one, which comes within this time
-  and keeps the server running. So does a page that connects again after its connection
-  was lost, as when the computer sleeps. The page's tries to connect again last longer
-  than this, see [[bare-edit.steps/reconnect-delays-ms]], and both sides read it here."
+  A reload or a page that connects again comes within this time."
   30000)
 
 (def syntax-tokens
   "The names of BareDOM's syntax colour tokens, which colour code in the theme.
-  The look and feel may override each, and the editor colours code with them. Token
-  `:keyword` is the CSS variable `--x-color-syntax-keyword`."
+  Token `:keyword` is the CSS variable `--x-color-syntax-keyword`."
   #{:comment :keyword :string :constant :function :type :tag})
 
 (def ui-font-sizes
@@ -50,9 +44,7 @@
   (or (= :absent v) (string? v)))
 
 (def kinds
-  "The kinds a request or reply value may be, each as `{:valid? :words :example}`.
-  `:valid?` is the predicate a value of the kind passes, `:words` name the kind in a problem,
-  and `:example` is a value of the kind."
+  "The kinds a request or reply value may be, each as `{:valid? :words :example}`."
   {:string   {:valid? string?
               :words "a string" :example "src/a.clj"}
    :strings  {:valid? #(and (vector? %) (every? string? %))
@@ -76,28 +68,22 @@
 
 (defn unless-known
   "The file `disk`, `{:text :version}`, without its `:text` when `known` is its version.
-  This is what a `:read` reply gives for each path: the browser already holds the text of a
-  version it names in `:known`, so only the version is sent."
+  The browser already holds the text of a version it names."
   [known {:keys [version] :as disk}]
   (if (= known version) (dissoc disk :text) disk))
 
 (def default-config
-  "The look and feel when the settings name nothing: the preset `\"default\"`.
-  The fonts are then the preset's own."
+  "The look and feel when the settings name nothing: the preset `\"default\"`."
   {:preset "default"})
 
 (def default-files
   "The settings of the file list when the settings file names none.
-  `:show` names the folders git ignores whose files are listed anyway, as entries of
-  [[bare-edit.folders/rule]]."
+  `:show` names the folders git ignores whose files are listed anyway."
   {:show []})
 
 (def ops
   "The operations, each with its request keys and their kinds, and its reply keys.
-  The reply keys are those of a reply whose status is `:ok`. `:optional` names the keys an
-  `:ok` reply may hold, each with its kind. A `:project` reply holds `:read-only` `true`
-  when the project's files cannot be changed. A `:search` request holds a query,
-  see [[bare-edit.search/query?]], and its reply gives what [[bare-edit.search/found]] gives.
+  The reply keys are those of an `:ok` reply, and `:optional` names the keys it may hold.
   BareSpar's operations are merged in, see [[bare-edit.spar.protocol/ops]]."
   (merge
    {:paths       {:request {}                                             :reply #{:paths :unreadable}}
@@ -121,7 +107,7 @@
 
 (def events
   "The events the server sends unasked.
-  They are `:out`, what a REPL prints, and BareSpar's, see [[bare-edit.spar.protocol/events]]."
+  They are `:out` and BareSpar's, see [[bare-edit.spar.protocol/events]]."
   (into #{:out} sp/events))
 
 ;; ── Building messages ───────────────────────────────────────────────────────
@@ -132,8 +118,7 @@
   (assoc args :op op :id id))
 
 (defn reply
-  "A reply with `status` to the request with `id`.
-  `extra` holds the reply keys, or `:message` when the status is not `:ok`."
+  "A reply with `status` to the request with `id`, with `extra`, its reply keys or `:message`."
   ([id status] (reply id status {}))
   ([id status extra] (assoc extra :id id :status status)))
 
@@ -151,8 +136,7 @@
 
 (defn request-problems
   "The problems with the incoming request `msg`, as sentences, or `nil` when it is well formed.
-  It checks the `:op`, the integer `:id`, and the request keys [[ops]] gives for the
-  operation, with their kinds."
+  It checks the request against [[ops]]."
   [{:keys [op id] :as msg}]
   (let [spec (get ops op)]
     (seq (cond-> []
@@ -167,8 +151,7 @@
 
 (defn reply-problems
   "The problems with `msg`, a reply to `op`, as sentences, or `nil` when it is well formed.
-  It checks the integer `:id`, the `:status`, the `:message` of a reply that is not `:ok`,
-  and the reply keys of an `:ok` reply, with the kind of each optional key it holds."
+  It checks the reply against [[ops]]."
   [op {:keys [id status message] :as msg}]
   (seq (cond-> []
          (not (int? id))                        (conj "A reply needs the request's integer :id.")
@@ -188,8 +171,7 @@
 ;; ── Kinds and wire format ───────────────────────────────────────────────────
 
 (defn kind
-  "What `msg` is: `:request` (it has `:op`), `:event` (`:event`) or `:reply` (`:id`).
-  Returns `nil` for anything else."
+  "What `msg` is: `:request` (it has `:op`), `:event` (`:event`), `:reply` (`:id`), or `nil`."
   [msg]
   (cond (contains? msg :op)    :request
         (contains? msg :event) :event

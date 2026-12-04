@@ -1,8 +1,7 @@
 (ns bare-edit.keys
   "Matches key events to commands, as pure functions.
-  A key event, as a map, and a command's `:keys` both become the same canonical string in
-  CodeMirror's key syntax, so matching is a map lookup. The cases it must get right are the
-  table in `bare-edit.keys-test`."
+  A key event and a command's `:keys` both become one canonical string in CodeMirror's key
+  syntax, so matching is a map lookup."
   (:require [clojure.string :as str]))
 
 (def ^:private code-keys
@@ -18,10 +17,8 @@
         :else                           (code-keys code)))
 
 (defn- canonical
-  "The canonical form of the key `k` with the modifiers in `mods`.
-  `mods` is a map of `:alt`, `:ctrl`, `:meta` and `:shift`. Modifiers come in the order
-  Shift, Meta, Ctrl, Alt. Shift is dropped for a non-letter character taken from
-  `event.key`, which already includes it, unless `keep-shift?`."
+  "The canonical form of the key `k` with the modifiers in `mods`, `{:alt :ctrl :meta :shift}`.
+  Shift is dropped for a non-letter character, which already includes it, unless `keep-shift?`."
   [{:keys [alt ctrl meta shift] :as _mods} k keep-shift?]
   (let [shifted-char? (and (not keep-shift?) (= 1 (count k)) (not= k " ")
                            (not (re-matches #"[a-z]" k)))]
@@ -33,9 +30,8 @@
 
 (defn event->key
   "The canonical key for the key event `ev`, a map of `:key :code :alt :ctrl :meta :shift`.
-  `mac?` says whether Alt changes characters. The physical key from `:code` is used when
-  Alt is held on macOS, or Ctrl with a non-letter, since `:key` then holds another
-  character."
+  `mac?` says whether Alt changes characters, in which case the physical key from `:code`
+  is used."
   [mac? {:keys [key code alt ctrl] :as ev}]
   (let [one?      (= 1 (count key))
         ctrl-sym? (and ctrl one? (not= key " ") (not (re-matches #"[a-zA-Z]" key)))
@@ -68,9 +64,7 @@
 (defn shortcut
   "The text `x-kbd` shows for `spec`, a command's `:keys`, or `nil` when it has none.
   `spec` is a string such as `\"Mod-Shift-Enter\"`, or a vector of them, of which the first
-  shows. The parts join with `+`, as `x-kbd` reads them, so `Mod` shows as ⌘ on macOS and
-  Ctrl elsewhere. `x-kbd` finds the platform itself, not from `mac?`. A letter shows as a
-  capital, and an arrow as its arrow."
+  shows. `x-kbd` finds the platform itself, so `mac?` does not change it."
   [spec]
   (when-let [spec (if (sequential? spec) (first spec) spec)]
     (str/join "+" (for [part (spec-parts spec)]
@@ -86,7 +80,7 @@
 
 (defn key-index
   "A map from canonical key to command, for every key of every command in `commands`.
-  `mac?` decides what `Mod` means. The keys of a command are its [[specs]]."
+  `mac?` decides what `Mod` means."
   [mac? commands]
   (into {} (for [c commands
                  k (specs c)]

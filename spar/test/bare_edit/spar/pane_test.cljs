@@ -1,8 +1,6 @@
 (ns bare-edit.spar.pane-test
   "Tests BareSpar's pane and its bar as values, from BareSpar's value, with no browser.
-  Whole sessions are made by BareSpar's step, see [[bare-edit.spar.scenes]], and literal
-  maps are used only where a case is about the view alone. A view is checked by the exact
-  text of the element its words belong to, found by its class."
+  A view is checked by the exact text of the element its words belong to, found by its class."
   (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.drive :as d]
@@ -18,39 +16,32 @@
 ;; ── Reading hiccup ─────────────────────────────────────────────────────
 
 (defn- elements
-  "Every element in the hiccup `h` whose tag is `tag`, as `[tag props & children]` vectors."
   [h tag]
   (filter #(and (vector? %) (= tag (first %)))
           (tree-seq #(or (vector? %) (seq? %)) #(if (vector? %) (rest %) (seq %)) h)))
 
 (defn- with-class
-  "The elements of `tag` in the hiccup `h` whose class is `cls`."
   [h tag cls]
   (filter #(= cls (:class (second %))) (elements h tag)))
 
 (defn- text
-  "All the text inside the hiccup `h`, joined."
   [h]
   (apply str (filter string? (tree-seq #(or (vector? %) (seq? %)) seq h))))
 
 (defn- texts
-  "The text of each element of `tag` and class `cls` in the hiccup `h`."
   [h tag cls]
   (map text (with-class h tag cls)))
 
 (defn- highlight
-  "A highlighter that gives the whole `text` one piece, marked with its `language`.
-  It stands for the editor's, so a test sees which text the pane has coloured."
+  "A highlighter that gives the whole `text` one piece, marked with its `language`."
   [text language]
   [[text (str "hl-" (name language))]])
 
 (defn- view
-  "The pane for BareSpar's value in the context `ctx`."
   [ctx]
   (pane/pane-view (:spar ctx) highlight))
 
 (defn- bar
-  "The bar for BareSpar's value in the context `ctx`."
   [ctx]
   (pane/bar-view (:spar ctx)))
 

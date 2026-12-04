@@ -1,16 +1,13 @@
 (ns bare-edit.spar.plan
   "The steps of a plan, read from its Markdown as values, and how a step is written.
-  A plan's Steps section holds one list item for each step: its number and name in bold,
-  its status in brackets, then lines under it that say what it delivers, what it covers,
-  how to check it, and its unknowns. The statuses and an example step are data here, and
-  the reader, the template and the prompts are all made from them, so they cannot drift
-  apart. A step written another way is not a step, and the reader leaves it out."
+  A step is one list item of the Steps section, its number and name in bold and its
+  status in brackets, with lines under it. A step written another way is not one."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.words :as words]
             [clojure.string :as str]))
 
 (def steps-heading
-  "The heading of the plan's section that holds the steps, as the plan's template names it."
+  "The heading of the plan's section that holds the steps."
   "Steps")
 
 (def statuses
@@ -40,16 +37,12 @@
                        (map #(str "  " %) lines))))
 
 (def ^:private step-line
-  "A step's first line, such as `- **2. Save a document** (open)`, made from [[statuses]]."
   (re-pattern (str "^- \\*\\*(\\d+)\\.\\s+(.+?)\\*\\*\\s*\\(("
                    (str/join "|" (map name statuses))
                    ")\\)\\s*$")))
 
 (defn steps
-  "The steps of the plan whose text is `text`, in order, each a value.
-  Each is `{:number :name :status :text}`: its number, its name, its status as a keyword,
-  one of [[statuses]], and its whole text, its first line and the lines under it. A plan
-  with no Steps section has none."
+  "The steps of the plan whose text is `text`, in order, each `{:number :name :status :text}`."
   [text]
   (if-let [[from to] (anchors/section-range (str text) steps-heading)]
     (let [lines (vec (str/split-lines (subs text from to)))
@@ -77,26 +70,16 @@
 
 (defn status-edit
   "The edit that gives the step `step`, as [[steps]] reads it, the status `status`.
-  It is `{:find :text}`: the step's first line as it is, and that line written again by
-  [[step-text]] with the new status, so the edit names the step it changes."
+  It is `{:find :text}`, the step's first line as it is and as it becomes."
   [step status]
   {:find (first (str/split-lines (:text step)))
    :text (step-text (assoc (select-keys step [:number :name]) :status status :lines []))})
 
 (defn answer
   "What the answer `answer` to What next means for the plan text `text`, as values.
-  `answer` is `{:done :next}`, each `{:step}` or `nil`. The model judges only whether the
-  current step, see [[current-step]], is done: a done step is proposed when it is that
-  step. Returns `{:propose :facts}`: the step to mark done, or `nil`, and what the plan
-  says of the answer, as a note holds them:
-
-  - `:next`, the next step `{:number :name :why}`, when the plan has it and a step is left
-  - `:all-done?`, when every step is done, counting the proposed one
-  - `:left`, the numbers of the steps not done, when the model named no next step the
-    plan has
-  - `:not-in-plan`, the numbers the model named that the plan has no step for
-  - `:done-already`, the number of a step proposed that is marked done
-  - `:not-current`, the number of a step proposed that is not the current one"
+  `answer` is `{:done :next}`, each `{:step}` or `nil`. Returns `{:propose :facts}`: the
+  current step to mark done, or `nil`, and the facts of a note, among them `:next`,
+  `:all-done?`, `:left`, `:not-in-plan`, `:done-already` and `:not-current`."
   [text {:keys [done] next-step :next}]
   (let [ss (steps text)
         numbered (fn [n] (when n (first (filter #(= n (:number %)) ss))))

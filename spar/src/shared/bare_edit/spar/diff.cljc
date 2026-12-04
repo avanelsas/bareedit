@@ -1,8 +1,5 @@
 (ns bare-edit.spar.diff
-  "The changes between two versions of a document, line by line, as text a model reads.
-  A review of the changes sends it, so the model knows what changed since the last
-  review. The lines are matched by their longest common subsequence, which suits the size
-  of an exploration document."
+  "The changes between two versions of a document, line by line, as text a model reads."
   (:require [clojure.string :as str]))
 
 (def context-lines
@@ -10,7 +7,6 @@
   2)
 
 (defn- lines
-  "The lines of the text `text`, without their line ends."
   [text]
   (if (= "" text) [] (str/split text #"\n" -1)))
 
@@ -32,8 +28,7 @@
             (range (dec n) -1 -1))))
 
 (defn- shared-ends
-  "How many lines the line vectors `a` and `b` share at their start and at their end.
-  Returns `[head tail]`. The two never overlap, so neither counts a line twice."
+  "How many lines the line vectors `a` and `b` share at their start and end, `[head tail]`."
   [a b]
   (let [n (min (count a) (count b))
         head (count (take-while true? (map = a b)))
@@ -62,9 +57,7 @@
 
 (defn line-changes
   "The lines of the texts `old` and `new`, in order, each as `[mark line]`.
-  `mark` is `:same` for a line in both, `:gone` for a line only in `old`, and `:added`
-  for a line only in `new`. The lines both texts share at their start and end are taken
-  off first, so the matching works on the part that changed."
+  `mark` is `:same`, `:gone` for a line only in `old`, or `:added` for one only in `new`."
   [old new]
   (let [a (lines old)
         b (lines new)
@@ -80,8 +73,7 @@
 
 (defn- shown-lines
   "The indexes of the lines of `changes` that a diff shows, in order, in groups.
-  A changed line shows with [[context-lines]] lines around it, and the lines that follow
-  each other form one group."
+  A changed line shows with [[context-lines]] lines around it."
   [changes]
   (let [changed (keep-indexed (fn [i [mark]] (when (not= :same mark) i)) changes)
         shown (into (sorted-set)
@@ -98,9 +90,8 @@
 
 (defn text
   "The changes from the text `old` to the text `new`, as text, or `nil` when they are the same.
-  A removed line starts with `- `, an added one with `+ `, and an unchanged one with two
-  spaces. Only [[context-lines]] unchanged lines show around each change, and `…` stands
-  for the unchanged lines left out between two changes."
+  A removed line starts with `- `, an added one with `+ `, and `…` stands for the
+  unchanged lines left out between two changes."
   [old new]
   (let [changes (line-changes old new)
         groups (shown-lines changes)]

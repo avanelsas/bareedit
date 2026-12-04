@@ -21,7 +21,6 @@
            (anthropic/message (dissoc reply :provider-data))))))
 
 (defn- pieces
-  "The pieces the adapter reads from `events`, in order."
   [events]
   (second (reduce (fn [[state out] ev]
                     (let [[state ps] (anthropic/read-event anthropic/adapter state ev)]

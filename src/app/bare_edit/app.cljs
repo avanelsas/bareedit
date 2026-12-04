@@ -1,8 +1,7 @@
 (ns bare-edit.app
   "The browser shell: the state atom, the effects, the editor view and the wiring.
-  All state lives in one atom. Every event goes through [[dispatch!]], which asks
-  [[bare-edit.steps/advance]] for the new state and the effects, stores the state once, so the
-  page renders once, and then runs the effects."
+  Every event goes through [[dispatch!]], which stores the new state once and then runs the
+  effects."
   (:require [bare-edit.editor :as editor]
             [bare-edit.handlers :as handlers]
             [bare-edit.keys :as keys]
@@ -120,8 +119,7 @@
 
 (defn- complete!
   "Asks for the completions of `prefix` and returns a Promise of the candidates or `nil`.
-  The request runs as a `:complete` event in a microtask, because CodeMirror may ask
-  while it updates the view, and an event must not run inside that update."
+  The request runs as an event in a microtask, since CodeMirror may ask during an update."
   [prefix]
   (js/Promise.
    (fn [resolve _reject]
@@ -130,16 +128,9 @@
        (js/queueMicrotask #(dispatch! [:complete {:prefix prefix :token token}]))))))
 
 (defn dispatch!
-  "Runs `event` through [[bare-edit.steps/advance]].
-  The new state is stored once, which renders the page, and the effects run in order.
-  Last, the view is given the active buffer's editor state, even when the state did not
-  change: an edit no buffer took leaves the view holding a state of its own, and this puts
-  the buffer's back. Syncing comes last because it can start the next event, as when
-  restoring the scroll position, and that event must not run inside this one. It syncs
-  with the state as it is then, not as this event left it, because an effect such as
-  `[:edit id]` runs an event of its own on the way. The effects of
-  [[bare-edit.steps/after-sync]] run after syncing, since syncing to a new buffer gives
-  the editor the focus."
+  "Runs `event` through [[bare-edit.steps/advance]], stores the new state and runs the effects.
+  Last, it gives the view the active buffer's editor state, then runs the effects of
+  [[bare-edit.steps/after-sync]]."
   [event]
   (let [{s :state fx :fx} (steps/advance (steps/result @state) event)
         later? #(steps/after-sync (first %))]
@@ -150,17 +141,14 @@
 
 (defn- dom-event
   "The DOM event `e` as the data [[bare-edit.handlers/handled]] reads, `{:key :shift? :value}`.
-  `:value` is the value of the element the event happened on: an input event's own value,
-  or else the value of the element that listens."
+  `:value` is the value of the element the event happened on, or else of the one that listens."
   [^js e]
   {:key    (.-key e)
    :shift? (boolean (.-shiftKey e))
    :value  (or (some-> e .-detail .-value) (some-> e .-currentTarget .-value))})
 
 (defn- on-data!
-  "Handles the DOM event `e` for a listener the page wrote as `data`, see [[bare-edit.handlers]].
-  It stops the browser's own handling when the rules say so, and dispatches the event they
-  give, if any, see [[dispatch!]]."
+  "Handles the DOM event `e` for a listener the page wrote as `data`, see [[bare-edit.handlers]]."
   [data ^js e]
   (when-let [{:keys [event prevent?]} (handlers/handled data (dom-event e))]
     (when prevent? (.preventDefault e))
@@ -178,10 +166,8 @@
 
 (defn on-keydown
   "Runs the command bound to the key event `e`, if any, and stops the browser handling it.
-  The page listens in the bubble phase, so the editor's own keys go first; an event it
-  handled is skipped. Nothing runs while a dialog is open. A command with `:scope :editor`
-  runs from its key only while the focus is in the editor, its search panel included, so
-  elsewhere the key keeps its usual meaning."
+  Nothing runs while a dialog is open, or for an event the editor handled. A command with
+  `:scope :editor` runs only while the focus is in the editor."
   [^js e]
   (when-not (or (.-defaultPrevented e) (steps/blocked? @state))
     (when-let [c (key-index (keys/event->key mac? {:key (.-key e) :code (.-code e) :alt (.-altKey e)
@@ -195,9 +181,7 @@
 ;; ── View ────────────────────────────────────────────────────────────────────
 
 (defn sync-root!
-  "Gives the page's root the font size of the look and feel in the state `s`, when it differs.
-  The root is outside the rendered page, so it is set here, see
-  [[bare-edit.page/root-font-size]]."
+  "Gives the page's root the font size of the look and feel in the state `s`, when it differs."
   [s]
   (let [style (.. js/document -documentElement -style)
         size  (page/root-font-size (:config s))]
@@ -205,28 +189,23 @@
       (set! (.-fontSize style) size))))
 
 (defn- stick!
-  "Marks the transcript of the scroll event `e` as following while it is at the bottom.
-  A scroll up so stops the following, and a scroll back to the bottom resumes it. The page
-  listens for scrolls in the capture phase, since a scroll does not bubble, and this
-  takes only those of BareSpar's transcript."
+  "Marks the transcript of the scroll event `e` as following while it is at the bottom."
   [^js e]
   (let [^js el (.-target e)]
     (when (some-> el .-classList (.contains pane/transcript-class))
       (set! (.-stick el) (< (- (.-scrollHeight el) (.-scrollTop el) (.-clientHeight el)) 8)))))
 
 (defn follow-transcript!
-  "Scrolls the assistant pane's transcript in `app` to its newest text.
-  It does so unless the developer scrolled up: the transcript is marked as following
-  while it is scrolled to the bottom, see [[stick!]]."
+  "Scrolls the assistant pane's transcript in `app` to its newest text, while it is following.
+  See [[stick!]]."
   [^js app]
   (when-let [^js t (.querySelector app (str "." pane/transcript-class))]
     (when-not (false? (.-stick t))
       (set! (.-scrollTop t) (.-scrollHeight t)))))
 
 (defn show!
-  "Renders the page for the state `s` into the element `app`, then sets the root's size.
-  The root is outside the page, see [[sync-root!]]. The transcript then follows its newest
-  text, see [[follow-transcript!]]."
+  "Renders the page for the state `s` into the element `app`.
+  It then sets the root's font size and lets the transcript follow its newest text."
   [app s]
   (render/render! app #(page/page s dispatch!) on-data!)
   (sync-root! s)
@@ -234,15 +213,9 @@
 
 (defn sync-view!
   "Gives the view the `EditorState` of the active buffer in the state `s`, when it differs.
-  Switching buffers focuses the editor. A new state for the buffer already shown, such as a
-  reload from disk, keeps the scroll position. Restoring it is a CodeMirror transaction,
-  so it reaches [[dispatch!]] as an `:editor-state` event of its own. So is giving the
-  view the find bar's query to mark, see [[bare-edit.steps/find-query]], when it differs
-  from the one the view marks. The marks are all the editor takes from that copy: each
-  find command gets its query in its effect. The same goes for the suggestions of the
-  assistant's session in the file of the active tab, see
-  [[bare-edit.spar.pane/marks]]: the view is given them when they differ from
-  those it shows."
+  Switching buffers focuses the editor, and a new state for the buffer shown keeps the
+  scroll position. The view also gets the find bar's query and the marks of the active
+  file's suggestions, when they differ from those it shows."
   [s]
   (let [{^js v :view shown :shown} @editor-view
         id (:active s)
@@ -266,7 +239,6 @@
 ;; ── Start ───────────────────────────────────────────────────────────────────
 
 (defn- register-components!
-  "Defines the BareDOM custom elements the page uses."
   []
   (doseq [init [x-theme/init x-split-pane/init x-tree/init x-tabs/init x-tab/init
                 x-modal/init x-button/init x-toast/init x-toaster/init
@@ -276,8 +248,7 @@
 
 (defn connect
   "Opens the WebSocket to the server and returns the function that sends on it.
-  It connects with the startup token from the page URL, and passes the socket's events
-  to `dispatch`."
+  It passes the socket's events to `dispatch`."
   [dispatch]
   (let [token (.get (js/URLSearchParams. (.. js/window -location -search)) "token")
         ws (js/WebSocket. (str "ws://" (.. js/window -location -host) "/ws?token=" token))]
@@ -294,15 +265,9 @@
 
 (defn start!
   "Starts the app and connects it with `connect`.
-  `connect` takes [[dispatch!]] and returns a function that sends a request, as EDN text.
-  It passes `[:connected]`, `[:disconnected]` and each incoming
-  `[:message text]` to the function it was given, and runs again for each new try to
-  connect, see [[connector]]. The app takes the look and feel from the
-  page, so the first render already shows it, see [[page-config]]. It registers the
-  components, renders the page, mounts the editor and renders again on every state change.
-  It listens for keys, for scrolls of BareSpar's transcript, see [[stick!]], for window
-  focus, and for leaving the page, which warns while a
-  buffer has unsaved changes. An effect kind without a method is reported on the console."
+  `connect` takes [[dispatch!]] and returns a function that sends a request, as EDN text. It
+  passes `[:connected]`, `[:disconnected]` and each `[:message text]` to the function it was
+  given."
   [connect]
   (doseq [k steps/effect-kinds :when (nil? (get-method run-effect! k))]
     (js/console.error "run-effect! has no method for" (str k)))

@@ -1,7 +1,6 @@
 (ns bare-edit.spar.reviews-test
   "Tests of reviews: of the document, of code, and of the changes since the last commit.
-  It covers advice on a point, and the lenses and principles a review looks through.
-  Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]]."
+  It covers advice on a point, and the lenses and principles a review looks through."
   (:require [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s]
             [bare-edit.spar.session :as session]

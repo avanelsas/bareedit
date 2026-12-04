@@ -1,7 +1,6 @@
 (ns bare-edit.spar.scenes
   "The sessions that value tests of BareSpar start from, made by running its step.
-  It holds only what two or more test files use. A start that one file uses stays in
-  that file. Each is a context of [[bare-edit.spar.drive]]."
+  It holds only what two or more test files use."
   (:require [bare-edit.spar.drive :as d]))
 
 (defn command

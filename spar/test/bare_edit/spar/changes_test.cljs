@@ -1,8 +1,6 @@
 (ns bare-edit.spar.changes-test
   "Tests of the changes in the files a session watches, by the developer or the disk.
-  It covers renames too. Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]].
-  An edit is a new text in the view, which BareSpar observes, as it does after each event
-  in BareEdit. The answers that only a change or a review makes possible are here too."
+  It covers renames, and the answers that only a change or a review makes possible."
   (:require [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s]
             [bare-edit.spar.talk :as talk]
@@ -18,7 +16,6 @@
   (d/talked (s/accepted) "Shorter?" shorter))
 
 (defn- status
-  "The status of the suggestion `id` of the session in `ctx`."
   [ctx id]
   (let [a (d/session ctx)]
     (:status (talk/suggestion-status a (talk/suggestion a id)))))

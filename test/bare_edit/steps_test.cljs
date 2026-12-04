@@ -251,7 +251,6 @@
         (str "run-command has no method for " (:id c)))))
 
 (defn- command
-  "The command with the id `id`."
   [id]
   (first (filter #(= id (:id %)) steps/commands)))
 

@@ -1,7 +1,7 @@
 (ns bare-edit.model
   "Pure functions over plain values for the editor's files.
-  They build the file tree, rank the file palette, check the path of a new file, decide
-  what happens to a file changed on disk, and find the source files that the REPL names."
+  They build the file tree, rank the file palette, check new paths, decide what a change on
+  disk means, and find the source files the REPL names."
   (:require [clojure.string :as str]))
 
 (defn- name-pieces
@@ -11,8 +11,7 @@
 
 (defn- piece-key
   "What the name piece `s` sorts by: `[number text]`.
-  For a run of digits, `number` is `[length digits]` with leading zeros dropped, so
-  `\"007\"` and `\"7\"` are equal and any length works. For other text it is `nil`.
+  `number` is `[length digits]` for a run of digits, without leading zeros, else `nil`.
   `text` is the piece in lower case."
   [s]
   [(when (re-matches #"\d+" s)
@@ -20,21 +19,19 @@
    (str/lower-case s)])
 
 (defn- name-key
-  "What the file name `nm` sorts by in [[name-order]], as `[piece-keys nm]`.
-  The name itself breaks a tie."
+  "What the file name `nm` sorts by in [[name-order]], as `[piece-keys nm]`."
   [nm]
   [(mapv piece-key (name-pieces nm)) nm])
 
 (defn- compare-piece-keys
-  "Compares the piece keys `[na ta]` and `[nb tb]`, by number when both have one.
-  The numbers `na` and `nb` are there for runs of digits. Otherwise the texts `ta` and `tb`
-  compare."
+  "Compares the piece keys `[na ta]` and `[nb tb]`.
+  By the numbers `na` and `nb` when both have one, else by the texts `ta` and `tb`."
   [[na ta] [nb tb]]
   (if (and na nb) (compare na nb) (compare ta tb)))
 
 (defn- compare-name-keys
-  "Compares the name keys `[pa a]` and `[pb b]` from [[name-key]] in [[name-order]].
-  The piece keys `pa` and `pb` compare first, then the names `a` and `b`."
+  "Compares the name keys `[pa a]` and `[pb b]`.
+  By the piece keys `pa` and `pb` first, then by the names `a` and `b`."
   [[pa a] [pb b]]
   (let [c (or (first (remove zero? (map compare-piece-keys pa pb)))
               (compare (count pa) (count pb)))]
@@ -42,15 +39,12 @@
 
 (defn name-order
   "Compares the file names `a` and `b` in the order the file tree shows them.
-  Case is ignored and runs of digits compare as numbers, so `file2` comes before `file10`
-  and `apple` before `README`. Names equal in that order compare by character code, so the
-  order is the same on every run."
+  Case is ignored and runs of digits compare as numbers, so `file2` comes before `file10`."
   [a b]
   (compare-name-keys (name-key a) (name-key b)))
 
 (defn- sort-names
-  "The items `xs` sorted in [[name-order]] of their names, splitting each name only once.
-  `f` gives an item's name."
+  "The items `xs` sorted in [[name-order]] of their names, which `f` gives."
   [f xs]
   (->> xs
        (map (fn [x] [(name-key (f x)) x]))
@@ -59,8 +53,7 @@
 
 (defn tree-items
   "The `x-tree` items for `paths`, a list of project-relative file paths.
-  In each folder, folders come before files, each in [[name-order]]. Every item's id is its
-  path, so a selected id is the file to open."
+  In each folder, folders come before files, each in [[name-order]]. Each item's id is its path."
   [paths]
   (letfn [(insert [node [part & more]]
             (if more
@@ -79,11 +72,8 @@
 
 (defn disk-action
   "What to do with an open buffer whose file on disk now has the version `version`.
-  `unsaved?` says whether the buffer has unsaved changes, and `known-version` is the
-  version it last read or saved. One rule holds, whoever changed the file. Returns `:none`
-  when the version is unchanged. A changed file gives `:reload`, or `:ask` (keep mine or
-  take disk) when the buffer has unsaved changes. A deleted file gives `:close`, or
-  `:mark-deleted` when the buffer has unsaved changes, so the next save creates it again."
+  `unsaved?` says whether the buffer has unsaved changes, and `known-version` is the version
+  it last read or saved. Returns `:none`, `:reload`, `:ask`, `:close` or `:mark-deleted`."
   [unsaved? known-version version]
   (cond (= version known-version) :none
         (= version :absent)       (if unsaved? :mark-deleted :close)
@@ -104,16 +94,14 @@
 
 (defn- word-forms
   "The forms of the query word `word` that a file name is matched against.
-  They are the word as typed, converted, and as the last part of a namespace name, so
-  `bare-edit.steps` ranks `steps.cljs` first."
+  They are the word as typed, converted, and as the last part of a namespace name."
   [word]
   (let [c (converted word)]
     [word c (last (str/split c #"/"))]))
 
 (defn- tier
-  "How well `path` matches `forms`, the [[word-forms]] of the query's last word, best first.
-  1 when the file name without its extension equals one, 2 when it starts with one, 3 when
-  it contains one, and 4 when the match is elsewhere in the path."
+  "How well `path` matches `forms`, the [[word-forms]] of the query's last word, from 1 to 4.
+  1 is an equal base name, 2 a start, 3 a part of it, and 4 a match elsewhere in the path."
   [path forms]
   (let [b (base-name path)]
     (cond (some #(= b %) forms)                1
@@ -123,9 +111,8 @@
 
 (defn rank-paths
   "The best `limit` paths in `paths` for the file palette's `query`, best first.
-  Every space-separated word of the query must appear in the path, ignoring case, as typed
-  or with `.` as `/` and `-` as `_`. Paths rank by how their file name matches the last
-  word, then shorter first, then in [[name-order]]. An empty query lists the shortest paths."
+  Every word of the query must appear in the path, as typed or converted, see [[word-forms]].
+  An empty query lists the shortest paths."
   [paths query limit]
   (let [words  (remove str/blank? (str/split (str/lower-case (str/trim (or query ""))) #"\s+"))
         word-pairs (mapv (fn [w] [w (converted w)]) words)
@@ -142,9 +129,7 @@
          (into [] (take limit)))))
 
 (defn path-problem
-  "Why `path` cannot be a new file in the project, as a sentence, or `nil` when it can.
-  The path must not be empty, absolute, or lead outside the project through `..`, and it
-  must end with a file name. The server checks again when the file is saved."
+  "Why `path` cannot be a new file in the project, as a sentence, or `nil` when it can."
   [path]
   (let [p (str/trim (or path ""))]
     (cond (str/blank? p)                                     "Enter a path."
@@ -154,7 +139,7 @@
 
 (defn normalize-path
   "The path `path` without spaces around it, empty parts and `.` parts.
-  So `./src//a.clj` is `src/a.clj`, the form the path list uses."
+  So `./src//a.clj` is `src/a.clj`."
   [path]
   (str/join "/" (remove #{"" "."} (str/split (str/trim path) #"/"))))
 
@@ -166,14 +151,12 @@
     ""))
 
 (defn settings?
-  "Whether `path` names the settings file, which is not in the project.
-  Every other path is a project-relative path, a string."
+  "Whether `path` names the settings file, which is not in the project."
   [path]
   (= :settings path))
 
 (defn file-name
-  "The last segment of `path`, the file's name.
-  The settings file is named `config.edn`, as on disk, see [[settings?]]."
+  "The last segment of `path`, the file's name, `config.edn` for the settings file."
   [path]
   (if (settings? path)
     "config.edn"
@@ -181,7 +164,7 @@
 
 (def languages
   "The editor's language for each file extension, without the dot.
-  The settings file is EDN, so Clojure. Any other file is plain text."
+  Any other file is plain text."
   {"clj" :clojure "cljs" :clojure "cljc" :clojure "edn" :clojure "bb" :clojure
    "md" :markdown "markdown" :markdown
    "html" :html "htm" :html
@@ -194,8 +177,7 @@
   {:markdown "Markdown" :html "HTML" :css "CSS" :json "JSON" :javascript "JavaScript"})
 
 (defn language-of
-  "The editor's language for the file at `path`, such as `:clojure`, `:markdown` or `:text`.
-  See [[languages]]. The settings file, whose path is `:settings`, is EDN."
+  "The editor's language for the file at `path`, such as `:clojure`, `:markdown` or `:text`."
   [path]
   (if (settings? path)
     :clojure
@@ -204,8 +186,7 @@
       (get languages (when (and dot (pos? dot)) (str/lower-case (subs nm (inc dot)))) :text))))
 
 (defn ns-of
-  "The namespace named by the `ns` form in the Clojure source `text`, or `nil`.
-  Metadata before the name, such as `^:no-doc`, is skipped."
+  "The namespace named by the `ns` form in the Clojure source `text`, or `nil`."
   [text]
   (second (re-find #"\(\s*ns\s+(?:\^\S+\s+)*([^\s()\[\]{}\"^;]+)" text)))
 
@@ -217,8 +198,7 @@
 
 (defn source-path
   "The plain path in `file`, where nREPL says a var is defined, or `file` as it is.
-  nREPL may give a URL: a `file:` URL becomes its path, with `%20` and the like decoded,
-  and a `jar:` URL becomes the path inside the jar, after `!/`."
+  A `file:` URL becomes its path, and a `jar:` URL the path inside the jar."
   [file]
   (cond (nil? file)                    nil
         (str/starts-with? file "file:") #?(:clj  (.getPath (java.net.URI. file))
@@ -233,14 +213,8 @@
 
 (defn definition
   "The project file that `file`, a plain path where a var is defined, names in `index`.
-  `index` is the project's paths grouped by file name, see [[path-index]]. Every rule
-  matches the whole file name, so only the paths with the file name of `file` are
-  candidates. The first rule that fits decides: a project path for code evaluated in the
-  editor is that path, an absolute path is the longest project path it ends with, and a
-  path relative to a source folder, as `require` loads, is the project path that ends with
-  it. Returns `{:path path}`, `{:ambiguous paths}` when several project paths end with a
-  relative path, or `nil` when none fits, as for a file in a jar or code typed at a REPL.
-  nREPL's URLs are made plain paths first, see [[source-path]]."
+  `index` is the project's paths grouped by file name, see [[path-index]]. Returns
+  `{:path path}`, `{:ambiguous paths}` when several fit, or `nil` when none does."
   [file index]
   (when (seq file)
     (let [paths    (get index (file-name file))
@@ -256,14 +230,11 @@
 
 (def ^:private location
   "A source location in a stack trace or an error, `(file:line)` or `(file:line:column)`.
-  The file has an extension and may be a path. The word before the parentheses, if any,
-  is the namespace or class whose code it is."
+  The word before the parentheses, if any, is the code's namespace or class."
   #"(\S*?)\s?\(([^()\s:]+\.[A-Za-z]+):(\d+)(?::\d+)?\)")
 
 (defn- owner-folder
-  "The folder where the code of `owner`, the word before a location, lives, or `nil`.
-  A Clojure `ns/fn` lives in the folder of its namespace, with `-` as `_`. A Java
-  `package.Class$fn.method` lives in the folder of its package."
+  "The folder where the code of `owner`, the word before a location, lives, or `nil`."
   [owner]
   (let [all-but-last (fn [dotted] (butlast (str/split dotted #"\.")))]
     (cond (str/includes? owner "/")
@@ -277,10 +248,8 @@
 
 (defn source-pieces
   "The text `text` cut into pieces at the source locations it names, in order.
-  A piece is a string, or a map `{:text :file :line}` for a location: `:text` is how it is
-  written, such as `core.clj:4`, and `:file` its path, a project path when the text gives
-  one, or else a path relative to a source folder worked out from the namespace or class
-  before it, so `demo.core/boom (core.clj:4)` names `demo/core.clj`."
+  A piece is a string, or `{:text :file :line}` for a location, where `:file` is a project
+  path or a path relative to a source folder."
   [text]
   (loop [rest-text (str text) pieces []]
     (if-let [[whole owner file line] (re-find location rest-text)]

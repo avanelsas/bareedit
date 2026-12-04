@@ -1,23 +1,13 @@
 (ns bare-edit.spar.index
   "A static reading of the project's Clojure and ClojureScript code, as values.
-  Each file is read with edamame, with no REPL, so it works for ClojureScript and for code
-  that does not compile yet. A file's reading says its namespace, what it defines, with
-  arglists and docstrings, and which vars of other namespaces it uses. From the readings
-  of a project, [[signatures]] gives what a file uses, as the model needs it. A form is
-  known by its lines, which the browser and the server read from the same text, so a
-  question about a form finds what it uses whatever kind of form it is.
-
-  It is a reading, not an analysis: a call made through `apply`, a function held in a map,
-  or code a macro writes is not seen. A name it cannot resolve is left out."
+  Each file is read with edamame, with no REPL, so it works for code that does not compile
+  yet. It is a reading, not an analysis: a call made through `apply`, a function held in a
+  map, or code a macro writes is not seen, and a form is known by its lines."
   (:require [clojure.string :as str]
             [edamame.core :as edamame]))
 
 (defn- parse-options
-  "The options the file `path` is read with.
-  They allow every reader feature, take the reader conditionals' branch of the file's
-  platform, `:cljs` for a `.cljs` file and `:clj` for any other, keep auto-resolved keywords
-  as keywords of no particular namespace, and read any tagged literal, such as `#js`, as
-  the form it tags."
+  "The options the file `path` is read with, taking the reader conditionals of its platform."
   [path]
   {:all true
    :read-cond :allow
@@ -26,10 +16,7 @@
    :readers (fn [_tag] identity)})
 
 (def ^:private def-forms
-  "The forms whose second element is the name of what they define.
-  A test, `deftest`, is one of them: it defines a var like any other, so the outline, the
-  scratch namespace, the var a form defines and its callers all see tests. A form is known
-  by its bare symbol only, so one written with an alias, such as `t/deftest`, is not."
+  "The forms whose second element is the name of what they define, `deftest` among them."
   '#{def defn defn- defmacro defmulti defonce defprotocol defrecord deftype definterface deftest})
 
 (defn clojure-file?
@@ -39,8 +26,7 @@
 
 (defn- requires
   "The `:aliases` and `:refers` of the `ns` form `ns-form`, as maps of symbols to namespaces.
-  A require is read in its vector form, `[ns :as alias :refer [vars]]`. A prefix list is
-  left out."
+  A prefix list is left out."
   [ns-form]
   (reduce (fn [acc spec]
             (if (and (vector? spec) (symbol? (first spec)))
@@ -63,9 +49,8 @@
       (vec (keep #(when (and (seq? %) (vector? (first %))) (first %)) body)))))
 
 (defn- definition
-  "What the top-level form `form` defines, as `{:name :arglists :doc :private :line :lines}`.
-  `:lines` is the `[from to]` lines of the form. A test, a `deftest`, also has `:test`
-  `true`. It is `nil` for a form that defines nothing."
+  "What the top-level form `form` defines, `{:name :arglists :doc :private :line :lines :test}`.
+  It is `nil` for a form that defines nothing."
   [form]
   (when (and (seq? form) (def-forms (first form)) (symbol? (second form)))
     (let [[op nm & body] form
@@ -81,8 +66,7 @@
 
 (defn- used-vars
   "The vars of other namespaces that the form `form` names, as `[ns name]` pairs.
-  A qualified symbol names one through its alias or its namespace, and a bare one through
-  `refers`."
+  A name is resolved by `aliases` and `refers`."
   [form {:keys [aliases refers]}]
   (->> (tree-seq coll? seq form)
        (filter symbol?)
@@ -93,12 +77,9 @@
        distinct))
 
 (defn reading
-  "The reading of the source `text` of the file `path`, as a value.
-  It is `{:path :ns :aliases :refers :defs :uses}`: the namespace, its required aliases
-  and referred names, each a map of names to namespaces, what it defines, and the vars of
-  other namespaces it uses, each `{:ns :name :form}`, where `:form` is the `[from to]` lines of
-  the top-level form it is in. A file that cannot be read has `:problem` with the
-  reader's message, and no defs."
+  "The reading of the source `text` of the file `path`, `{:path :ns :aliases :refers :defs :uses}`.
+  Each use is a var of another namespace, `{:ns :name :form}`, with `:form` the `[from to]`
+  lines of its top-level form. A file that cannot be read has `:problem`, and no defs."
   [path text]
   (try
     (let [forms (edamame/parse-string-all (str text) (parse-options path))
@@ -122,8 +103,7 @@
       {:path path :ns nil :defs [] :uses [] :problem (ex-message e)})))
 
 (defn new-cache
-  "A new, empty cache of readings, by path, each with the hash of the text it read.
-  The server keeps one for as long as it runs, see [[read-project]]."
+  "A new, empty cache of readings, by path, each with the hash of the text it read."
   []
   (atom {}))
 
@@ -145,9 +125,7 @@
              r)))))
 
 (defn used-in
-  "The reading `file`, with only what the top-level forms on the lines `lines` use.
-  `lines` is `[from to]`, the lines a question is about, so a question about one function,
-  or a selection inside it, gets the definitions it uses, not the whole file's."
+  "The reading `file`, with only what the top-level forms on the lines `lines`, `[from to]`, use."
   [file lines]
   (let [[a b] lines]
     (update file :uses (fn [uses] (filterv (fn [{[f t] :form}] (and (<= f b) (<= a t))) uses)))))
@@ -203,10 +181,8 @@
 
 (defn scratch-ns
   "The scratch namespace an experiment about the file read as `file` runs in, as `{:ns :form}`.
-  Its name is the file's namespace under `bareedit.scratch`. Its `ns` form, as text,
-  refers the file's public vars by name, since ClojureScript has no `:refer :all`, and
-  repeats the file's own aliases and refers, so a form reads as it would in the file. An
-  experiment run there cannot change the file's own namespace."
+  Its `ns` form, as text, refers the file's public vars and repeats its aliases and refers,
+  so a form reads there as it would in the file."
   [file]
   (let [ns (:ns file)
         scratch (str "bareedit.scratch." ns)
@@ -227,9 +203,7 @@
   (str name (when (seq arglists) (str " " (str/join " " arglists)))))
 
 (defn signatures-text
-  "The signatures `sigs`, see [[signatures]], as text for a prompt.
-  Each definition is its qualified name and arglists on one line, and its docstring under
-  it, indented."
+  "The signatures `sigs`, see [[signatures]], as text for a prompt."
   [sigs]
   (str/join "\n\n"
             (for [{:keys [ns defs]} sigs
@@ -239,10 +213,8 @@
 
 (defn outline
   "The outline of `project`, a list of readings, by namespace, in namespace order.
-  Each is `{:ns :defs :tests}`: its public definitions that are not tests, each
-  `{:name :arglists :doc}` with only the first line of the docstring, and the names of its
-  tests. A namespace with neither is left out. It says what the project has, and what is
-  tested, without the code."
+  Each is `{:ns :defs :tests}`: its public definitions, each `{:name :arglists :doc}` with
+  the first line of the docstring, and the names of its tests."
   [project]
   (vec (for [r (sort-by :ns (filter :ns project))
              :let [{tests true defs false} (group-by (comp boolean :test) (remove :private (:defs r)))]
@@ -254,9 +226,7 @@
           :tests (mapv :name tests)})))
 
 (defn outline-text
-  "The outline `outline`, see [[outline]], as text for a prompt.
-  Each namespace is a line, then each definition indented under it with its arglists and
-  the first line of its docstring, then its tests on one line."
+  "The outline `outline`, see [[outline]], as text for a prompt."
   [outline]
   (str/join "\n\n"
             (for [{:keys [ns defs tests]} outline]

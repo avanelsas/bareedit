@@ -1,25 +1,18 @@
 (ns bare-edit.folders
   "Folders of a project named by entries, as plain data and pure functions.
-  An entry is a string, such as `\"drafts\"` or `\"./resources/public/js\"`. Each entry
-  becomes a rule once, see [[rule]], and a folder is matched against the rules, see
-  [[matches?]]. The file list uses them for the folders it always skips and for the
-  folders git ignores that the settings show. Nothing here reads the disk."
+  An entry is a string, such as `\"drafts\"` or `\"./resources/public/js\"`, which becomes a
+  rule, see [[rule]], and a folder is matched against rules, see [[matches?]]."
   (:require [clojure.string :as str]))
 
 (def always-skipped
-  "The folder entries whose files are never listed, since tools generate what they hold.
-  Each matches wherever it is in a project, such as `.clj-kondo/.cache` in a subproject."
+  "The folder entries whose files are never listed, wherever they are in a project."
   [".git" "node_modules" "target" ".cpcache" ".shadow-cljs"
    ".clj-kondo/.cache" ".lsp/.cache" ".calva/output-window"])
 
 (defn rule
   "The rule that the folder entry `entry` stands for, or `nil` when it names no folder.
-  An entry that starts with `./` names one path from the project's root, and is
-  `{:from-root path}`, such as `{:from-root \"out\"}` for `\"./out\"`. Any other entry names a
-  path wherever it is in the project, and is `{:anywhere path}`, such as
-  `{:anywhere \".clj-kondo/.cache\"}` for `\".clj-kondo/.cache/\"`. Blank parts and `.`
-  parts are dropped. An entry is `nil` when it is not a string, starts with `/`, holds a
-  `..` part, or has no part left, since it would then name no folder inside the project."
+  An entry that starts with `./` is `{:from-root path}`, and any other is `{:anywhere path}`.
+  An entry that is not a string, starts with `/` or holds a `..` part names no folder."
   [entry]
   (when (and (string? entry) (not (str/starts-with? entry "/")))
     (let [parts (remove #(or (str/blank? %) (= "." %)) (str/split entry #"/"))]
@@ -39,9 +32,8 @@
 
 (defn matches?
   "Whether the folder at the project-relative path `rel` is one that `rules` name.
-  Each rule is a map of [[rule]]: `{:from-root path}` matches `rel` itself, and
-  `{:anywhere path}` matches `rel` or the end of it after a `/`, so it matches whole folders
-  only, never part of a folder's name."
+  `{:from-root path}` matches `rel` itself, and `{:anywhere path}` matches `rel` or the
+  whole folders at its end."
   [rules rel]
   (boolean (some (fn [{:keys [from-root anywhere]}]
                    (if from-root

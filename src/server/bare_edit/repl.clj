@@ -1,15 +1,12 @@
 (ns bare-edit.repl
   "The pure side of talking to nREPL.
-  It decides which port file a session kind uses, builds the messages sent, and folds
-  the stream of messages for one request into one reply. An nREPL message is a map with
-  string keys, as bencode gives it. A ClojureScript session runs in shadow-cljs, whose
-  replies are read from its own signals, see [[fold-cljs-eval]]."
+  It picks the port file of a session kind, builds the messages sent, and folds the messages
+  of one request into one reply. An nREPL message is a map with string keys."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (def print-options
-  "The nREPL options that pretty-print values at 80 columns.
-  nREPL calls the printer with three arguments, so it must be `nrepl.util.print/pprint`."
+  "The nREPL options that pretty-print values at 80 columns, with `nrepl.util.print/pprint`."
   {"nrepl.middleware.print/print"   "nrepl.util.print/pprint"
    "nrepl.middleware.print/options" {"right-margin" 80}})
 
@@ -30,10 +27,7 @@
 
 (defn fold-eval
   "The reply, without its `:id`, for `msgs`, the nREPL messages of one `eval` or `load-file`.
-  Output pieces are joined in `:out` and `:err`, and `:value` is the last value printed, as
-  a REPL shows it. An exception gives `:error` with its class in `:message`; the stack
-  trace text, if any, is in `:err`. A request for input is ignored, so an evaluation that
-  reads stays running until it is interrupted."
+  It is `{:status :out :err :value :message}`, with `:value` the last value printed."
   [msgs]
   (let [statuses (into #{} (mapcat #(get % "status")) msgs)
         ex       (some #(get % "ex") msgs)
@@ -46,8 +40,7 @@
       message (assoc :message message))))
 
 (defn- keywordized
-  "The nREPL value `x` with keyword keys in every map, at any depth.
-  nREPL sends an empty map as an empty list, so an empty list becomes `{}`."
+  "The nREPL value `x` with keyword keys in every map, at any depth, and `{}` for an empty list."
   [x]
   (cond (map? x)                     (into {} (map (fn [[k v]] [(keyword k) (keywordized v)])) x)
         (and (sequential? x) (empty? x)) {}
@@ -74,8 +67,8 @@
 
 (defn interrupt-outcome
   "What one `interrupt` did, from `msgs`, its nREPL messages.
-  `:stopped` when it stopped the running evaluation, `:idle` when nothing was running, and
-  `:queued` when its evaluation waits behind a running one, which nREPL cannot stop."
+  `:stopped` when it stopped the running evaluation, `:idle` when nothing ran, and `:queued`
+  when its evaluation waits behind a running one."
   [msgs]
   (let [statuses (into #{} (mapcat #(get % "status")) msgs)]
     (cond (statuses "interrupt-id-mismatch") :queued
@@ -84,9 +77,7 @@
 
 (defn fold-interrupt
   "The reply, without its `:id`, for `msgs`, the nREPL messages of one `interrupt`.
-  An interrupt that stopped an evaluation is `:ok` with `warning`, if any. One that found
-  the session idle is `:ok`, since the evaluation had ended. One whose evaluation waits
-  behind another is `:ok` with a message saying so."
+  It is `:ok`, with `warning`, if any, when it stopped an evaluation."
   [msgs warning]
   (case (interrupt-outcome msgs)
     :queued  {:status :ok :message queued-message}
@@ -104,16 +95,7 @@
 
 (def shadow-signals
   "The texts in shadow-cljs's replies that say what happened, by what they mean.
-  shadow-cljs reports trouble as text, not as data, so the ClojureScript side depends on
-  these. They are the texts of shadow-cljs 3.5, pinned by the recorded streams in the
-  tests: a version that changes one fails a test.
-
-  - `:no-runtime`: error output when no JS runtime is connected to the build.
-  - `:worker-exited`: error output when the build's watch stopped, after which the session
-    is a Clojure session again.
-  - `:exception`: the value of an evaluation that threw.
-  - `:exception-class`: the error output that names the class of what was thrown.
-  - `:switched`: the start of the value when a session switched to a build."
+  They are the texts of shadow-cljs 3.5, which the recorded streams in the tests pin."
   {:no-runtime      "No available JS runtime"
    :worker-exited   "The worker for this REPL has exited"
    :exception       ":repl/exception!"
@@ -121,18 +103,13 @@
    :switched        "[:selected "})
 
 (defn worker-exited?
-  "Whether `msgs`, the replies of a ClojureScript evaluation, say that the build's watch stopped.
-  shadow-cljs then turns the session back into Clojure, so it must not be used again."
+  "Whether `msgs`, the replies of a ClojureScript evaluation, say that the build's watch stopped."
   [msgs]
   (boolean (some #(some-> (get % "err") (str/includes? (:worker-exited shadow-signals))) msgs)))
 
 (defn fold-cljs-eval
   "The reply, without its `:id`, for `msgs`, the shadow-cljs messages of one ClojureScript `eval`.
-  shadow-cljs reports trouble only as text, so the reply is read from [[shadow-signals]].
-  No JS runtime, or a stopped watch, is `:no-runtime`. An evaluation that threw is an
-  `:error` naming the class, and error output with no value is an `:error` too, such as a
-  form that does not read. Warnings that come with a value
-  stay in `:err`, and the status is `:ok`."
+  It is read from [[shadow-signals]], since shadow-cljs reports trouble only as text."
   [msgs]
   (let [out    (apply str (keep #(get % "out") msgs))
         err    (apply str (keep #(get % "err") msgs))
@@ -151,17 +128,10 @@
 
 (def kinds
   "What each session kind is, by kind, `:clj` or `:cljs`.
-
-  - `:port-files`: the port files to try, in order. Clojure uses `.nrepl-port`, or the
-    shadow-cljs port when that file is missing, because shadow-cljs runs a Clojure session
-    too. ClojureScript uses the shadow-cljs port.
-  - `:no-port`: the failure when none of those files exists.
-  - `:default-ns`: the namespace of a file without an `ns` form.
-  - `:fold`: the function that folds the messages of an evaluation into its reply.
-  - `:build?`: whether a new session is switched to a shadow-cljs build.
-  - `:no-interrupt`: the failure when an evaluation is asked to stop, or `nil` when it can
-    be stopped. shadow-cljs cannot stop running JavaScript.
-  - `:ended?`: whether the messages of a request say the session can no longer be used."
+  Each is `{:port-files :no-port :default-ns :fold :build? :no-interrupt :ended?}`: the port
+  files to try, the failure without one, the namespace of a file without an `ns` form, the
+  fold of an evaluation, whether a session is switched to a build, the failure of an
+  interrupt or `nil`, and whether a reply says the session is over."
   {:clj  {:port-files     [".nrepl-port" ".shadow-cljs/nrepl.port"]
           :no-port        :no-repl
           :default-ns     "user"
@@ -179,10 +149,8 @@
 
 (defn eval-message
   "The nREPL `eval` message for an `:eval` request to a session of `kind`.
-  The request gives the `:code`, `:ns`, `:path` and `:line`. A file without an `ns` form is
-  evaluated in the `:default-ns` of its kind in [[kinds]]. Optional `:limits`,
-  `{:length :level}`, cut how much of a value is printed, as `*print-length*` and
-  `*print-level*` do."
+  The request gives `:code`, `:ns`, `:path` and `:line`, and optional `:limits`,
+  `{:length :level}`, which cut how much of a value is printed."
   [{:keys [code ns path line limits]} kind]
   (cond-> (merge {"op" "eval" "code" code "ns" (or ns (get-in kinds [kind :default-ns])) "file" path "line" line}
                  print-options)
@@ -193,9 +161,7 @@
 
 (defn load-file-message
   "The nREPL message that loads a `:load-file` request's `:path` and `:text` in a `kind` session.
-  It sends the buffer's text, so unsaved edits are loaded. Clojure gets nREPL's
-  `load-file`. ClojureScript gets an `eval` of the whole text, because shadow-cljs's
-  `load-file` reads the file from disk and ignores the text."
+  It sends the text, so unsaved edits are loaded."
   [{:keys [path text]} kind]
   (case kind
     :clj  (merge {"op" "load-file" "file" text "file-path" path
@@ -213,8 +179,7 @@
   (str "(shadow.cljs.devtools.api/repl " build ")"))
 
 (defn read-builds
-  "The set of builds in `value`, the printed answer to [[active-builds-code]], or `#{}`.
-  Anything that is not a set of keywords, such as no answer at all, means no build runs."
+  "The set of builds in `value`, the printed answer to [[active-builds-code]], or `#{}`."
   [value]
   (let [v (try (edn/read-string (str value)) (catch Exception _ nil))]
     (if (and (set? v) (every? keyword? v)) v #{})))
@@ -222,8 +187,7 @@
 (defn choose-build
   "The build to evaluate ClojureScript in, from `active`, the builds whose watch runs.
   `named` is the build given with `--build`, or `nil`. Returns `{:build b}`, or a failure:
-  `:no-watch` when none runs, `:build-not-running` when the named one does not, and
-  `:several-builds` when several run and none is named."
+  `:no-watch`, `:build-not-running` or `:several-builds`."
   [active named]
   (cond
     named               (if (active named) {:build named} {:failure :build-not-running :build named})
@@ -238,10 +202,7 @@
 
 (defn failure-reply
   "The reply status and message, as `[status message]`, for a failure of the REPL side.
-  `:failure` names what happened, and `:port`, `:op`, `:build` and `:builds` give its
-  details. An evaluation that nREPL dropped from its queue is `:interrupted`. A
-  ClojureScript build without a running watch is `:no-runtime`. Every other failure is
-  `:unavailable`."
+  `:failure` names what happened, and `:port`, `:op`, `:build` and `:builds` give its details."
   [{:keys [failure port op build builds]}]
   (case failure
     :dropped     [:interrupted "This evaluation waited behind one that was interrupted, so it did not run."]
@@ -265,8 +226,7 @@
 (defn interrupt-warning
   "What to tell the user after an interrupt, or `nil` when it stops the code.
   `:java` is the REPL's Java version and `:attach-flag` its `jdk.attach.allowAttachSelf`
-  property. From Java 20, nREPL can stop the evaluation's thread only with that flag;
-  without it the session is free again but the code keeps running."
+  property, which Java 20 and later need to stop the evaluation's thread."
   [{:keys [java attach-flag]}]
   (when (and (some-> java parse-long (>= 20)) (nil? attach-flag))
     (str "The session is free again, but the evaluation keeps running in the background. "

@@ -5,9 +5,7 @@
 
 (defn resolve-in
   "The canonical file for the project-relative path `rel` under the folder `root`, or `nil`.
-  It is `nil` when `rel` is blank or absolute, names `root` itself, or leads outside it
-  through `..` or a symlink. Paths are compared by whole segments, so `/proj-other` is not
-  inside `/proj`."
+  It is `nil` when `rel` is blank or absolute, names `root` itself, or leads outside it."
   [root rel]
   (when (and (string? rel) (not (str/blank? rel)) (not (fs/absolute? rel)))
     (let [root (fs/canonicalize root)

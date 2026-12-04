@@ -1,19 +1,7 @@
 (ns bare-edit.steps
   "What happens on each event, as pure functions from a state to a new state and effects.
-
-  A step takes a result, `{:state s :fx []}`, and an event, a vector such as
-  `[:open-file \"src/a.clj\"]`. It returns the result with the new state and the effects
-  to run. Effects are data too:
-
-  - `[:send request]` sends the request on the WebSocket.
-  - `[:toast type message]` shows a toast.
-  - `[:goto line]` moves the cursor to the start of `line` in the editor.
-  - `[:focus-find]` gives the find bar's query field the focus.
-  - `[:find-in-editor id query]` runs the find command `id` with `query` on the editor.
-  - `[:reveal-hit]` scrolls the selected match of the project search into view.
-  - `[:completed token candidates]` answers the editor's completion request `token`.
-  - `[:reconnect ms]` opens a new connection to the server after `ms` milliseconds.
-
+  A step takes a result, `{:state s :fx []}`, and an event, a vector, and returns the
+  result with the new state and the effects to run, as data, see [[effect-kinds]].
   [[bare-edit.app/dispatch!]] stores the state once and then runs the effects, so a step
   never touches the atom, the socket or the page."
   (:require [bare-edit.editor :as editor]
@@ -25,9 +13,7 @@
             [clojure.string :as str]))
 
 (defn spar-name?
-  "Whether `k` is a keyword in the `spar` namespace, which names what is BareSpar's.
-  BareSpar's events, commands, questions and requests are named so, and the editor hands
-  each to BareSpar as an event, see [[step]]."
+  "Whether `k` is a keyword in the `spar` namespace, which names what is BareSpar's."
   [k]
   (and (keyword? k) (= "spar" (namespace k))))
 
@@ -35,24 +21,8 @@
 
 (def initial-state
   "The state when the page loads, before the connection opens.
-  `:next-id` numbers requests, unique within the page, and `:next-buffer` numbers buffers.
-  `:pending` maps a request id to its request until the reply arrives. `:buffers` maps a
-  buffer id to its buffer, and `:tabs` holds buffer ids in order. A buffer's `:path` is a
-  project path, or `:settings` for the settings file. `:questions` is the
-  queue of open questions; the page shows the first, see [[ask]]. `:palette` is the open
-  palette, `{:kind :query}` with `:kind` `:files` or `:commands`, or `nil`. `:results`
-  holds the entries of the results column, newest first, see [[add-entry]].
-  `:results-open?` says whether the column shows, and `:unfolded` holds the ids of the
-  entries shown in full. `:conn` is `:connecting`, `:open`, `:reconnecting` or `:closed`,
-  and `:reconnects` counts the tries since the connection was lost. `:config` is the
-  user's look and feel, `{:preset :font-family :font-size}` from the server, or `nil` until
-  it arrives, and `:project` the project folder's name, the same way. `:read-only?` says
-  whether the server refuses every change to the project's files. `:repl` holds the
-  last thing heard from the REPL of each session kind, see [[record-repl]]. `:unreadable`
-  holds the folders the last path list could not read. `:find` is the open find bar, see
-  [[find-defaults]], or `nil`. `:spar` is BareSpar's value, which the editor stores
-  and BareSpar reads, see [[bare-edit.spar.session]]. `:settings-problems` holds the
-  sentences the settings file's problems last gave, so each shows once."
+  `:conn` is `:connecting`, `:open`, `:reconnecting` or `:closed`, `:results` is newest
+  first, see [[add-entry]], and `:palette` is `{:kind :query}` when open."
   {:conn :connecting
    :reconnects 0
    :config nil
@@ -79,32 +49,21 @@
 
 (def effect-kinds
   "Every kind of effect a step can return, as the first element of the effect.
-  `[:send request]` sends a request, `[:toast type message]` shows a toast,
-  `[:focus-editor]` gives the editor the keyboard focus, and `[:edit id]` runs the editor
-  command `id` on the editor, see [[bare-edit.editor/run-command!]]. `[:goto line]` moves
-  the cursor to `line` in the active buffer and gives the editor the focus.
-  `[:completed token candidates]` answers the completion request `token` of the editor
-  with nREPL's candidates, or with `nil` for the words of the open file. `[:focus-find]`
-  gives the find bar's query field the focus. `[:find-in-editor id query]` runs the find
-  command `id` with `query` on the editor, see [[bare-edit.editor/find-commands]].
-  `[:reveal-hit]` scrolls the selected match of the project search into view.
-  `[:focus-assistant]` gives the assistant pane's input box the keyboard focus.
-  `[:reconnect ms]` opens a new connection after `ms` milliseconds."
+  They are `[:send request]`, `[:toast type message]`, `[:focus-editor]`, `[:edit id]`,
+  `[:goto line]`, `[:completed token candidates]`, `[:focus-find]`,
+  `[:find-in-editor id query]`, `[:reveal-hit]`, `[:focus-assistant]` and `[:reconnect ms]`."
   #{:send :toast :focus-editor :edit :goto :completed :focus-find :find-in-editor :reveal-hit
     :focus-assistant :reconnect})
 
 (def after-sync
   "The kinds of effect that run after the editor's view is synced with the state.
-  Syncing to a new buffer gives the editor the focus, so an effect that puts the focus
-  elsewhere must come after it."
+  Syncing to a new buffer focuses the editor, so these come after it."
   #{:focus-assistant})
 
 (def reconnect-delays-ms
   "How long the page waits before each try to connect again, in milliseconds, in order.
-  A connection can close while the server still runs, as when the computer sleeps. The
-  server stops only when no page connects within its wait after the last one closed,
-  [[bare-edit.protocol/close-wait-ms]], so the tries together last longer than that wait.
-  After the last, the page gives up."
+  Together they outlast the server's wait, [[bare-edit.protocol/close-wait-ms]]. After the
+  last, the page gives up."
   (vec (concat [0 250 500] (repeat (+ 10 (quot p/close-wait-ms 1000)) 1000))))
 
 ;; ── Results ─────────────────────────────────────────────────────────────────
@@ -130,18 +89,14 @@
   (= :open (:conn s)))
 
 (defn next-request-id
-  "The id that the next request sent from the state `s` gets, see [[send]].
-  A step that records what it sends under the request's id reads it here first."
+  "The id that the next request sent from the state `s` gets, see [[send]]."
   [s]
   (:next-id s))
 
 (defn send
   "Returns the result `r` with a request for the operation `op` with `args` to send.
-  The request gets the next id and is kept in `:pending` until its reply arrives, so the
-  reply can be handled together with it. `local`, when given, is a map of keys that belong
-  to the browser, such as a save's `:then` or a completion's `:token`. They are kept with
-  the pending request and never sent; the reply of each operation reads its own. Without a
-  connection, a toast says so instead."
+  It is kept in `:pending` until its reply. `local` are keys kept with it and never sent,
+  such as a save's `:then`. Without a connection, a toast says so instead."
   ([r op args] (send r op args nil))
   ([{s :state :as r} op args local]
    (if-not (connected? s)
@@ -163,9 +118,7 @@
   (if state (editor/text state) ""))
 
 (defn unsaved?
-  "Whether the buffer `b` has text that differs from the disk. A loading buffer has none.
-  The page asks this of every tab on every render, so it is cheap: see
-  [[bare-edit.editor/same-text?]]."
+  "Whether the buffer `b` has text that differs from the disk. A loading buffer has none."
   [{:keys [state disk-text] :as b}]
   (and (not (:loading? b))
        (if state
@@ -183,11 +136,7 @@
 
 (defn question-problem
   "Why the path typed in `question`, the first in the state `s`, cannot be used, or `nil`.
-  The answer is a sentence. A new file's path must pass [[bare-edit.model/path-problem]].
-  A rename's must too, and it must not name another file in the project or a file open in
-  a tab. Its own path is fine, and renames nothing. A new document's must not exist. A
-  question that names a `:language` takes only a path of a file in that language, see
-  [[bare-edit.model/language-of]]."
+  The answer is a sentence, see [[bare-edit.model/path-problem]]."
   [s {:keys [kind buffer path language]}]
   (or (model/path-problem path)
       (let [to (model/normalize-path path)]
@@ -205,9 +154,7 @@
 
 (defn- rename-buffers
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
-  The buffers keep their text, their unsaved changes and their undo history. When `to`
-  is in another language, such as `.md` renamed to `.clj`, their editor states change to
-  it, see [[bare-edit.model/language-of]]."
+  The buffers keep their text and history, and take the language of `to`."
   [s from to]
   (let [language (model/language-of to)
         moved    (fn [b] (cond-> (assoc b :path to)
@@ -216,9 +163,7 @@
     (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))))
 
 (defn busy?
-  "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply.
-  A busy file is not saved or renamed again until then: the second request would carry
-  the version from before the first, or the path the first moves away from."
+  "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply."
   [s path]
   (some #(case (:op %)
            :save   (= path (:path %))
@@ -238,24 +183,9 @@
 
 (defn ask
   "Returns the state `s` with `question` added to the end of the queue of open questions.
-  A question is a map with a `:kind` and the `:buffer` it is about:
-
-  - `{:kind :close :buffer id}` asks whether to save a tab being closed.
-  - `{:kind :disk-change :buffer id :disk disk}` asks whether to keep the buffer's text or
-    take `disk`, the file's `:text` and `:version`, which changed while it had unsaved
-    changes.
-  - `{:kind :new-file :path path}` asks for the path of a new file, about no buffer.
-  - `{:kind :rename :buffer id :path path}` asks for the new path of the buffer's file,
-    starting from its own.
-  - `{:kind :spar/new-document :assistant assistant :path path :language language}` asks
-    for the path of a new document in `language` of the assistant `assistant`, of the kind
-    it is bound to, see [[bare-edit.spar.assistants/assistants]].
-  - `{:kind :spar/experiment :experiment id}` asks whether to run the experiment `id` of the
-    assistant session, after showing its code.
-
-  A question of the same kind about the same buffer and experiment is replaced where it
-  stands, so a file that changes twice is asked about once, with its latest text. Asking
-  closes an open palette, so the question is the only thing that takes keys."
+  A question is a map with a `:kind`: `:close`, `:disk-change`, `:new-file`, `:rename`,
+  `:spar/new-document` or `:spar/experiment`. One of the same kind about the same buffer
+  and experiment replaces the one there. Asking closes an open palette."
   [s question]
   (let [about (juxt :kind :buffer :experiment)
         same? #(= (about %) (about question))]
@@ -278,10 +208,8 @@
         (update :active #(if (= % id) (get tabs (min i (dec (count tabs)))) %)))))
 
 (defn with-disk
-  "Returns the buffer `b` with the `:text` of `disk` as its text and its disk text.
-  The `:version` of `disk` becomes its disk version. An open buffer takes the text as one
-  undoable change, keeping its cursor and undo history. A loading buffer gets its first
-  editor state."
+  "Returns the buffer `b` with the `:text` and `:version` of `disk` as its text and disk value.
+  An open buffer takes the text as one undoable change."
   [{:keys [state] :as b} {:keys [text version] :as _disk}]
   (assoc b :disk-text text :disk-version version :loading? false
            :state (if state
@@ -290,9 +218,7 @@
 
 (defn apply-disk
   "Returns the state `s` after the buffer `id` meets `disk`, the file's `:text` and `:version`.
-  See [[bare-edit.model/disk-action]] for what happens. A loading buffer simply loads, but
-  only from a `disk` with `:text`: one without, a reply to a read that knew the version,
-  leaves it to wait for its own read."
+  See [[bare-edit.model/disk-action]]."
   [s id disk]
   (let [b (get-in s [:buffers id])]
     (if (:loading? b)
@@ -312,22 +238,13 @@
 
 (defn add-entry
   "Returns the state `s` with `entry` at the top of the results column.
-  An entry records what happened, as a map with an `:id` and a `:kind`:
-
-  - `:eval` is an evaluation, with the `:path` and `:line` of its code, its `:form`, the
-    `:text-hash` of the file's text it ran against, and the reply's `:status`, `:out`,
-    `:err`, `:value` and `:message` once it arrives.
-  - `:doc` is a docs lookup of `:sym`, with the reply's `:info`.
-  - `:out` is output that belongs to no evaluation, in `:out`.
-
-  An entry whose request waits for its reply has the status `:running`. Only the newest
-  [[max-results]] entries are kept."
+  An entry has an `:id` and a `:kind`, `:eval`, `:doc` or `:out`, and the status
+  `:running` while its request waits. Only the newest [[max-results]] are kept."
   [s entry]
   (update s :results #(into [entry] (take (dec max-results)) %)))
 
 (defn show-results
-  "Returns the state `s` with the results column shown.
-  A new entry shows it, so the result of a command is never hidden."
+  "Returns the state `s` with the results column shown."
   [s]
   (assoc s :results-open? true))
 
@@ -343,10 +260,7 @@
 
 (defn record-repl
   "Returns the state `s` with what an evaluation of the file at `path` says about its REPL.
-  `reply` gives the `:status`, such as `:running` while it waits, and the `:message`. It is
-  the last thing heard, from a send or a reply, so a reply to an older evaluation can come
-  after a newer one started. It is kept per session kind under `:repl`, apart from the
-  results, so clearing the results keeps it."
+  `reply` gives the `:status` and the `:message`, kept per session kind under `:repl`."
   [s path {:keys [status message]}]
   (if-let [kind (p/kind-for path)]
     (assoc-in s [:repl kind] {:status status :message message})
@@ -354,9 +268,7 @@
 
 (defn send-with-entry
   "Returns the result `r` with a request for `op` with `args` to send, and `entry` for it.
-  The entry gets the request's id and the status `:running`, see [[add-entry]], and the
-  column shows. An evaluation marks its REPL `:running` too, see [[record-repl]]. Without a
-  connection, [[send]] adds its toast and there is no entry."
+  The entry is `:running` with the request's id, see [[add-entry]] and [[record-repl]]."
   [{s :state :as r} op args entry]
   (if (connected? s)
     (-> r
@@ -376,8 +288,7 @@
   [:toast :info "The settings file is not in the project, so it is not renamed or evaluated."])
 
 (defn- project-only
-  "Returns the result `r` after `f`, or with a toast when the active tab is the settings file.
-  It guards the commands that work on project files only: rename and evaluation."
+  "Returns the result `r` after `f`, or with a toast when the active tab is the settings file."
   [{s :state :as r} f]
   (if (model/settings? (:path (active-buffer s)))
     (update r :fx conj settings-refusal)
@@ -385,9 +296,8 @@
 
 (defn evaluate
   "Returns the result `r` with the form that `form-at` finds in the active buffer evaluated.
-  `form-at` is a function from an `EditorState` to `{:code :line}` or `nil`, such as
-  [[bare-edit.editor/form-at]]. The form is evaluated in the namespace of the buffer's `ns`
-  form. With no form there, nothing happens."
+  `form-at` takes an `EditorState` and gives `{:code :line}` or `nil`. The form runs in
+  the buffer's namespace."
   [{s :state :as r} form-at]
   (let [{:keys [path state] :as b} (active-buffer s)]
     (if-let [{:keys [code line]} (some-> b :state form-at)]
@@ -402,15 +312,14 @@
 
 (defn interrupt
   "Returns the result `r` with an interrupt of the evaluation `id` to send.
-  With no `id`, there is nothing to interrupt and `r` is returned as it is."
+  Without `id`, it returns `r` as it is."
   [r id]
   (cond-> r id (send :interrupt {:eval id})))
 
 ;; ── Actions shared by several events ────────────────────────────────────────
 
 (defn- known-versions
-  "The disk version the state `s` holds for each of `paths` whose buffers have all loaded.
-  The server leaves out the text of a file still at that version."
+  "The disk version the state `s` holds for each of `paths` whose buffers have all loaded."
   [s paths]
   (into {} (for [path paths
                  :let [bs (map #(get-in s [:buffers %]) (buffer-ids-for s path))]
@@ -419,9 +328,8 @@
 
 (defn read-paths
   "Returns the result `r` with reads of `paths` to send.
-  The project files go in one `:read`, with the versions already held, see
-  [[known-versions]], and `:settings`, the settings file, goes in a `:read-settings`, since
-  it is not in the project."
+  Project files go in one `:read`, with the versions held, and `:settings` in a
+  `:read-settings`."
   [{s :state :as r} paths]
   (let [{settings true files false} (group-by model/settings? paths)]
     (cond-> r
@@ -438,12 +346,8 @@
 
 (defn refresh
   "Returns the result `r` with requests for the path list, the open files and the settings.
-  Every open file is read in one request, so changes made outside the editor show, and the
-  settings are asked for, so a settings file edited elsewhere applies. This runs on
-  connecting and when the window gets focus. A file with a read waiting for its
-  reply is left out. A file still loading is read too when its read was lost with the
-  connection, so the tab does not wait forever. Before the connection opens, there is
-  nothing to refresh."
+  A file with a read waiting is left out. Before the connection opens, there is nothing
+  to refresh."
   [{s :state :as r}]
   (if-not (connected? s)
     r
@@ -455,11 +359,8 @@
 
 (defn save-buffer
   "Returns the result `r` with a save of the buffer `id` to send.
-  `then` is what to do once the save succeeds, `[:close-tab id]` or `[:load]`, kept with the
-  pending request as `:then`, see [[send]]. The settings file is saved with
-  `:save-settings`, and its pending request keeps `:path :settings`. A save of a [[busy?]] file is refused with a
-  toast, and its `then` is dropped with it. A missing or loading buffer leaves `r`
-  unchanged."
+  `then`, `[:close-tab id]` or `[:load]`, runs once the save succeeds. A save of a [[busy?]]
+  file is refused with a toast."
   ([r id] (save-buffer r id nil))
   ([{s :state :as r} id then]
    (let [b (get-in s [:buffers id])]
@@ -513,18 +414,10 @@
 
 (def commands
   "The editor's commands, as plain data.
-  Each has an `:id`, a `:label` and optional `:keys` in CodeMirror's key syntax, a string or
-  a vector of strings. A command is in the command palette exactly when it has a
-  `:group`, one of [[command-groups]], under whose header it shows, in the order of this
-  list. The commands that open and close the palette have none.
-  A command with `:scope :editor` works on the text, so its keys act only while the editor
-  has the focus. A command with `:clojure true` works on Clojure forms only, see
-  [[clojure-only]]. The commands the editor itself runs are those of
-  [[bare-edit.editor/command?]].
-  [[bare-edit.keys/key-index]] reads this list, the command palette shows it, and
-  [[run-command]] runs its entries. The commands that start and end each assistant are made
-  from [[bare-edit.spar.assistants/assistants]], one pair per assistant, holding the assistant as
-  `:start` or `:exit`."
+  Each has an `:id`, a `:label` and optional `:keys`. One with a `:group` shows in the
+  command palette, one with `:scope :editor` acts only while the editor has the focus, and
+  one with `:clojure true` works on Clojure forms only. Each assistant adds its Start and
+  Exit, from [[bare-edit.spar.assistants/assistants]]."
   (vec (concat
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
     {:id :new-file          :group :file      :label "New file"}
@@ -576,9 +469,7 @@
 
 (defn command-dispatch
   "The value [[run-command]] dispatches `command` on.
-  It is `::editor` for a command the editor runs, see [[bare-edit.editor/command?]], since
-  all of those run the same way. It is `::spar` for a command of BareSpar's, whose `:id`
-  is in the `spar` namespace, see [[spar-name?]]. Otherwise it is the command's `:id`."
+  It is `::editor` for a command the editor runs, `::spar` for BareSpar's, and else its `:id`."
   [_r command]
   (cond
     (editor/command? (:id command)) ::editor
@@ -622,8 +513,7 @@
 
 (defn- open-palette
   "Returns the result `r` with the palette of `kind` open, with an empty query.
-  The page makes a new palette for each kind, so switching kind starts empty too. The
-  palette of `kind` that is open already stays as it is."
+  One open already stays as it is."
   [{s :state :as r} kind]
   (if (= kind (get-in s [:palette :kind]))
     r
@@ -659,8 +549,7 @@
 (defmethod run-command :toggle-results [r _] (change r update :results-open? not))
 
 (defn- load-text
-  "Returns the result `r` with `text`, the text of the file `path`, loaded into the REPL.
-  It gets a results entry, as an evaluation of the whole file."
+  "Returns the result `r` with `text`, the text of the file `path`, loaded into the REPL."
   [r path text]
   (send-with-entry r :load-file {:path path :text text}
                    {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")") :text-hash (hash text)}))
@@ -672,8 +561,7 @@
                       r))))
 
 (def load-refusals
-  "The toast for save and load in a file it does not load, by the file's session kind.
-  shadow-cljs reloads a `.cljs` file by itself when it is saved."
+  "The toast for save and load in a file it does not load, by the file's session kind."
   {:cljs [:toast :info "shadow-cljs reloads .cljs files when they are saved, so Save works."]
    nil   [:toast :info "Save and load works in .clj and .cljc files."]})
 
@@ -686,9 +574,7 @@
                             :else           (save-buffer r id [:load]))))))
 
 (defn- lookup-args
-  "The arguments of a `:lookup` of the symbol at the cursor in `buffer`, or `nil`.
-  It is `nil` when the cursor is on no symbol. The symbol is looked up in the namespace of
-  the buffer's file."
+  "The arguments of a `:lookup` of the symbol at the cursor in `buffer`, or `nil`."
   [{:keys [path state]}]
   (when-let [sym (some-> state editor/symbol-at)]
     {:path path :sym sym :ns (model/ns-of (editor/text state))}))
@@ -713,21 +599,8 @@
 
 (defmulti on-reply
   "Returns the result `r` after `reply`, which answers the request `req`.
-  It is dispatched on the request's `:op`. `:paths` stores the path list. `:read` gives
-  each open buffer of a file its disk value; when it fails, the tabs still loading close.
-  `:save` records the sent text as the disk text and runs the request's `:then`
-  (`[:close-tab id]` closes the tab, asking again if it has unsaved changes by then), and a
-  save that created the file asks for the path list again. It reads the file again on
-  `:conflict`. `:read-settings` and `:save-settings` do the same for the settings file, and
-  a saved settings file asks for `:config` again. An `:eval`, `:load-file` or `:lookup`
-  reply fills in its results entry, whatever its status, except a `:lookup` for go to
-  definition, which opens the definition. A `:completions` reply answers the editor's
-  request with the candidates, or with `nil` when it is not `:ok`. A `:config` reply
-  stores the look and feel and BareSpar's settings, from its `:spar`, and shows each
-  problem as a warning toast. An `:interrupt` reply shows its message, if any, as a toast. Any other reply that is not `:ok` shows its message as a toast. A
-  request that holds the browser's own key `:reply-as` is dispatched on it instead, so a
-  reply can go where the request was made for, such as a read for the assistant. A reply
-  whose op or `:reply-as` is in the `spar` namespace is BareSpar's, see [[spar-name?]]."
+  It is dispatched on the request's `:reply-as`, or else its `:op`. A reply that is
+  BareSpar's goes to it, see [[spar-name?]]."
   (fn [_r req _reply] (let [k (or (:reply-as req) (:op req))] (if (spar-name? k) ::spar k))))
 
 (defmethod on-reply :default [r _req {:keys [status message]}]
@@ -765,9 +638,7 @@
     (toast r :error message)))
 
 (defn- loaded-gotos
-  "Returns the result `r` with the cursor moved for each buffer that loaded with a `:goto` line.
-  The line is dropped from the buffer, and the cursor moves only in the active buffer,
-  since the editor shows that one."
+  "Returns the result `r` with the cursor moved for each buffer that loaded with a `:goto` line."
   [{s :state :as r}]
   (reduce (fn [r [id {:keys [goto]}]]
             (cond-> (change r update-in [:buffers id] dissoc :goto)
@@ -777,9 +648,8 @@
 
 (defn- disk-read
   "Returns the result `r` after a read of `paths` from disk, with `status` and `message`.
-  When it is `:ok`, `files` maps each path to `{:text :version}`, and each open buffer of a
-  path takes its disk value. Otherwise the tabs still loading one of `paths` close, since
-  they would wait forever, and a toast shows `message`."
+  On `:ok`, `files` maps each path to `{:text :version}`. Otherwise the tabs still loading
+  one of `paths` close, with a toast."
   [r paths status files message]
   (if (= :ok status)
     (-> r
@@ -809,9 +679,7 @@
 
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
-  It fills in the results entry and records what the reply says about the REPL. BareSpar
-  gets `[:spar/evaluated entry]`, with the entry filled in, or `nil` for an evaluation
-  with no entry, see [[step]]."
+  BareSpar then gets `[:spar/evaluated entry]`."
   [r path reply]
   (let [r (-> r (fill-entry reply) (change record-repl path reply))]
     (step r [:spar/evaluated (entry-of (:state r) (:id reply))])))
@@ -822,10 +690,7 @@
 
 (defn- definition-reply
   "Returns the result `r` after `reply`, nREPL's lookup of the symbol `sym`, for go to definition.
-  A definition in a project file opens it at its line, or at the top when nREPL gives none,
-  see [[bare-edit.model/definition]]. Anything else is a toast: a failed lookup, a symbol
-  that is not loaded, a file that several project paths could be, and a definition outside
-  the project."
+  A definition in a project file opens it at its line, and anything else is a toast."
   [{s :state :as r} sym {:keys [status message info]}]
   (let [plain (model/source-path (:file info))
         line  (parse-long (str (:line info)))
@@ -861,9 +726,7 @@
 
 (defn- refresh-project
   "Returns the result `r` with the project searched again for the find bar's query.
-  The matches found stay until the reply replaces them. The results' `:searching`
-  becomes the request's id, so only the reply to the newest search counts. A search is
-  sent only when the find bar searches the project and its query has text."
+  Only the reply to the newest search counts."
   [{s :state :as r}]
   (let [{:keys [scope query]} (:find s)]
     (if (and (= :project scope) (seq (:text query)))
@@ -874,11 +737,8 @@
 
 (defn- saved
   "Returns the result `r` after a save of `text` to `path`, sent with the version `sent-version`.
-  `then` is the save's follow-up, and `status`, `version` and `message` come from the reply.
-  The disk text of each buffer of `path` becomes `text`, a new project file adds itself to
-  the path list, `[:close-tab id]` closes that tab, and `[:load]` loads `text`, what
-  the disk now holds, into the REPL. A conflict reads the file again, which then asks
-  whether to keep the buffer or take the disk, and loads nothing."
+  `then` is the save's follow-up, and `status`, `version` and `message` come from the
+  reply. A conflict reads the file again."
   [r {:keys [path text then] sent-version :version} {:keys [status version message]}]
   (case status
     ;; the disk now holds the text that was sent, which may differ from the buffer's text
@@ -912,9 +772,7 @@
 
 (defmulti on-event
   "Returns the result `r` after `event`, a message the server sent unasked.
-  It is dispatched on the event's `:event`, and BareSpar's, named in the `spar` namespace,
-  go to it, see [[spar-name?]]. `:out` is output that belongs to no
-  evaluation, and goes to the results column. An event nothing handles changes nothing."
+  It is dispatched on the event's `:event`. BareSpar's go to it, see [[spar-name?]]."
   (fn [_r event] (let [k (:event event)] (if (spar-name? k) ::spar k))))
 
 (defmethod on-event :default [r _event] r)
@@ -927,66 +785,8 @@
 
 (defmulti step
   "Returns the result `r` after `event`, dispatched on the event's first element.
-
-  - `[:connected]` and `[:disconnected]` follow the WebSocket. A lost connection is tried
-    again after each of [[reconnect-delays-ms]], and only after the last does the page say
-    to restart bareedit. A call to the model that runs when the connection closes ends as
-    failed.
-  - `[:focus]` refreshes the path list and the open files.
-  - `[:page-config config]` stores the look and feel the page was served with.
-  - `[:message text]` handles a message from the server.
-  - `[:open-file path]` opens a file from the tree, or switches to its tab.
-  - `[:select-tab id]` makes a tab active.
-  - `[:close-tab id]` closes a tab, asking first when it has unsaved changes.
-  - `[:expand ids]` stores the tree's expanded folders.
-  - `[:command command]` runs a command, unless a dialog is open. A command named only by
-    its `:id` gets the rest of its data from [[commands]].
-  - `[:editor-state old new]` stores an edit in the buffer it started from.
-  - `[:answer choice]` answers the first open question, see [[ask]]. A close question takes
-    `:save`, `:discard` or `:cancel`, a changed-on-disk question `:keep` or `:take`, a
-    new-file question `:create` or `:cancel`, a rename question `:rename` or `:cancel`, and
-    a new-document question `:start` or `:cancel`. See [[answer]].
-  - `[:question-path text]` stores the path typed in a new-file, rename or new-document
-    question.
-  - `[:palette-query text]` stores the query typed in the open palette.
-  - `[:palette-pick id]` runs what was picked: a file opens, a command runs. Either way the
-    palette closes and the editor gets the focus first, unless the pick opened a palette.
-    Nothing runs while a question is open.
-  - `[:palette-close]` closes the palette, as on a click outside it. The palette never
-    closes itself: the page refuses its own close and its own pick, so the state alone
-    decides whether it is open.
-  - `[:interrupt id]` interrupts the evaluation of the results entry `id`.
-  - `[:unfold id]` shows the results entry `id` in full, or folds it again.
-  - `[:complete {:prefix :token}]` asks for the completions of `prefix`, which the editor
-    waits for as `token`. A Clojure file in the active tab asks the REPL, in the file's
-    namespace; any other file, or no connection, answers `nil` at once.
-  - `[:jump-to id]` goes to the code of the results entry `id`: to its line, if it has one,
-    when its file is open, or else it opens the file.
-  - `[:open-location path line]` opens the project file `path` at `line`, for a source
-    location named in an entry's output.
-  - `[:find-set k v]` sets the option or text `k` of the open find bar's query to `v`,
-    one of the keys of [[bare-edit.search/blank-query]], and searches the project again
-    in the project scope.
-  - `[:find-replacement text]` sets the text that replaces a match in the file.
-  - `[:find-open i]` opens the match `i` of the project search at its line.
-  - `[:find-select delta]` selects the match `delta` places from the selected one in the
-    project search, without opening it.
-  - `[:find-key key shift?]` is a key of [[find-keys]] pressed in the query field, with
-    or without Shift, see [[find-key]].
-  - `[:find-fold path]` folds the matches of the file `path` in the project search, or
-    shows them again.
-  - `[:find-edit id]` runs the find command `id`, `:replace-match` or `:replace-all`, with
-    the find bar's query on the active buffer, when the bar searches the file.
-
-  An event named in the `spar` namespace is BareSpar's, see [[spar-name?]], and is
-  dispatched as `::spar`: BareSpar's commands come as `[:spar/command command]`, the
-  replies to its requests as `[:spar/reply req reply]`, the server's events for it as
-  `[:spar/event event]`, the answers to its questions as `[:spar/answered question
-  choice]`, and what the editor tells it as `[:spar/renamed from to]`, `[:spar/evaluated
-  entry]`, `[:spar/disconnected]`, `[:spar/settings settings]` and `[:spar/observe
-  by]`. Its pane's events are named so as well. The editor defines no `::spar` method:
-  `bare-edit.spar-host`, which joins the editor and BareSpar, defines the one that hands
-  each event to BareSpar."
+  An event named in the `spar` namespace is BareSpar's and is dispatched as `::spar`, whose
+  method `bare-edit.spar-host` defines."
   (fn [_r event] (if (spar-name? (first event)) ::spar (first event))))
 
 (defmethod run-command ::spar [r command] (step r [:spar/command command]))
@@ -997,8 +797,7 @@
 
 (defn- reconnect
   "Returns the result `r` with the next try to connect again, or with the page given up.
-  The tries follow [[reconnect-delays-ms]]. After the last, the connection is `:closed`
-  and a toast says to restart bareedit."
+  The tries follow [[reconnect-delays-ms]]."
   [{s :state :as r}]
   (if-let [ms (get reconnect-delays-ms (:reconnects s))]
     (-> r
@@ -1056,8 +855,7 @@
         (assoc :active id))))
 
 (defn- open-path
-  "Returns the result `r` with `path` in the active tab.
-  A path that is open switches to its tab. Any other opens in a new tab that loads it."
+  "Returns the result `r` with `path` in the active tab, its own or a new one that loads it."
   [{s :state :as r} path]
   (if-let [id (first (buffer-ids-for s path))]
     (change r assoc :active id)
@@ -1097,9 +895,7 @@
 
 (defn- rename-file
   "Returns the result `r` with the file of the buffer `id` renamed to `to`.
-  Its own path renames nothing, and a [[busy?]] file is refused with a toast. A file that
-  was never saved is not on disk, so its buffers take the new path at once; any other file
-  is renamed on disk first, see the `:rename` reply."
+  A [[busy?]] file is refused with a toast. A file never saved takes the new path at once."
   [{s :state :as r} id to]
   (let [{:keys [path disk-version]} (get-in s [:buffers id])]
     (cond
@@ -1110,8 +906,7 @@
 
 (defn- new-file
   "Returns the result `r` with a tab for `path`, a file that need not exist yet.
-  An open file switches to its tab, and a file in the path list opens. Any other path opens
-  an empty buffer that is not on disk, which the first save creates."
+  A path not in the project opens an empty buffer, which the first save creates."
   [{s :state :as r} path]
   (if (or (seq (buffer-ids-for s path)) (some #{path} (:paths s)))
     (open-path r path)
@@ -1120,10 +915,7 @@
 
 (defmulti answer
   "Returns the result `r` after `choice` answered `question`, which is no longer open.
-  It is dispatched on the question's `:kind`, see [[ask]], and BareSpar's, named in the
-  `spar` namespace, go to it, see [[spar-name?]]. The `:path` of a question in
-  [[path-questions]] comes in the form the path list uses, see
-  [[bare-edit.model/normalize-path]]."
+  It is dispatched on the question's `:kind`, see [[ask]]."
   (fn [_r question _choice] (let [k (:kind question)] (if (spar-name? k) ::spar k))))
 
 (defmethod answer ::spar [r question choice] (step r [:spar/answered question choice]))
@@ -1214,14 +1006,9 @@
 
 (def find-defaults
   "The find bar when it first opens.
-  `:scope` is `:file` to search the active buffer or `:project` to search every file.
-  `:query` is the query, see [[bare-edit.search/query?]], and `:replacement` the text
-  that replaces a match in the file. `:results` is the search of the project, or `nil`
-  before there is one. It holds `:searching`, the id of the newest search, whose reply
-  alone counts, and `:found`, the reply to it, `{:matches :more}` or `{:problem message}`.
-  It also holds `:selected`, the selected match as `{:path :line}`, which names it in any
-  search, and `:folded`, the paths whose matches are hidden. Only the commands set
-  `:scope`: `Mod-f` and `Mod-Shift-f` say where to search."
+  `:scope` is `:file` or `:project`, `:query` the query, see [[bare-edit.search/query?]],
+  and `:results` the project's search, or `nil`, with `:searching`, `:found`, `:selected`
+  and `:folded`."
   {:scope :file :query search/blank-query :replacement "" :results nil})
 
 (defn find-query
@@ -1231,16 +1018,13 @@
   (get-in s [:find :query]))
 
 (defn- search-project
-  "Returns the result `r` with the project's results dropped and searched for again.
-  It is for a new query, whose old results no longer apply, see [[refresh-project]]."
+  "Returns the result `r` with the project's results dropped and searched for again."
   [r]
   (refresh-project (change r update :find dissoc :results)))
 
 (defn- open-find
   "Returns the result `r` with the find bar open on `scope`, and its query field focused.
-  Text selected on one line in the active buffer becomes the query. The project is
-  searched again each time, since its files may have changed. A new query or scope
-  clears the old matches first."
+  Text selected on one line becomes the query."
   [{s :state :as r} scope]
   (let [old      (:find s)
         selected (some-> (active-buffer s) :state editor/selected-text)
@@ -1255,9 +1039,7 @@
 
 (defn open-at
   "Returns the result `r` with `path` in the active tab and the cursor at `line`.
-  A file that still loads keeps the line as its buffer's `:goto`, and the cursor moves
-  there once it has loaded, see [[loaded-gotos]]. Of two tabs on one path, it is the one
-  with the lowest id."
+  A file that still loads gets the line once it has loaded."
   [{s :state :as r} path line]
   (if-let [id (first (sort (buffer-ids-for s path)))]
     (if (get-in s [:buffers id :loading?])
@@ -1268,22 +1050,18 @@
         (read-paths [path]))))
 
 (defn- match-id
-  "The name of `match`, a match of a project search, as `{:path :line}`.
-  A search finds a line once, so the name stays the same in a search again."
+  "The name of `match`, a match of a project search, as `{:path :line}`."
   [match]
   (select-keys match [:path :line]))
 
 (defn selected-index
-  "The index of the selected match among the matches found in `results`, or `nil`.
-  `results` is a search of the project, see [[find-defaults]]. It is `nil` when no match
-  is selected, or when the last search no longer found it."
+  "The index of the selected match among the matches found in `results`, or `nil`."
   [{:keys [found selected]}]
   (when selected
     (first (keep-indexed (fn [i m] (when (= selected (match-id m)) i)) (:matches found)))))
 
 (defn- select-match
-  "Returns the result `r` with the match `i` of the project search selected and shown.
-  Its file's matches unfold, and the list scrolls to it."
+  "Returns the result `r` with the match `i` of the project search selected and shown."
   [{s :state :as r} i]
   (if-let [{:keys [path] :as m} (get-in s [:find :results :found :matches i])]
     (-> r
@@ -1300,8 +1078,7 @@
 
 (defn- index-after
   "The index of the match `delta` places from the selected one in `results`, or `nil`.
-  It wraps around at either end. With none selected, the next is the first and the
-  previous the last. It is `nil` when there are no matches."
+  It wraps around at either end."
   [results delta]
   (let [n (count (get-in results [:found :matches]))]
     (when (pos? n)
@@ -1313,9 +1090,7 @@
   (if-let [i (index-after (get-in s [:find :results]) delta)] (select-match r i) r))
 
 (defn- find-in-editor
-  "Returns the result `r` with the find command `id` to run on the active buffer, if any.
-  The effect carries the find bar's query and replacement, so the command acts on those of
-  this state."
+  "Returns the result `r` with the find command `id` to run on the active buffer, if any."
   [{s :state :as r} id]
   (let [{:keys [query replacement]} (:find s)]
     (cond-> r
@@ -1323,9 +1098,7 @@
 
 (defn- find-step
   "Returns the result `r` with the find bar moved `delta`, 1 or -1, matches on.
-  In the file it selects the next or the previous match. In the project it opens the
-  next or the previous match of the search, wrapping around at either end. A closed bar
-  opens on the file."
+  A closed bar opens on the file."
   [{s :state :as r} delta]
   (let [f (:find s)
         i (index-after (:results f) delta)]
@@ -1390,9 +1163,7 @@
 ;; ── After each event ────────────────────────────────────────────────────────
 
 (defn- disk-moved?
-  "Whether the project on disk changed between the states `old` and `new`, as far as known.
-  It changed when the path list changed, or when a file that was read before has another
-  version on disk. A file read for the first time is no change."
+  "Whether the project on disk changed between the states `old` and `new`, as far as known."
   [old new]
   (let [versions (fn [s] (into {} (for [b (vals (:buffers s)) :when (:disk-version b)]
                                     [(:path b) (:disk-version b)])))
@@ -1403,11 +1174,9 @@
 
 (defn advance
   "Returns the result `r` after `event`: the [[step]], and what follows from the change.
-  BareSpar then observes the files it watches, as `[:spar/observe by]`, since an edit in
-  the editor is no event of its own: `by` is `:developer` when the event is an edit in the
-  editor, and `:disk` otherwise. When the project on disk changed and the find
-  bar shows matches of the project, the project is searched again, so the matches follow
-  the disk, see [[disk-moved?]]."
+  BareSpar then observes its files, as `[:spar/observe by]`, `by` `:developer` after an
+  edit in the editor and `:disk` otherwise. The project's matches are searched again when
+  the disk moved."
   [{old :state :as r} event]
   (let [{s :state :as r} (-> (step r event)
                              (step [:spar/observe (if (= :editor-state (first event)) :developer :disk)]))]

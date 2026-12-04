@@ -1,9 +1,5 @@
 (ns bare-edit.spar.anthropic
-  "The adapter for Anthropic's Messages API, as one map of data and two functions.
-  [[adapter]] says how the API is spoken to: where it is, how the key and the headers go,
-  which answers mean it is busy, and where it puts its error. Its `:body` turns a neutral
-  request into the body the API takes, and its `:read` turns each streamed event into
-  neutral pieces. Everything else about a call is the same for every provider."
+  "The adapter for Anthropic's Messages API, as one map of data and two functions."
   (:require [clojure.string :as str]))
 
 (def ^:private efforts
@@ -17,11 +13,8 @@
 
 (defn message
   "The API message of the turn `turn`, as the talk holds it.
-  A developer's turn, `{:role :user :texts}`, gives one text block for each text. A reply,
-  `{:role :assistant :text :provider-data}`, gives the content blocks its provider data
-  holds, exactly as the API returned them, or one text block with its text when it has
-  none. That text is the whole text of the reply, so a reply that came as several text
-  blocks goes as one."
+  A reply gives the content blocks of its provider data as the API returned them, or
+  one text block with its text."
   [{:keys [role texts text provider-data]}]
   (case role
     :user      {:role "user" :content (mapv (fn [t] {:type "text" :text t}) texts)}
@@ -29,10 +22,8 @@
 
 (defn body
   "The body the API takes for the neutral request `request`, spoken to as `adapter` says.
-  `request` is `{:system :turns :schema :provider}`. `:provider` is
-  `{:model :max-output :options}`, with `:options` `{:effort :cache-ttl}`. The whole request
-  and each `:stable` part of the system prompt are marked for the cache, and each turn is
-  made into its message, see [[message]]."
+  `request` is `{:system :turns :schema :provider}`, and the whole request and each
+  `:stable` part of the system prompt are marked for the cache."
   [adapter {:keys [system turns schema provider]}]
   (let [{:keys [model max-output options]} provider
         mark (cache-mark (:cache-ttl options))]
@@ -49,8 +40,7 @@
      :messages                           (mapv message turns)}))
 
 (defn- usage
-  "The usage the API reports in `u`, under the kinds of tokens the prices use.
-  The cache writes are split by how long they live."
+  "The usage the API reports in `u`, under the kinds of tokens the prices use."
   [u]
   (let [written (get u :cache_creation_input_tokens 0)
         hour (get-in u [:cache_creation :ephemeral_1h_input_tokens] 0)]
@@ -61,14 +51,11 @@
      :output         (get u :output_tokens 0)}))
 
 (defn- stop-reason
-  "Why the reply ended, from the stop reason `reason` the API gave.
-  It is `:limit` when the reply reached the most tokens it may give, and `:end` for any
-  other reason."
+  "Why the reply ended, `:limit` or `:end`, from the stop reason `reason` the API gave."
   [reason]
   (if (= "max_tokens" reason) :limit :end))
 
 (defn- start-block
-  "A content block as it starts, from the API's `block`."
   [block]
   (case (:type block)
     "text"     {:type "text" :text ""}
@@ -77,10 +64,7 @@
 
 (defn read-event
   "The pieces the API event `ev` gives, and the next state, as `[state pieces]`.
-  `state` holds the content blocks so far, by index, and is `nil` before the first event.
-  The model and the usage come at the start, each piece of text as it arrives, why the
-  reply ended and the output tokens near the end, and the content blocks exactly as
-  returned once the reply is complete. An error in the stream is a problem."
+  `state` holds the content blocks so far, by index, and is `nil` before the first event."
   [_adapter state ev]
   (let [blocks (or state (sorted-map))
         i (:index ev)
@@ -105,11 +89,8 @@
 
 (def adapter
   "How Anthropic's Messages API is spoken to.
-  `:busy` names the statuses that mean the service is busy, and the status from which on
-  every status does. `:done` is `nil`, since the stream ends when the connection does.
-  `:url`, `:max-output` and `:talk-limit` are the defaults of a provider entry.
-  `:usage-kinds` are the kinds of tokens [[read-event]] reports. `:option-rules` check the
-  entry's options."
+  `:url`, `:max-output` and `:talk-limit` are the defaults of a provider entry, and
+  `:option-rules` check the entry's options."
   {:url                      "https://api.anthropic.com/v1/messages"
    :key-header               "x-api-key"
    :key-prefix               ""

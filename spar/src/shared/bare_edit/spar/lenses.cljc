@@ -1,13 +1,7 @@
 (ns bare-edit.spar.lenses
   "The lenses a review of code looks through, as data.
-  A review looks through one lens at a time, chosen by the word typed after `review`. A
-  lens is a row here: its word, its title, the file that opens its prompt, and what it
-  asks, a list of entries each with a name and what it asks of the code. The entries are
-  the one definition of the lens: a point of a review must name one of them, and the pane
-  shows them, so what the developer reads is what the model is asked. The prompt lists
-  them too, except the design principles, which every prompt opens with, see
-  [[bare-edit.spar.principles/block]]. A new lens is a new row, and a prompt file next
-  to the others."
+  A lens's entries are its one definition: the prompt asks them, a point names one, and
+  the pane shows them, so the developer reads what the model is asked."
   (:require [bare-edit.spar.principles :as principles]
             [bare-edit.spar.words :as words]
             [clojure.string :as str]))
@@ -16,13 +10,9 @@
   "The lenses, in the order the pane lists them. Each is a map of:
 
   - `:lens`, its key, and `:word`, what is typed after `review` to choose it
-  - `:title`, how the pane names it, as a heading
-  - `:against`, how a sentence names it, as in \"Reviewing save! against common bugs\"
-  - `:prompt`, the file that opens its prompt, in `spar/resources/spar/`, where
-    `{{ASKS}}` stands for its entries, see [[asks-text]]
-  - `:asks`, its entries, each `{:name :asks}`: the name a point gives as its `why`, and
-    what it asks of the code. An entry that is a design principle has `:principle` true,
-    and asks what the principle means, see [[bare-edit.spar.principles/principles]]."
+  - `:title`, its heading, and `:against`, its name in a sentence
+  - `:prompt`, the file in `spar/resources/spar/` that opens its prompt
+  - `:asks`, its entries, `{:name :asks}`, with `:principle` true for a design principle"
   [{:lens :principles :word "principles" :title "Clojure principles" :against "the Clojure principles"
     :prompt "coding-review-principles.txt"
     :asks (into (vec (for [{:keys [name means]} principles/principles]
@@ -75,9 +65,7 @@
   (mapv :name (:asks l)))
 
 (defn asks-text
-  "The entries of the lens `l` that its prompt lists, one line each.
-  Each line is a list item: the entry's name, then what it asks of the code. The design
-  principles are left out, since every prompt opens with them."
+  "The entries of the lens `l` other than design principles, as a Markdown list."
   [l]
   (str/join "\n" (for [{:keys [name asks principle]} (:asks l) :when (not principle)]
                    (str "- " name ": " asks "."))))
@@ -88,11 +76,7 @@
   (words/series (map str/lower-case (names l)) "and"))
 
 (defn practices
-  "The names of the practices of the stage `stage`, in order.
-  A practice is a check of a stage that is not a design principle. Those of a document's
-  stage are in [[bare-edit.spar.principles/practices]]. Those of code are the entries
-  of the principles lens that are not principles, since a review of code looks through a
-  lens."
+  "The names of the practices of the stage `stage`, its checks that are not design principles."
   [stage]
   (if (= :coding stage)
     (mapv :name (remove :principle (:asks (lens :principles))))

@@ -1,7 +1,6 @@
 (ns bare-edit.files
   "Files on disk: the path list, reading, and compare-and-set saving and renaming.
-  A file's version is the SHA-256 of its bytes, or `:absent` when it does not exist. A save
-  states the version it expects, so it never overwrites a change made outside the editor."
+  A file's version is the SHA-256 of its bytes, or `:absent` when it does not exist."
   (:require [bare-edit.paths :as paths]
             [bare-edit.folders :as folders]
             [babashka.fs :as fs]
@@ -27,7 +26,6 @@
 ;; ── The path list ──────────────────────────────────────────────────────────
 
 (defn- git
-  "Runs git with `args` in the repository at `root`, and returns `{:exit :out}`."
   [root & args]
   (apply process/shell {:dir (str root) :out :string :err :string :continue true} "git" args))
 
@@ -38,11 +36,8 @@
 
 (defn changes
   "What changed in the project at `root` since its last commit, as git sees it.
-  Returns `{:paths :diff :texts}`: the paths of the changed and the new files, in order,
-  the diff of the changed ones since the last commit, with a line for each new one, and
-  the text of each that is still on disk, by path. A path for which `never-send?` is true
-  is left out of all three. Returns `{:unavailable why}` when `root` is in no git
-  repository, or the repository has no commit yet."
+  Returns `{:paths :diff :texts}`, leaving out any path `never-send?` is true for, or
+  `{:unavailable why}` outside a git repository or before its first commit."
   [root never-send?]
   (cond
     (not (zero? (:exit (git root "rev-parse" "--is-inside-work-tree"))))
@@ -71,10 +66,8 @@
 
 (defn- walked
   "Every regular file under the folder `dir`, and every folder the walk could not list.
-  `dir` is project-relative, `\".\"` for the project at `root` itself. Returns
-  `{:paths :unreadable}`, both project-relative. The walk does not descend into the folders
-  of [[folders/skipped]], or follow symlinked folders. A folder it cannot list is left out,
-  and the rest of the walk goes on."
+  `dir` is project-relative, `\".\"` for the project at `root`. Returns `{:paths :unreadable}`.
+  It skips [[bare-edit.folders/skipped]] and does not follow symlinked folders."
   [root dir]
   (let [root (fs/canonicalize root)
         rel  (fn [p] (let [r (paths/relative root p)] (if (= "" r) "." r)))]
@@ -91,18 +84,15 @@
 
 (defn- git-paths
   "The paths git knows in the repository at `root`, or `nil` when `root` is not in one.
-  These are the tracked files plus the untracked files that are not ignored, so the
-  project's own `.gitignore` decides what is left out. The `-z` flag keeps paths with
-  special characters intact. A merge conflict can list a path twice. Throws when the `git`
-  program cannot be run."
+  These are the tracked files and the untracked files that are not ignored. Throws when the
+  `git` program cannot be run."
   [root]
   (let [{:keys [exit out]} (git root "ls-files" "-z" "-co" "--exclude-standard")]
     (when (zero? exit)
       (zero-split out))))
 
 (defn- ignored-folders
-  "The folders git ignores in the repository at `root`, project-relative.
-  Git names each ignored folder once, at the top, and not the folders inside it."
+  "The folders git ignores in the repository at `root`, project-relative, each once at the top."
   [root]
   (->> (zero-split (:out (git root "ls-files" "-z" "-o" "-i" "--exclude-standard" "--directory")))
        (filter #(str/ends-with? % "/"))
@@ -110,10 +100,8 @@
 
 (defn listing
   "The files of the project at `root`, and the folders that could not be read.
-  Returns `{:paths :unreadable}`, each a sorted vector of project-relative paths. In a git
-  repository, git lists the files, see [[git-paths]], and the folders it ignores that the
-  rules `shown` name are walked too, see [[ignored-folders]] and [[folders/matches?]].
-  Otherwise the folder is walked. Every walk is [[walked]]."
+  Returns `{:paths :unreadable}`, sorted. In a git repository git lists the files, and the
+  ignored folders that the rules `shown` name are walked too."
   [root shown]
   (let [{:keys [paths unreadable]}
         (if-let [known (git-paths root)]
@@ -138,11 +126,8 @@
 
 (defn texts
   "The text of each file of the project at `root` that a search reads, as `[path text]` pairs.
-  The files are those of [[listing]] with `shown`, in its order of paths. A file larger
-  than [[max-search-bytes]] is left out, and so is a binary file, one that holds a zero
-  byte.
-  The pairs are read lazily, a chunk at a time, so a search that stops early reads few
-  files past the last it needs."
+  The files are those of [[listing]] with `shown`, without binary files or files over
+  [[max-search-bytes]]. The pairs are read lazily."
   [root shown]
   (for [rel (:paths (listing root shown))
         :let [file (paths/resolve-in root rel)]
@@ -170,10 +155,7 @@
   (contains? (.supportedFileAttributeViews (java.nio.file.FileSystems/getDefault)) "posix"))
 
 (defn- temp-file-for
-  "A new, empty temporary file next to `file`, with the permissions a save should leave.
-  It is created like any new file, so it gets the usual permissions under the umask, not
-  the owner-only ones of a temp file. When `file` exists, its permissions are copied, so a
-  save keeps a script executable."
+  "A new, empty temporary file next to `file`, with the permissions a save should leave."
   [file]
   (let [tmp (fs/create-file (fs/path (fs/parent file) (str ".bareedit-" (random-uuid) ".tmp")))]
     (when (and posix? (fs/exists? file))
@@ -182,11 +164,8 @@
 
 (defn save!
   "Writes `text` to `rel` under `root` when the file still has the version `expected`.
-  Returns `{:version new}`, or `{:conflict current}` when the file changed on disk. It
-  writes through a temporary file and an atomic move, so a reader never sees half a file,
-  and removes the temporary file if the write fails. The file keeps its permissions, and a
-  new one gets the usual ones. Missing folders are created, so a new file can be saved
-  anywhere in the project. Throws when `rel` is a folder."
+  Returns `{:version new}`, or `{:conflict current}` when the file changed on disk. The write
+  is atomic and keeps the file's permissions. Throws when `rel` is a folder."
   [root rel text expected]
   (locking save-lock
     (let [file    (paths/resolve-in root rel)
@@ -204,10 +183,7 @@
           {:version (version-of-bytes bs)})))))
 
 (defn- move-to-another-case!
-  "Moves the file `src` to `dst`, the same file with its name in another case.
-  A move onto the same file does nothing, so it goes through a temporary name next to it.
-  When the second step fails, the file is moved back to `src` and the failure is thrown, so
-  the file never stays under the temporary name."
+  "Moves the file `src` to `dst`, the same file with its name in another case."
   [src dst]
   (let [tmp (fs/path (fs/parent src) (str ".bareedit-" (random-uuid) ".tmp"))]
     (fs/move src tmp)
@@ -218,11 +194,8 @@
 
 (defn rename!
   "Moves the file at `from` to `to`, both under `root`, when it still has the version `expected`.
-  Returns `{:version v}`, the unchanged version, or `{:conflict current}` when the file
-  changed on disk or is gone, or `{:exists true}` when another file is at `to` already, so
-  a rename never overwrites. On a file system that ignores case, `to` may be `from` in
-  another case, which is the same file, see [[move-to-another-case!]]. Missing folders of
-  `to` are created. It holds the save lock, so a save of the same file waits for it."
+  Returns `{:version v}`, `{:conflict current}` when the file changed or is gone, or
+  `{:exists true}` when another file is at `to`."
   [root from to expected]
   (locking save-lock
     (let [src     (paths/resolve-in root from)

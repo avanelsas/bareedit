@@ -1,33 +1,25 @@
 (ns bare-edit.spar.json
-  "Reading the model's JSON reply, whole or while it is still arriving.
-  One parser does both. It reads as far as the text goes and says of each value whether it
-  is done. [[parse]] asks for one done value. [[partial-json]] reads a reply that is cut
-  off anywhere, and says which top-level values are complete, which string is still
-  growing, and which items of top-level arrays are complete. Objects become maps with
-  keyword keys. Pure, and the same in Clojure and ClojureScript."
+  "Reading the model's JSON reply, whole or while it is still arriving, as pure functions.
+  [[parse]] reads one whole value, and [[partial-json]] a reply cut off anywhere. Objects
+  become maps with keyword keys."
   (:require [clojure.string :as str]))
 
 (defn- code-char
-  "The character with the UTF-16 code unit `n`, as a string."
   [n]
   #?(:clj (str (char n)) :cljs (.fromCharCode js/String n)))
 
 (defn- hex
-  "The number written in hexadecimal by the string `s`.
-  Returns `nil` when `s` is not four hexadecimal digits."
+  "The number written in hexadecimal by the string `s`, or `nil` unless it is four hex digits."
   [s]
   (when (re-matches #"[0-9a-fA-F]{4}" s)
     #?(:clj (Integer/parseInt s 16) :cljs (js/parseInt s 16))))
 
 (def ^:private escapes
-  "The character each one-letter JSON escape stands for."
   {\" "\"" \\ "\\" \/ "/" \b "\b" \f "\f" \n "\n" \r "\r" \t "\t"})
 
 (defn decode-string
   "The text of the JSON string body `s`, the part between the quotes, with escapes decoded.
-  Stops before an escape that is cut off at the end, so a string that is still arriving
-  gives the text up to its last complete character. An unknown escape gives the
-  character after the backslash."
+  A string that is still arriving gives its text up to its last complete character."
   [s]
   (let [n (count s)]
     (loop [i 0 out []]
@@ -55,12 +47,10 @@
 (declare ^:private read-value)
 
 (defn- space?
-  "Whether the character `c` is JSON white space."
   [c]
   (contains? #{\space \tab \newline \return} c))
 
 (defn- skip-space
-  "The index of the first character at or after `i` in `s` that is not white space."
   [s i]
   (loop [i i]
     (if (and (< i (count s)) (space? (nth s i)))
@@ -88,7 +78,6 @@
         :else            (recur (inc j) false)))))
 
 (def ^:private literals
-  "The JSON words and their values."
   {"true" true "false" false "null" nil})
 
 (defn- read-literal
@@ -103,8 +92,7 @@
       :else    (fail i))))
 
 (defn- read-number
-  "The number in `s` at `i`.
-  A number that reaches the end of `s` is not done, because more digits may follow."
+  "The number in `s` at `i`, not done when it reaches the end of `s`."
   [s i]
   (let [m (re-find #"^-?\d*(\.\d*)?([eE][+-]?\d*)?" (subs s i))
         text (if (string? m) m (first m))
@@ -119,9 +107,7 @@
 
 (defn- read-parts
   "The parts of the array or object in `s` that opens at `i` and closes with `close`.
-  `read-part` reads one part at an index and returns a reader result, or `nil` when the
-  text ends before the part has begun. Returns the parts read and the container's `:end`
-  and `:done?`."
+  `read-part` reads one part at an index, or gives `nil` when the text ends before it."
   [s i close read-part]
   (let [n (count s)]
     (loop [j (skip-space s (inc i)) parts []]
@@ -175,9 +161,7 @@
 
 (defn parse
   "The value of the JSON text `s`, or `nil` with nothing but white space.
-  Objects become maps with keyword keys. Throws when `s` is not one complete, valid JSON
-  value. `s` is whole, so a number at its very end is complete: the readers see it with a
-  space after it, which JSON allows."
+  Throws when `s` is not one complete, valid JSON value."
   [s]
   (let [padded (str s " ")
         i (skip-space padded 0)]
@@ -189,16 +173,9 @@
 
 (defn partial-json
   "What the JSON object `s`, which may be cut off anywhere, holds so far.
-  Returns `{:complete :growing :started :items}`:
-
-  - `:complete`, a map from each top-level key whose value is complete to that value
-  - `:growing`, a map from the top-level key whose string value is still arriving to its
-    text so far, up to its last complete character
-  - `:started`, the set of top-level keys whose value has begun
-  - `:items`, a map from each top-level key whose value is an array to its complete items
-    so far
-
-  Throws when what has arrived cannot be the start of a JSON object."
+  Returns `{:complete :growing :started :items}`, each by top-level key: the complete
+  values, the string still arriving, the keys whose value has begun, and the complete
+  items of arrays. Throws when `s` cannot be the start of a JSON object."
   [s]
   (let [i (skip-space s 0)
         entries (if (< i (count s))
@@ -218,10 +195,8 @@
 
 (defn valid?
   "Whether `value`, as [[parse]] gives it, has the shape the JSON schema `schema` describes.
-  The schema is written in EDN, and uses only what the reply schemas use: `:type` of
-  `\"object\"`, `\"array\"`, `\"string\"`, `\"number\"`, `\"boolean\"` or `\"null\"`,
-  `:properties`, `:required`, `:additionalProperties` false, `:items`, `:enum` and
-  `:anyOf`. Property names are keywords in both the schema and the value."
+  The schema is EDN, with keyword property names, and uses only `:type`, `:properties`,
+  `:required`, `:additionalProperties`, `:items`, `:enum` and `:anyOf`."
   [schema value]
   (let [{:keys [type properties required additionalProperties items enum anyOf]} schema]
     (cond

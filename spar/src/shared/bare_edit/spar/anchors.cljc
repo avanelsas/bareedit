@@ -1,12 +1,9 @@
 (ns bare-edit.spar.anchors
-  "Where the assistant's suggestions sit in the document, as pure functions of values.
-  A suggestion never changes after it arrives. It is placed once, against the document the
-  model saw, and keeps that range as `:at`. Where it is now, and whether it is still worth
-  answering, are computed from the changes made since. A change is
-  `{:version :by :edits}`: the document version it makes, who made it (`:developer`,
-  `:disk`, or the ids of the suggestions it applied), and its edits as
-  `[from to inserted]`, all in the coordinates of the document before the change, in
-  order and not overlapping."
+  "Where the assistant's suggestions sit in a text, as pure functions of values.
+  A suggestion is placed once, against the text the model saw, as `:at`, and where it is
+  now is computed from the changes since. A change is `{:version :by :edits}`: the version
+  it makes, who made it, `:developer`, `:disk` or the ids of the suggestions it applied, and
+  its edits, `[from to inserted]` in the coordinates before it, in order, never overlapping."
   (:require [clojure.string :as str]))
 
 ;; ── Sections and placing ───────────────────────────────────────────────
@@ -36,16 +33,13 @@
         found))))
 
 (defn- trailing-newlines
-  "How many newline characters end the string `s`."
   [s]
   (count (re-find #"\n*$" s)))
 
 (defn place-in
-  "Where the suggestion `s` goes in the range `region` of `text`, the code the model saw.
-  `region` is `[from to]`, the code the question was about. `s` holds `:op` and `:find`. Returns `{:at [from to]}`: for `:replace` and `:delete` the
-  code that changes, and for `:add` the code it follows, or an empty range at the end of
-  the range when `:find` is blank. Returns `{:problem {:reason :not-found :count n}}` when
-  `:find` does not occur exactly once in the range."
+  "Where the suggestion `s`, with `:op` and `:find`, goes in the range `region` of `text`.
+  Returns `{:at [from to]}`, the code `:find` names, or the end of `region` for an add with
+  no `:find`, or `{:problem {:reason :not-found :count n}}` unless `:find` occurs once."
   [text region {:keys [op find]}]
   (let [[from to] region]
    (if (and (= op :add) (str/blank? find))
@@ -57,12 +51,10 @@
         {:problem {:reason :not-found :count (count hits)}})))))
 
 (defn place
-  "Where the suggestion `s` goes in `doc`, the document the model saw.
-  `s` holds `:section`, `:op` and `:find`. Returns `{:at [from to]}`: for `:replace` and
-  `:delete` the text that changes, for `:add` the text it follows, or an empty range at the
-  end of the section's text when `:find` is blank. Returns `{:problem {:reason :count}}`
-  when it cannot be placed: `:reason` is `:no-section`, or `:not-found` with the number of
-  times `:find` occurs in the section, which is not once."
+  "Where the suggestion `s`, with `:section`, `:op` and `:find`, goes in `doc`.
+  Returns `{:at [from to]}`, the text `:find` names, or the end of the section's text for
+  an add with no `:find`. Returns `{:problem {:reason :count}}` when it cannot be placed:
+  `:no-section`, or `:not-found` with how often `:find` occurs in the section."
   [doc {:keys [section op find]}]
   (if-let [[from to] (section-range doc section)]
     (let [body (subs doc from to)]
@@ -79,9 +71,7 @@
 ;; ── Following a range through changes ──────────────────────────────────
 
 (defn edit-between
-  "The one edit that turns the text `old` into the text `new`, as `[from to inserted]`.
-  It spans what lies between the start and the end the two texts share. Returns `nil`
-  when they are the same."
+  "The one edit that turns the text `old` into the text `new`, as `[from to inserted]`, or `nil`."
   [old new]
   (when (not= old new)
     (let [n (min (count old) (count new))
@@ -95,10 +85,8 @@
       [start (- (count old) end) (subs new start (- (count new) end))])))
 
 (defn- touches?
-  "Whether the edit `edit`, a `[from to inserted]`, touches the range `r`, a `[from to]`.
-  An edit touches a range when it changes text inside it, or inserts text strictly inside
-  it. An edit that only meets an end does not. An empty range is touched by an edit that
-  spans it."
+  "Whether the edit `edit`, `[from to inserted]`, changes or inserts text inside the range `r`.
+  Meeting an end does not count. An empty range is touched by an edit that spans it."
   [edit r]
   (let [[from to] edit
         [a b] r]
@@ -135,9 +123,7 @@
 
 (defn follow-changes
   "Where an anchor is after `changes`, from where it was before them, `result`.
-  `result` is `{:range r}` or `{:touched change}`, and so is the answer. A touched anchor
-  stays touched, so later changes do not matter to it. Following all changes at once, or
-  some and then the rest, gives the same answer."
+  `result` and the answer are `{:range r}` or `{:touched change}`, and touched stays touched."
   [result changes]
   (reduce (fn [result c]
             (if (:range result)
@@ -153,8 +139,7 @@
   (filter #(> (:version %) (:version s)) changes))
 
 (defn anchor-now
-  "Where the suggestion `s` is in the current document, given the session's `changes`.
-  Follows `:at` through each change with a version after the suggestion's `:version`.
+  "Where the suggestion `s` is now, after the session's `changes`.
   Returns `{:range r}`, `{:touched change}` for the first change that touched it, or
   `{:unplaced true}` when `s` has no `:at`."
   [{:keys [at] :as s} changes]
@@ -175,9 +160,8 @@
       :else      (+ p delta))))
 
 (defn point-now
-  "Where the start of the suggestion `s` is in the current document, given `changes`.
-  Unlike [[anchor-now]], it follows the start also through a change that touched it, so a
-  stale suggestion still has a place to be shown. Returns `nil` when `s` has no `:at`."
+  "Where the start of the suggestion `s` is now, after `changes`, or `nil` without `:at`.
+  Unlike [[anchor-now]], it goes on through a change that touched it."
   [{:keys [at version]} changes]
   (when at
     (reduce (fn [p c] (point-after p (:edits c)))
@@ -195,10 +179,9 @@
         (= a b c d))))
 
 (defn status-at
-  "What the suggestion `s` is now, given `now`, where it is now, see [[status]].
-  `now` is what [[anchor-now]] gives. With a `decision`, it is not needed. `earlier` are
-  the suggestions its call made before it. A point of a review of code, operation
-  `:point`, has no edit, so it conflicts with nothing."
+  "What the suggestion `s` is now, as [[status]] says, from `now`, what [[anchor-now]] gives.
+  `now` is not needed with a `decision`. `earlier` are the suggestions its call made before
+  it. A `:point` conflicts with nothing."
   [s decision now earlier]
   (let [edit? #(not= :point (:op %))
         clash (when (and (:at s) (edit? s))
@@ -212,17 +195,14 @@
 
 (defn status
   "What the suggestion `s` is now, as a map with `:status` and its reason.
-  `decision` is the developer's latest `{:decision}` on it, or `nil`. `changes` are all
-  changes of the session. `earlier` are the suggestions the same call made before `s`,
-  which for a review are the points before it. In this order:
+  `decision` is the latest `{:decision}` on it, or `nil`, `changes` all the session's
+  changes, and `earlier` the suggestions its call made before it. In this order:
 
   - `{:status :accepted}` or `{:status :rejected}` when there is a decision
   - `{:status :unplaced}` when it has no `:at`
   - `{:status :stale :by :version}` when a change touched it, naming that change
   - `{:status :conflicting :with id}` when it overlaps an earlier suggestion of its call
-  - `{:status :pending :range r}` otherwise, with where it is now
-
-  See [[status-at]], which takes where the suggestion is now instead of the changes."
+  - `{:status :pending :range r}` otherwise, with where it is now"
   [s decision changes earlier]
   (status-at s decision (when-not decision (anchor-now s changes)) earlier))
 
@@ -245,10 +225,7 @@
   (count (re-find #"^\n{0,2}" s)))
 
 (defn- added
-  "The text that adds `text` at the position `p` of `doc`, with what separates it.
-  A list item added after a list item goes on the next line. Anything else is a paragraph
-  of its own: a blank line comes before it, and a blank line stays between it and what
-  follows, unless only the end of the document follows."
+  "The text that adds `text` at the position `p` of `doc`, as a list item or a paragraph."
   [doc p text]
   (let [before (subs doc 0 p)
         after (subs doc p)
@@ -260,19 +237,13 @@
            (when-not (str/blank? after) (need 2 (newlines after)))))))
 
 (defn- added-code
-  "The code that adds `text` after the range ending at `to`, for a suggestion with `find`.
-  After a whole form, when `find` is blank, it is a form of its own, after a blank line.
-  After code inside a form, it goes on the next line."
+  "The code that adds `text` after the code `find`, or after a whole form when `find` is blank."
   [find text]
   (str (if (str/blank? find) "\n\n" "\n") text))
 
 (defn edit-for
   "The edit `[from to inserted]` that accepts the suggestion `s`, now at `r` in `doc`.
-  A replacement puts its `:text` in place of the range, and a deletion removes the range.
-  An addition puts its `:text` after the range, joined by the `language` of `doc`. In
-  Markdown, the language of a document and the default, a list item after a list item
-  goes on the next line, and anything else is a paragraph of its own, with a blank line
-  before and after. In code, the addition is joined as [[added-code]] says."
+  An addition is joined as the `language` of `doc` writes it, Markdown by default."
   ([doc s r] (edit-for doc s r :markdown))
   ([doc s r language]
    (let [{:keys [op text find]} s
@@ -284,12 +255,8 @@
 
 (defn edits-for
   "The edits that accept the pending suggestions `ready` together in `doc`, as one change.
-  `doc` is in `language`, Markdown by default, which decides how an addition is joined,
-  see [[edit-for]].
-  Each item of `ready` is `{:suggestion s :range r}`, with `r` where `s` is now. The
-  suggestions are taken in document order. One that overlaps a suggestion before it is
-  skipped, so the edits never overlap. Returns `{:edits :ids :skipped}`: the edits in the
-  coordinates before the change, the ids applied, and the ids skipped."
+  Each of `ready` is `{:suggestion s :range r}`, and `language` is as for [[edit-for]].
+  Returns `{:edits :ids :skipped}`, where a suggestion that overlaps an earlier one is skipped."
   ([doc ready] (edits-for doc ready :markdown))
   ([doc ready language]
   (let [ordered (sort-by (comp vec :range) ready)
@@ -304,10 +271,7 @@
     (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last))))
 
 (defn apply-edits
-  "The text `doc` with `edits` made, as [[edits-for]] returns them.
-  Each edit is `[from to inserted]`, in the coordinates of `doc`, in order and not
-  overlapping. The editor makes the same edits in its tab as one change, and a test of
-  BareEdit's checks that the two texts agree."
+  "The text `doc` with `edits` made, each `[from to inserted]` in its coordinates, in order."
   [doc edits]
   (let [[out end] (reduce (fn [[out at] [from to inserted]]
                             [(str out (subs doc at from) inserted) to])

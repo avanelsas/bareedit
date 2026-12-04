@@ -1,8 +1,7 @@
 (ns bare-edit.server
-  "The HTTP and WebSocket server for one project.
-  It serves the editor page and answers requests over one WebSocket, on `127.0.0.1` only.
-  A WebSocket is accepted only from the editor's own page and with the startup token, and
-  no path in a request may lead outside the project."
+  "The HTTP and WebSocket server for one project, on `127.0.0.1` only.
+  A WebSocket is accepted only from the editor's own page with the startup token, and no path
+  in a request may lead outside the project."
   (:require [bare-edit.config :as config]
             [bare-edit.files :as files]
             [bare-edit.folders :as folders]
@@ -24,12 +23,9 @@
 
 (defmulti handle
   "The reply to `req`, a well-formed request, dispatched on its `:op`.
-  `ctx` holds the canonical project `:root` and the startup options, with the settings file
-  at `:config-file`. Each request reads that file anew, see [[settings-now]], so it applies the
-  settings as they are when it runs. An operation that [[bare-edit.spar.protocol/ops]]
-  lists goes to BareSpar, see [[bare-edit.spar.server/handle]], and any other without a
-  method is answered
-  `:unavailable`."
+  `ctx` holds the canonical project `:root` and the startup options. An operation of
+  [[bare-edit.spar.protocol/ops]] goes to BareSpar, and any other without a method is
+  answered `:unavailable`."
   (fn [_ctx req] (:op req)))
 
 (defn- outside
@@ -38,14 +34,12 @@
   (first (remove #(paths/resolve-in root %) rels)))
 
 (defn- getenv
-  "The function that reads an environment variable for the server in `ctx`.
-  It is `:getenv` in `ctx` when tests give one."
+  "The function that reads an environment variable for the server in `ctx`, `:getenv` in tests."
   [ctx]
   (or (:getenv ctx) #(System/getenv %)))
 
 (defn- settings-now
-  "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now.
-  See [[config/check]]."
+  "The checked settings of the settings file named by `:config-file` in `ctx`, as it is now."
   [{:keys [config-file]}]
   (config/check (config/read-file config-file)))
 
@@ -89,7 +83,7 @@
 
 (defn- shown
   "The rules of the folders git ignores that the checked settings `checked` show.
-  They are named under `:files :show`, see [[folders/rule]]."
+  They are named under `:files :show`."
   [checked]
   (folders/rules (:show (:files checked))))
 
@@ -131,9 +125,8 @@
 
 (defn- repl-request!
   "Sends `msg` to the REPL session `kind` for the request `id` from the connection in `ctx`.
-  The reply is `(->reply msgs)` when the REPL is done, as `->reply` folds the nREPL
-  messages. A failure replies with the status and message of [[repl/failure-reply]].
-  Returns `nil`, since the reply comes later."
+  The reply is `(->reply msgs)`, where `->reply` folds nREPL's messages, when the REPL is
+  done. Returns `nil`, since the reply comes later."
   [{:keys [repl reply! channel]} kind id msg ->reply]
   (nrepl/request! repl {:channel channel :kind kind :request-id id} msg
                   (fn [{:keys [msgs failure] :as result}]
@@ -144,11 +137,8 @@
 
 (defn- evaluate
   "Evaluates the request `req` from the connection in `ctx` in the session of its file.
-  `->msg` builds the nREPL message from the request and the session kind. A path outside
-  the project, or a file that is not Clojure or ClojureScript code, is refused. An optional
-  `:timeout`, in milliseconds, interrupts the evaluation when it runs longer, as the
-  interrupt command does. An evaluation that ended by then is not in flight, and nothing
-  happens."
+  `->msg` builds the nREPL message from the request and the session kind. An optional
+  `:timeout`, in milliseconds, interrupts the evaluation when it runs longer."
   [{:keys [repl channel] :as ctx} {:keys [id path timeout] :as req} ->msg]
   (let [kind (p/kind-for path)]
     (cond
@@ -188,11 +178,7 @@
 
 (defn- spar-context
   "The context BareSpar answers the request from the connection in `ctx` with.
-  It holds the page, BareSpar's settings as they are now, the functions that send a
-  reply and an event to the page as messages, BareEdit's rule that keeps a path inside
-  the project, the listing of the project's files, the reading of the environment, and
-  the API address that tests give.
-  See [[bare-edit.spar.server]] for what each one is."
+  See [[bare-edit.spar.server]]."
   [{:keys [root channel reply!] :as ctx}]
   (let [checked (settings-now ctx)]
     {:page     channel
@@ -212,10 +198,8 @@
 
 (defn respond
   "The reply to `text`, one incoming frame, or `nil` when there is nothing to answer now.
-  Text that is not EDN, or a message that is not a map with an integer `:id`, has nothing
-  to answer. A malformed request is answered `:error` with its problems. So is an operation
-  that throws, so no request waits forever. A REPL operation answers later, through
-  `:reply!` in `ctx`. `ctx` is passed on to [[handle]]."
+  A malformed request, or one that throws, is answered `:error`. A REPL operation answers
+  later. `ctx` is passed on to [[handle]]."
   [ctx text]
   (let [msg (p/decode text)]
     (when (and (map? msg) (int? (:id msg)))
@@ -249,8 +233,7 @@
 
 (defn allowed?
   "Whether the WebSocket request `req` may connect, given the server's `:port` and `:token`.
-  It must come from the editor's own page, by its `Origin` header, and carry the startup
-  token in its URL."
+  It must come from the editor's own page and carry the startup token in its URL."
   [{:keys [port token]} {:keys [headers query-string]}]
   (and (= (get headers "origin") (str "http://127.0.0.1:" port))
        (same-token? token (query-param query-string "token"))))
@@ -268,14 +251,13 @@
   (str/escape s {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;" \' "&#39;"}))
 
 (defn page-with-config
-  "The page `html` with the look and feel `config` on its `html` element, as `data-config`.
-  The value is `config` as EDN, so the page can show the user's look before it connects."
+  "The page `html` with the look and feel `config` on its `html` element.
+  It is `data-config`, `config` as EDN."
   [html config]
   (str/replace-first html "<html" (str "<html data-config=\"" (attribute-text (pr-str config)) "\"")))
 
 (defn- static
-  "The response for the file `uri` names under `public/` on the classpath, or `nil`.
-  Responses are never cached, so a rebuilt page always loads."
+  "The response for the file `uri` names under `public/` on the classpath, never cached, or `nil`."
   [uri]
   (let [path (subs uri 1)]
     (when-let [res (and (not (str/includes? path "..")) (io/resource (str "public/" path)))]
@@ -285,8 +267,7 @@
        :body (io/input-stream res)})))
 
 (defn- page-response
-  "The response for the page, `index.html` with the look and feel of the file `config-file`.
-  See [[page-with-config]]. It is never cached, so a changed look loads."
+  "The response for the page, `index.html` with the look and feel of the file `config-file`."
   [config-file]
   {:status 200
    :headers {"Content-Type" (get content-types "html") "Cache-Control" "no-store"}
@@ -297,9 +278,8 @@
 
 (defn pages-after
   "The `pages` value after the event `[kind ch]`, where `kind` is `:open` or `:close`.
-  `ch` is the page's channel. `pages` is `{:open :closes}`: the set of open channels, and
-  how many times the last one closed. That count tells a stop that is still due from one
-  a later close replaced."
+  `ch` is the page's channel. `pages` is `{:open :closes}`: the open channels, and how many
+  times the last one closed."
   [pages [kind ch]]
   (case kind
     :open  (update pages :open conj ch)
@@ -308,8 +288,7 @@
 
 (defn- page-closed!
   "Records that the page on the channel `ch` closed, in the `:pages` atom of `ctx`.
-  When it was the last, `:stopping` in `ctx` is delivered after `:close-wait-ms`, unless a
-  page opened in the meantime."
+  After the last one, `:stopping` is delivered after `:close-wait-ms`, unless a page opened."
   [{:keys [pages close-wait-ms stopping]} ch]
   (let [{:keys [open closes]} (swap! pages pages-after [:close ch])]
     (when (empty? open)
@@ -321,10 +300,7 @@
 
 (defn- ws-handler
   "Accepts the WebSocket request `req` when [[allowed?]] by `ctx`, and answers each frame.
-  Each frame is handled with the channel and a `:reply!` for it in the context. When the
-  connection closes, its evaluations in flight are dropped without being stopped, its
-  calls to the model are stopped, and the server stops if it was the last page, see
-  [[page-closed!]]."
+  When the connection closes, its work is dropped, see [[page-closed!]]."
   [ctx req]
   (if-not (allowed? ctx req)
     {:status 403 :body "Forbidden"}
@@ -340,8 +316,7 @@
 
 (defn- app
   "The Ring handler for the server, which serves the WebSocket and the page's files.
-  `ctx` is a promise of the context, delivered once the port is known. A request that
-  arrives before then waits for it."
+  `ctx` is a promise of the context, delivered once the port is known."
   [ctx]
   (fn [{:keys [uri request-method] :as req}]
     (cond
@@ -354,18 +329,10 @@
 
 (defn start!
   "Starts the server for the project at `:root` in `opts`, on `127.0.0.1` and a free port.
-  `:build` in `opts` is the shadow-cljs build named with `--build`, if any, and
-  `:config-file` the look and feel file, [[config/default-file]] unless given, and
-  `:close-wait-ms` the wait after the last page closes, [[bare-edit.protocol/close-wait-ms]]
-  unless given.
-  Returns the context: `opts` with the canonical `:root`, and `:port`, `:token`, `:repl`,
-  the client for the project's nREPLs, `:spar`, BareSpar's state, see
-  [[bare-edit.spar.server/start]], `:url`, and `:stop`, a function that stops the server
-  and closes the REPL connections. `:assistant-url` and `:getenv` in `opts`, for tests,
-  replace the model's API address and the reading of the environment. Two entries are
-  places, not values: `:pages`, an atom of the open pages that each connection changes as
-  it opens and closes, and `:stopping`, a promise delivered once the last page has closed
-  and none opened in the wait."
+  `opts` may give `:build`, `:config-file`, `:close-wait-ms`, and for tests `:assistant-url`
+  and `:getenv`. Returns the context: `opts` with the canonical `:root`, `:port`, `:token`,
+  `:repl`, `:spar`, `:url`, `:stop`, and the places `:pages`, an atom of the open pages, and
+  `:stopping`, a promise delivered once the last page has closed."
   [{:keys [root] :as opts}]
   (let [ctx    (promise)
         server (hk/run-server (app ctx) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})

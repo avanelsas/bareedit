@@ -1,6 +1,5 @@
 (ns bare-edit.spar.steps-test
-  "Tests the pure rules of BareSpar's steps that read an experiment's code.
-  What the step does is tested as values of the step, in the other test files."
+  "Tests the pure rules of BareSpar's steps that read an experiment's code."
   (:require [bare-edit.spar.steps :as asteps]
             [clojure.test :refer [deftest is testing]]))
 

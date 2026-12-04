@@ -1,8 +1,6 @@
 (ns bare-edit.search
   "Finding text, as pure functions that the editor, the server and the demo share.
-  A query is a map `{:text :case :regexp :word}`: the text to find, whether case matters,
-  whether the text is a regular expression, and whether it matches whole words only. Each
-  line is searched on its own, so a match never runs across lines."
+  A query is `{:text :case :regexp :word}`. Each line is searched on its own."
   (:require [clojure.string :as str]))
 
 (def max-matches
@@ -14,7 +12,6 @@
   200)
 
 (def ^:private special
-  "The characters that have a meaning in a regular expression, in Java and in JavaScript."
   #"[\\^$.|?*+()\[\]{}/]")
 
 (defn- escape
@@ -33,10 +30,8 @@
 
 (defn pattern
   "The compiled pattern of the query `q`, as `{:pattern re}`, or `nil` when its text is empty.
-  A regular expression that does not compile gives `{:problem sentence}` instead. Case is
-  ignored unless `:case` is true, and `:word` puts a word boundary at either end. A
-  regular expression follows the rules of the platform it runs on: Java's on the server
-  and JavaScript's in the browser. The two agree on the common cases."
+  A regular expression that does not compile gives `{:problem sentence}`. It follows the
+  rules of the platform it runs on."
   [{:keys [text case regexp word]}]
   (when (seq text)
     (let [source (cond->> (if regexp text (escape text))
@@ -49,10 +44,8 @@
              {:problem "The regular expression is not valid."})))))
 
 (defn line-ranges
-  "The places in `line` where `re` matches, as `[from to]` pairs, in order.
-  `re` is a pattern of [[pattern]]. A match of no characters is left out. In the browser
-  the search moves `re` through `line` and leaves it at the start again, so `re` can be
-  shared but not used by two searches at once."
+  "The places in `line` where `re`, a pattern of [[pattern]], matches, as `[from to]` pairs.
+  A match of no characters is left out. Two searches must not share `re` at once."
   [re line]
   #?(:clj  (let [m (re-matcher re line)]
              (loop [found []]
@@ -71,12 +64,9 @@
                  found)))))
 
 (defn found
-  "The lines of `files` where `re` matches, at most `limit` of them.
-  `files` is a sequence of `[path text]` pairs, searched in the order given, and `re` is a
-  pattern of [[pattern]]. Returns `{:matches :more}`: `:matches` holds `{:path :line :text}`
-  for each matching line, with its number from 1 and its whole text, and `:more` says
-  whether lines past `limit` were left out. A lazy `files` is read only until the match
-  after `limit`, or a chunk past it when the sequence is chunked."
+  "The lines of `files`, `[path text]` pairs, where `re` matches, at most `limit` of them.
+  Returns `{:matches :more}`: `{:path :line :text}` for each matching line, and whether lines
+  past `limit` were left out. A lazy `files` is read only as far as needed."
   [re files limit]
   (let [hits (for [[path text] files
                    [i line]    (map-indexed vector (str/split-lines text))
@@ -86,17 +76,14 @@
     {:matches (vec kept) :more (boolean (seq more))}))
 
 (defn excerpt
-  "The line `text` of a match as a reply shows it, without its indentation.
-  It is cut to [[max-line-length]] characters."
+  "The line `text` of a match without its indentation, cut to [[max-line-length]] characters."
   [text]
   (let [shown (str/triml text)]
     (subs shown 0 (min max-line-length (count shown)))))
 
 (defn search
   "The reply to the query `q` over `files`, `[path text]` pairs in the order to search them.
-  The lines are those of [[found]], at most [[max-matches]], each shown as an [[excerpt]],
-  which keeps the reply small. An empty query finds nothing. A query whose regular
-  expression does not compile gives `{:problem sentence}`, see [[pattern]]."
+  It gives at most [[max-matches]] lines, each an [[excerpt]], or `{:problem sentence}`."
   [q files]
   (let [{re :pattern problem :problem} (pattern q)]
     (cond problem   {:problem problem}

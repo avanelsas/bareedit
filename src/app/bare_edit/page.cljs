@@ -1,8 +1,7 @@
 (ns bare-edit.page
   "The page, as hiccup, as a pure function of the state and a `dispatch` function.
-  Every handler on the page does one thing: it calls `dispatch` with an event vector, see
-  [[bare-edit.steps/step]]. The page reads nothing else and changes nothing, so a test can
-  render it from a state value and check which event each control sends."
+  Every handler calls `dispatch` with an event vector, so a test can render the page from a
+  state value and check which event each control sends."
   (:require [bare-edit.editor :as editor]
             [bare-edit.keys :as keymap]
             [bare-edit.model :as model]
@@ -21,9 +20,8 @@
 
 (defn- path-dialog
   "The dialog that asks for a path, titled `title`, whose button `label` answers `choice`.
-  It shows the path of `question` and its `problem`, if any, and disables the button while
-  there is one. Typing calls `dispatch` with `[:question-path text]`, and Enter answers
-  like the button. A `note`, when given, shows above the path."
+  It shows the path of `question` and its `problem`, if any, and a `note` above the path when
+  given. Typing calls `dispatch` with `[:question-path text]`."
   ([title label choice question problem dispatch]
    (path-dialog title label choice question problem dispatch nil))
   ([title label choice {:keys [path]} problem dispatch note]
@@ -43,7 +41,7 @@
 
 (defn question-view
   "The dialog for the first open question in the state `s`, or `nil` when there is none.
-  Each button calls `dispatch` with `[:answer choice]`; see [[bare-edit.steps/ask]]."
+  Each button calls `dispatch` with `[:answer choice]`."
   [s dispatch]
   (let [{:keys [kind buffer] :as question} (first (:questions s))
         file   (model/file-name (get-in s [:buffers buffer :path] ""))
@@ -90,13 +88,9 @@
 
 (defn palette-items
   "The items of the open palette in the state `s`, as data for `x-command-palette`.
-  The file palette holds the best paths for the query, in rank order, which the palette
-  shows as given. The command palette holds every command it shows, and filters them itself.
-  Its commands are those with a group, group by group in the order of
-  [[bare-edit.steps/command-groups]], so the palette shows each group's header once; within
-  a group they keep the order of [[bare-edit.steps/commands]]. A command with keys shows
-  them, see [[bare-edit.keys/shortcut]]. A read-only project shows no exploration
-  commands, since an exploration writes its document."
+  The file palette holds the best paths for the query, in rank order. The command palette
+  holds every command that has a group, group by group, with its keys. A read-only project
+  shows no assistant commands."
   [{:keys [palette paths read-only?]}]
   (case (:kind palette)
     :files    (for [p (model/rank-paths paths (:query palette) palette-size)]
@@ -116,12 +110,7 @@
 
 (defn palette-view
   "The open palette for the state `s`, whose choices call `dispatch`, or `nil` when none is open.
-  It is made new on each opening, and when it changes kind, so it starts empty, with its
-  input focused. The file
-  palette shows its items as given, since the editor ranks them. The palette is a view of
-  the state: its own pick and close are refused and sent to `dispatch` instead, so it opens
-  and closes only with the state. Escape reaches the page's key listener, which closes it,
-  so the palette's own Escape is off."
+  It is a view of the state: its own pick and close are sent to `dispatch`."
   [{:keys [palette] :as s} dispatch]
   (when palette
     [:x-command-palette
@@ -150,9 +139,7 @@
 
 (defn- option
   "A checkbox labelled `label` for the option `k` of the find bar's query `q`.
-  A change, by a click on the box or its label or by a key, calls `dispatch` with
-  `[:find-set k checked]`. The box is a view of the state: its own change is refused, so it
-  shows what the state says. `title` is its tooltip, or `nil`."
+  A change calls `dispatch` with `[:find-set k checked]`. `title` is its tooltip, or `nil`."
   [q k label title dispatch]
   [:x-checkbox {:class "option" :title (or title "") :checked (boolean (get q k))
                 :on-x-checkbox-change-request (fn [^js e]
@@ -170,16 +157,13 @@
 
 (defn- position-text
   "The position `at` among `n` of `noun`, from 0, as \"3 of 14\", or [[count-text]] with no `at`.
-  When `more?`, there were more than `n`, and the count says so."
+  `more?` says there were more than `n`."
   [at n noun more?]
   (if at (str (inc at) " of " n (when more? "+")) (count-text n noun more?)))
 
 (defn find-status
   "What the find bar says beside its query in the state `s`.
-  It is the problem with the query when there is one. In the file it says where the
-  selection is among the matches in the active buffer, or how many there are. In the
-  project it says the search is running, or where the selected line is among the lines
-  found. A line counts once, however many matches it holds."
+  It is the query's problem, or where the selection is among the matches, or their count."
   [{:keys [find buffers active pending]}]
   (let [{:keys [scope query results]} find
         found                         (:found results)
@@ -212,8 +196,7 @@
          (when (pos? files) (str " in " files (if (= 1 files) " file" " files"))))))
 
 (defn- marked
-  "The line `text` with the matches of `re` in `mark` elements, or as it is for no `re`.
-  `re` is a pattern of [[bare-edit.search/pattern]]."
+  "The line `text` with the matches of `re` in `mark` elements, or as it is for no `re`."
   [re text]
   (if re
     (let [ranges (search/line-ranges re text)
@@ -225,9 +208,7 @@
 
 (defn- hits-view
   "The matches in `results`, a search of the project for the query `q`, grouped by file.
-  A file's header shows its name, its folder and its number of matches, and a click on it
-  folds its matches or shows them again. A click on a match opens it. The clicks call
-  `dispatch`."
+  Clicks on a file's header and on a match call `dispatch`."
   [q {:keys [found folded] :as results} dispatch]
   (let [at (steps/selected-index results)
         re (:pattern (search/pattern q))]
@@ -249,8 +230,7 @@
 
 (defn- query-keys
   "The handler of keys in the find bar's query field, which calls `dispatch`.
-  A key of [[bare-edit.steps/find-keys]] goes to the find bar as `[:find-key key shift?]`,
-  and the field does not act on it."
+  A key of [[bare-edit.steps/find-keys]] goes to the find bar as `[:find-key key shift?]`."
   [dispatch]
   (fn [^js e]
     (when (steps/find-keys (.-key e))
@@ -259,12 +239,7 @@
 
 (defn find-bar
   "The find bar for the state `s`, whose controls call `dispatch`, or `nil` when it is closed.
-  The first row holds the query, where the selection is among the matches, the previous
-  and next buttons and the close button. The second holds the query's options. In the file
-  a third row replaces matches. In the project a summary and the matches follow, grouped by
-  file, see [[hits-view]]. Where to search is chosen by the command that opens the bar, so
-  the bar only names it. The query field waits for a pause in typing before it searches
-  the project. See [[bare-edit.steps/find-defaults]]."
+  See [[bare-edit.steps/find-defaults]]."
   [{:keys [find] :as s} dispatch]
   (when find
     (let [{:keys [scope query replacement results]} find
@@ -332,9 +307,7 @@
     :out  "Output"))
 
 (def ^:private path-index
-  "The index of the path list given, see [[bare-edit.model/path-index]].
-  It keeps its last answer and gives it again for the same path list, which changes only
-  when files come or go, so a render does not group thousands of paths again."
+  "The index of the path list given, see [[bare-edit.model/path-index]], kept for the same list."
   (let [last-answer (atom nil)]
     (fn [paths]
       (let [[seen grouped] @last-answer]
@@ -346,10 +319,7 @@
 
 (defn- linked
   "The text `text` with each source location in it that names a file of `paths` as a link.
-  The locations are looked up in the index of `paths`, see [[path-index]]. A click on a
-  link calls `dispatch` with `[:open-location path line]`. A location that names no
-  project file, or several, stays text, see [[bare-edit.model/source-pieces]] and
-  [[bare-edit.model/definition]]."
+  A click on a link calls `dispatch` with `[:open-location path line]`."
   [text paths dispatch]
   (for [piece (model/source-pieces text)]
     (if-let [path (and (map? piece)
@@ -360,10 +330,8 @@
       (if (map? piece) (:text piece) piece))))
 
 (defn- entry-body
-  "The body of the results entry `entry`, whose controls call `dispatch`.
-  Output comes first, then the value, the docs or the message. Long text is folded, see
-  [[folded]], unless `expanded?`, with a button that shows it all. A source location in the
-  output that names a file of `paths` is a link to it, see [[linked]]."
+  "The body of the results entry `entry` for the project's `paths`, whose controls call `dispatch`.
+  Long text is folded, see [[folded]], unless `expanded?`."
   [{:keys [id kind status out err value message info sym]} expanded? paths dispatch]
   (let [[out out-cut?]     (folded out expanded?)
         [value value-cut?] (folded value expanded?)
@@ -391,9 +359,8 @@
 
 (defn entry-view
   "The results entry `entry`, shown in full when `expanded?`, whose controls call `dispatch`.
-  Its header shows the status mark and the heading, and a click on it calls `dispatch` with
-  `[:jump-to id]` when the entry has code to go to. `paths` are the project's paths, for the
-  links in its output."
+  A click on its header calls `dispatch` with `[:jump-to id]` when it has code to go to.
+  `paths` are the project's paths, for the links in its output."
   [{:keys [id status path] :as entry} expanded? paths dispatch]
   [:div {:class "entry"}
    [:div (if path
@@ -425,8 +392,7 @@
 
 (defn tab-view
   "The tab of the buffer `b`, with its [[tab-label]] and a button that closes it.
-  A click on the button calls `dispatch` with `[:close-tab id]` and goes no further, so
-  the tab is not selected first."
+  A click on the button calls `dispatch` with `[:close-tab id]`, and does not select the tab."
   [{:keys [id path] :as b} dispatch]
   [:x-tab {:value (str id) :variant "underline" :size "sm"}
    [:span {:class "tab-name"} (tab-label b)]
@@ -453,8 +419,7 @@
 
 (def repl-states
   "What the status bar shows for the last status heard from a REPL: its words and its tone.
-  `nil` is a REPL that has not been used. An evaluation that failed or was interrupted
-  still had a REPL that answered, so it is ready."
+  `nil` is a REPL that has not been used."
   {nil          {:words "not used yet"  :tone "idle"}
    :running     {:words "busy"          :tone "busy"}
    :ok          {:words "ready"         :tone "ok"}
@@ -464,12 +429,7 @@
    :unavailable {:words "unavailable"   :tone "bad"}})
 
 (defn status-bar
-  "The bar under the panes for the state `s`, whose palette button calls `dispatch`.
-  On the left it shows the project's name, `read-only` when the project cannot be changed,
-  the connection and the last thing heard from
-  the REPL of each session kind, see [[repl-states]], with its message as a tooltip. On the
-  right it shows the active file's session kind, the cursor's line and column, and a button
-  that opens the command palette."
+  "The bar under the panes for the state `s`, whose palette button calls `dispatch`."
   [{:keys [project read-only? conn repl buffers active]} dispatch]
   (let [{:keys [path state]} (get buffers active)
         [line col]           (some-> state editor/cursor-position)]
@@ -493,9 +453,7 @@
       "Commands"]]))
 
 (def tree-json
-  "Returns the `x-tree` items for the path list `paths`, as JSON.
-  The items are derived from the paths, so they are not stored in the state. The last
-  result is kept, since the list rarely changes between renders."
+  "Returns the `x-tree` items for the path list `paths`, as JSON, kept for the same list."
   (let [last-result (atom [nil "[]"])]
     (fn [paths]
       (let [[k v] @last-result]
@@ -507,37 +465,30 @@
 
 (defn root-font-size
   "The font size of the page's root for the look and feel `config`, as CSS.
-  The whole interface is sized in `rem`, so this one size scales it, and each part keeps
-  its size relative to the others. It is `:ui-font-size` in pixels, or `\"\"` for the
-  browser's default."
+  It is `:ui-font-size` in pixels, or `\"\"` for the browser's default. The interface is sized
+  in `rem`, so this one size scales it."
   [{:keys [ui-font-size]}]
   (if ui-font-size (str ui-font-size "px") ""))
 
 (defn font-style
   "The inline style that gives an element the code fonts of the look and feel `config`.
-  It sets `--x-font-family-mono` when `config` names a font, and always sets
-  `--x-font-size-base`: `:font-size` in pixels, or else `medium`, the browser's default
-  size. Code then keeps its size when [[root-font-size]] scales the interface. It goes on
-  the editor and the results column, not on the `x-theme`, because `--x-font-size-base`
-  sizes much of the interface."
+  It sets `--x-font-family-mono` when `config` names a font, and `--x-font-size-base` to
+  `:font-size` in pixels, or else `medium`."
   [{:keys [font-family font-size]}]
   (str (when font-family (str "--x-font-family-mono:" font-family ";"))
        "--x-font-size-base:" (if font-size (str font-size "px") "medium") ";"))
 
 (defn ruler-style
   "The inline style that places the editor's guide line for the look and feel `config`.
-  It sets `--ruler` to the guide's column in `ch`: `:ruler`, or the default of
-  [[bare-edit.protocol/ruler-columns]]. With `:ruler false` it is empty, and no line shows."
+  It sets `--ruler` to `:ruler`, or the default of [[bare-edit.protocol/ruler-columns]], in
+  `ch`. With `:ruler false` it is empty."
   [{:keys [ruler]}]
   (let [column (if (nil? ruler) (:default p/ruler-columns) ruler)]
     (if column (str "--ruler:" column "ch;") "")))
 
 (defn syntax-style
   "The CSS that sets the theme's syntax colours to the look and feel's `syntax` overrides.
-  `syntax` holds a map of token to colour for each mode, `:light` and `:dark`. Each mode's
-  colours apply only in that mode, so a colour set for one never shows in the other, and a
-  token without an override keeps the preset's colour. The rule is on the app, the
-  `x-theme` itself, so it wins over the preset's own values."
+  `syntax` holds a map of token to colour for each mode, `:light` and `:dark`."
   [{:keys [light dark]}]
   (let [rule (fn [mode colours]
                (when (seq colours)
@@ -549,14 +500,8 @@
 
 (defn page
   "The page, as hiccup, for the state `s`, whose controls call `dispatch` with events.
-  It reads the `:paths`, `:expanded`, `:tabs`, `:buffers`, `:active`, `:conn`,
-  `:questions`, `:palette`, `:results`, `:results-open?`, `:config` and `:spar` of `s`, and what
-  [[status-bar]] and [[find-bar]] read. Until the
-  look and feel arrives, the `x-theme` uses its own preset. The results column is always
-  on the page, so the editor never moves; when closed, its pane takes no room. The same
-  holds for the assistant pane under the editor, which shows while a session is open
-  and not minimized, with its bar below it while a session is open, see
-  [[bare-edit.spar.pane]]."
+  The results column and the assistant pane are always on the page, so the editor never
+  moves, and each takes no room while it is closed."
   [{:keys [tabs buffers active paths expanded conn results-open? config spar] :as s} dispatch]
   (let [active-b   (get buffers active)
         fonts      (font-style config)

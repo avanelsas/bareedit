@@ -1,45 +1,29 @@
 (ns bare-edit.spar.talk
-  "What follows from the facts of an exploration session, as pure functions.
-  The session is one map of facts that are added once and never changed:
+  "What follows from the facts of a session, as pure functions.
+  A session is one map of facts, each added once, never changed, and holding `:t`, its
+  place in the session. A session starts as [[empty-session]]. Its lists:
 
-  - `:changes`, the changes to the document, see [[bare-edit.spar.anchors]]
-  - `:reads`, `{:t :op :path}` for each `read` and `forget` of a file
-  - `:talk`, the turns: `{:t :role :call :text}` for the developer, and
-    `{:t :role :call :move :text :suggestion}` for the assistant
-  - `:notes`, `{:t :text :kind}` for each line BareSpar writes in the pane
-  - `:calls`, `{:t :id :recipe :version :document :files :from}` for each call to the
-    model, with `:from` the id of the first talk call whose turns it sent, its own id
-    when it sent no earlier one
-  - `:replies`, one for each call that ended: `{:t :call :asked :answered :model :usage
-    :stop-reason :stopped}`, with `:asked` the newest turn as the server sent it,
-    `{:role :user :texts}`, and `:answered` the reply, `{:role :assistant :text
-    :provider-data}`, both in the shape a request sends them, with `:provider-data`
-    what only the server reads, such as the content blocks exactly as returned. `:model`
-    is the model that answered, when the provider names it. `:usage` maps each kind of
-    token to its count. It holds `:problem` when the reply could not be used.
-    `:stop-reason` is `:end`, `:limit` or `nil`, and `:stopped` says the developer stopped
-    the call. A call that failed has `{:t :call :error}` only
-  - `:suggestions`, the suggestions in the order they arrived
-  - `:decisions`, `{:t :suggestion :decision :version}` for each accept or reject
-  - `:reviews`, `{:t :id :call :checks :principles}` for each review that ended, with
-    `:checks` the readiness of a review of the whole document, `{:check :holds}` for each
-    check, and `:principles` how it stands against each design principle,
-    `{:principle :state :note}`, both empty for a review of the changes. Its scope is on its call, and its points are the
-    suggestions its call made, see [[points-of]]
+  - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :op :path}`
+  - `:talk`, `{:t :role :call :text}`, with `:move` and `:suggestion` for the assistant
+  - `:notes`, `{:t :kind}` and the values the kind names
+  - `:calls`, `{:t :id :recipe :version :document :files :from}`, where `:from` is the
+    first talk call whose turns it sent
+  - `:replies`, `{:t :call :asked :answered :model :usage :stop-reason :stopped}`, with
+    `:problem` when it could not be used, or `{:t :call :error}` for a failed call
+  - `:suggestions`, `:decisions`, `{:t :suggestion :decision :version}`, and `:reviews`,
+    `{:t :id :call :checks :principles}`
 
-  Every fact holds `:t`, its place in the session. Nothing here is stored: a mode, the
-  running call, the cut, the current files, the usage and the latest review are all
-  computed. A session starts as [[empty-session]]."
+  The running call, the cut, the files read, the usage and the latest review are computed,
+  never stored."
   (:require [bare-edit.spar.anchors :as anchors]
             [clojure.string :as str]))
 
 (def empty-session
-  "A session with no facts yet: every key of a session, each with an empty list."
+  "A session with no facts yet, each of its lists empty."
   {:changes [] :reads [] :talk [] :notes [] :calls [] :replies []
    :suggestions [] :decisions [] :reviews [] :threads [] :levels [] :lost [] :evaluations [] :runs []})
 
 (def ^:private fact-keys
-  "The keys of a session that hold facts, taken from [[empty-session]]."
   (vec (keys empty-session)))
 
 (defn next-t
@@ -53,8 +37,7 @@
   (or (:version (peek (:changes session))) 0))
 
 (def ^:private changes-by-file
-  "The changes of a session by the file they name, by the list of changes they come from.
-  A list of changes is a value, so each is grouped once, however many suggestions ask."
+  "The changes of a session grouped by file, kept for each list of changes."
   #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
 
 (def result-limit
@@ -71,8 +54,7 @@
 
 (defn changes-of
   "The changes of the file `file` in `session`, in order.
-  A change names the file it was made in as `:file`, so suggestions in one file follow
-  only its changes. The session's document is `:document`."
+  The session's document is `:document`."
   [session file]
   (let [changes (:changes session)
         by-file (or (.get ^java.util.Map changes-by-file changes)
@@ -96,8 +78,7 @@
       call)))
 
 (defn files-now
-  "The paths the model reads now, from the `read` and `forget` facts in `reads`.
-  They are in the order of their latest read."
+  "The paths the model reads now, from the `read` and `forget` facts in `reads`, by latest read."
   [reads]
   (reduce (fn [paths {:keys [op path]}]
             (cond-> (filterv #(not= path %) paths)
@@ -111,19 +92,15 @@
   (last (:reviews session)))
 
 (defn points-of
-  "The ids of the suggestions that the call `call-id` made in `session`, in order.
-  For a review or an exit check, these are its points."
+  "The ids of the suggestions that the call `call-id` made in `session`, in order."
   [session call-id]
   (vec (for [s (:suggestions session) :when (= call-id (:call s))] (:id s))))
 
 (def roles
-  "What each role of a call is, by role. The keys:
-
-  - `:sends-talk?`, whether its calls send the talk before their newest turn
-  - `:source`, the source of the suggestions its calls make
-  - `:points?`, whether it answers with points, which the pane shows all at once
-  - `:waiting`, the words that say a call runs: `:pane` in the transcript while nothing
-    has arrived yet, and `:bar` in the bar for as long as the call runs"
+  "What each role of a call is, by role.
+  `:sends-talk?` says whether its calls send the earlier talk, `:source` is the source of
+  its suggestions, `:points?` whether it answers with points, and `:waiting` the words
+  that say it runs, in the `:pane` and the `:bar`."
   {:talk       {:sends-talk? true  :source :move       :points? false
                 :waiting {:pane "Thinking …"                        :bar "thinking"}}
    :review     {:sends-talk? false :source :review     :points? true
@@ -143,8 +120,7 @@
   (get-in roles [role :points?] false))
 
 (defn latest-points
-  "The latest call in `session` that answers with points, see [[points?]], or `nil`.
-  A call that failed is left out. `yes all` and `no all` answer its points."
+  "The latest call in `session` that answers with points and did not fail, or `nil`."
   [session]
   (last (filter #(and (points? (:recipe %))
                       (not (:error (reply-of session (:id %)))))
@@ -158,18 +134,13 @@
   (last (filter #(= id (:suggestion %)) (:decisions session))))
 
 (def ^:private anchors-seen
-  "Where each suggestion's anchor was after the changes seen last, by the suggestion.
-  Each entry is `[n last-change answer]`: the number of changes seen, the last of them,
-  and [[bare-edit.spar.anchors/anchor-now]]'s answer for them. The changes of a
-  session only grow, so the next answer follows only the changes after those. The map
-  lets go of a suggestion once nothing else holds it."
+  "The last anchor found for each suggestion, as `[n last-change answer]`.
+  `n` is the number of changes it followed, and `last-change` the last of them."
   #?(:cljs (js/WeakMap.) :clj (java.util.WeakHashMap.)))
 
 (defn anchor-of
-  "Where the suggestion `s` is in its file now, in `session`, following new changes.
-  The answer is the one [[bare-edit.spar.anchors/anchor-now]] gives, but only the
-  changes not seen yet are followed. An answer kept from earlier is used only when the changes it saw still begin the
-  session's changes, so a different list of changes is followed from the start."
+  "Where the suggestion `s` is in its file now, in `session`.
+  It is what [[bare-edit.spar.anchors/anchor-now]] gives, following only new changes."
   [session s]
   (let [changes (changes-of session (:file s))
         n (count changes)
@@ -185,12 +156,8 @@
     answer))
 
 (defn suggestion-status
-  "The status of the suggestion `s` in `session`, see [[bare-edit.spar.anchors/status]].
-  The points that can conflict with `s` are those its call made before it. They are known
-  as soon as `s` arrives, before the review it belongs to has ended. Where it is now comes
-  from [[anchor-of]], which follows only the changes it has not seen. A suggestion the
-  session lost, in `:lost`, could not be followed, so it is stale, and has no place. An
-  experiment, operation `:run`, has no place in the text: it is pending until answered."
+  "The status of the suggestion `s` in `session`, see [[bare-edit.spar.anchors/status-at]].
+  A suggestion in `:lost` is stale, and an experiment is pending until it is answered."
   [session s]
   (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
         decision (decision-of session (:id s))
@@ -202,7 +169,7 @@
 
 (defn pending
   "The pending suggestions of `session`, each as `{:suggestion s :range r}`.
-  The range is where the suggestion is now."
+  `r` is where it is now."
   [session]
   (for [s (:suggestions session)
         :let [st (suggestion-status session s)]
@@ -210,7 +177,6 @@
     {:suggestion s :range (:range st)}))
 
 (defn- latest-assistant
-  "The latest assistant turn in `session`, or `nil`."
   [session]
   (last (filter #(= :assistant (:role %)) (:talk session))))
 
@@ -225,8 +191,7 @@
   (some->> (latest-assistant session) :suggestion (suggestion session)))
 
 (defn latest-pending
-  "The id of the pending suggestion made by the latest reply in `session`, or `nil`.
-  A bare yes or no answers this suggestion, and nothing else."
+  "The id of the pending suggestion made by the latest reply in `session`, or `nil`."
   [session]
   (when-let [s (latest-suggestion session)]
     (when (= :pending (:status (suggestion-status session s)))
@@ -239,15 +204,13 @@
                             (:suggestions session) (:reviews session)))))
 
 (defn input-context
-  "What the moment allows a typed line to mean in `session`.
-  The result is the context that [[bare-edit.spar.input/interpret]] takes."
+  "The moment of `session`, as [[bare-edit.spar.input/interpret]] takes it."
   [session]
   {:latest (latest-pending session)
    :exit-question? (= :exit-question (:kind (latest-fact session)))})
 
 (defn last-result
-  "What became of the suggestion of the latest reply in `session`, as `{:id :status}`.
-  The next message tells the model this. Returns `nil` when that reply made no suggestion."
+  "What became of the suggestion of the latest reply in `session`, as `{:id :status}`, or `nil`."
   [session]
   (when-let [s (latest-suggestion session)]
     {:id (:id s) :status (:status (suggestion-status session s))}))
@@ -255,39 +218,31 @@
 ;; ── The talk sent to the model ─────────────────────────────────────────
 
 (defn usable?
-  "Whether the reply `reply` can be used: it is there, did not fail, and has no `:problem`.
-  A reply has a problem when it does not fit its schema, or when the API reported an error
-  while it arrived."
+  "Whether the reply `reply` can be used: it is there, did not fail, and has no `:problem`."
   [reply]
   (and (some? reply) (nil? (:error reply)) (nil? (:problem reply))))
 
 (defn talk-calls
-  "The calls of the talk recipe in `session` that ended with a reply that is [[usable?]].
-  A failed call is left out, because the model never saw it answered. So is a call whose
-  reply has a problem, because sending it again would show the model a broken answer as
-  its own. They come in order."
+  "The talk calls in `session` whose reply is [[usable?]], in order."
   [session]
   (filter (fn [call]
             (and (= :talk (:recipe call)) (usable? (reply-of session (:id call)))))
           (:calls session)))
 
 (defn- index-of
-  "The index in `calls` of the call with the id `id`, or 0 when it is not there."
+  "The index in `calls` of the call `id`, or 0 when it is not there."
   [calls id]
   (or (first (keep-indexed #(when (= id (:id %2)) %1) calls)) 0))
 
 (defn input-tokens
-  "All input tokens of `usage`, read from the cache or not.
-  Every kind of token other than `:output` is input, whatever kinds the provider reports."
+  "All input tokens of `usage`: every kind of token other than `:output`."
   [usage]
   (reduce + (vals (dissoc usage :output))))
 
 (defn next-from
-  "The cut for the new talk call with the id `id` in `session`.
-  The cut is the id of the first talk call whose turns the new call sends: `id` itself
-  when there is no earlier call. It stays where the last talk call had it while that
-  call's input was at most `limit` tokens. Past that, it moves forward by a quarter of the
-  calls after it, at least one, and always keeps the last call."
+  "The cut for the new talk call `id` in `session`: the first talk call whose turns it sends.
+  It is `id` with no earlier call. It stays while the last call's input was at most `limit`
+  tokens, and else moves on by a quarter of the calls after it, keeping the last."
   [session limit id]
   (let [calls (vec (talk-calls session))
         last-call (peek calls)]
@@ -300,44 +255,34 @@
                           (min (dec k) (+ from (max 1 (quot (- k from) 4)))))))))))
 
 (defn same-past?
-  "Whether the past of a reply is the same in a request.
+  "Whether a reply's past is the same in a request: the same system prompt and first call.
   `made` is `{:prompt :from}` of the call that made the reply, and `request` the same of
-  the new request: the system prompt, and the id of the first talk call sent. A reply's
-  provider data, such as its thinking, may be bound to the system prompt and every turn
-  before it, and the provider may refuse it once that past changed. Since a turn always
-  becomes the same message, that past is the same exactly when the prompt and the first
-  call are."
+  the new request."
   [made request]
   (and (= (:prompt made) (:prompt request))
        (= (:from made) (:from request))))
 
 (defn same-model?
   "Whether a reply's provider data was made by the model a request asks for.
-  `made` holds the `:provider` name of the call that made the reply and the `:model` that
-  answered, and `request` the `:provider` name and the `:model` of the new request.
-  Provider data is bound to the provider and the model that made it. A reply whose model
-  is not known, or that a fallback model answered, never matches."
+  `made` and `request` each hold a `:provider` name and a `:model`. A reply whose model is
+  not known never matches."
   [made request]
   (and (= (:provider made) (:provider request))
        (some? (:model made))
        (= (:model made) (:model request))))
 
 (defn finished?
-  "Whether the reply `reply` ended by itself, not stopped and not cut off at the limit.
-  The provider data of a reply that did not finish may be incomplete, so it is never sent
-  again."
+  "Whether the reply `reply` ended by itself, not stopped and not cut off at the limit."
   [reply]
   (and (not (:stopped reply))
        (not= :limit (:stop-reason reply))))
 
 (defn earlier-turns
   "The earlier turns of a request in `session`, as they were sent and returned.
-  `request` is `{:prompt :from :provider :model}`, see [[same-past?]] and [[same-model?]],
-  and `prompt-of` gives the system prompt of a recipe. For each talk call from the one
-  with the id `:from` on: its reply's `:asked`, `{:role :user :texts}`, then its
-  `:answered`, `{:role :assistant :text :provider-data}`, as they are. The provider data is
-  left out unless the reply [[finished?]], and [[same-past?]] and [[same-model?]] say yes.
-  When `:from` names the new call itself, there are no earlier turns."
+  `request` is `{:prompt :from :provider :model}`, and `prompt-of` gives a recipe's system
+  prompt. Each talk call from `:from` on gives its reply's `:asked` and `:answered`. The
+  provider data is kept only when the reply [[finished?]], with [[same-past?]] and
+  [[same-model?]]."
   [session request prompt-of]
   (mapcat (fn [call]
             (let [reply (reply-of session (:id call))
@@ -352,16 +297,13 @@
 ;; ── Usage and cost ─────────────────────────────────────────────────────
 
 (defn usage
-  "The usage of the whole session in `session`: the sum of the usage of every reply.
-  A usage maps each kind of token to its count, and the kinds are those the provider
-  reports."
+  "The usage of `session`, the sum of every reply's: each kind of token to its count."
   [session]
   (apply merge-with + {} (map :usage (:replies session))))
 
 (defn cost
-  "The cost in dollars of `usage` at `prices`, or `nil` when there are no prices.
-  `prices` maps kinds of token to dollars per million tokens, and a kind it lacks costs
-  nothing."
+  "The cost in dollars of `usage` at `prices`, or `nil` without prices.
+  `prices` maps kinds of token to dollars per million tokens."
   [usage prices]
   (when prices
     (/ (reduce + (map (fn [[kind n]] (* n (get prices kind 0))) usage))
@@ -369,10 +311,8 @@
 
 (defn- prices-for
   "The prices in the provider entry `provider` for the model `model` that answered.
-  They are the prices of `model`, or else those of the model the entry asked for when
-  `model` is that name and a suffix after `-`, since an API may name the dated snapshot it
-  served, as `gpt-5-2025-08-07` for `gpt-5`. Another model that answered in its place has
-  no prices here, so it is never priced as the one asked for."
+  A dated snapshot, such as `gpt-5-2025-08-07`, has the prices of the model asked for,
+  `gpt-5`. Any other model has none."
   [provider model]
   (let [{asked :model prices :prices} provider]
     (or (get prices model)
@@ -380,11 +320,8 @@
           (get prices asked)))))
 
 (defn spent
-  "What the session `session` cost, each reply at the prices its call carried.
-  A reply is priced for the model that answered it, see [[prices-for]]. Returns
-  `{:dollars :partial?}`, where `:partial?` says some usage is not in `:dollars`: a reply
-  whose model has no prices, or tokens of a kind its prices lack. Returns `nil` when no
-  reply has prices."
+  "What `session` cost, as `{:dollars :partial?}`, or `nil` when no reply has prices.
+  `:partial?` says some usage had no prices."
   [session]
   (let [calls (into {} (map (juxt :id identity)) (:calls session))
         priced (for [{:keys [call model usage]} (:replies session)
@@ -400,9 +337,8 @@
 ;; ── Exit ───────────────────────────────────────────────────────────────
 
 (defn exit-outcome
-  "What ending the session in `session` needs, after the exit check.
-  Returns `:close` when no suggestion is pending, or `{:pending n :new k}` with the number
-  pending and how many of them the latest exit check made."
+  "What ending `session` needs after the exit check: `:close`, or `{:pending n :new k}`.
+  `n` suggestions are pending, `k` of them from the latest exit check."
   [session]
   (let [ps (map :suggestion (pending session))
         checks (filter #(= :exit-check (:source %)) (:suggestions session))

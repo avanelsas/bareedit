@@ -1,6 +1,5 @@
 (ns bare-edit.clojure-mode-test
-  "Checks that clojure-mode, which comes as ClojureScript source, builds as plain functions.
-  Its commands and formatter must be callable from our own code."
+  "Checks that clojure-mode's commands and formatter, built from its source, are callable."
   (:require [clojure.test :refer [deftest is]]
             [nextjournal.clojure-mode :as cm-clj]
             [nextjournal.clojure-mode.commands :as commands]

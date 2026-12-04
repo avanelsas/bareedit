@@ -1,9 +1,7 @@
 (ns bare-edit.spar.pane
-  "BareSpar's pane and its bar, as hiccup, from the session and how the pane shows.
-  The transcript is a pure function of the session's facts: [[transcript]] merges them by
-  `:t` into rows, and each row has a view. The pane holds no state of its own. How it
-  shows, the draft and the folds are in `:pane` of BareSpar's value, which the page state
-  holds under `:spar`, see [[layout]]."
+  "BareSpar's pane and its bar, as hiccup made from BareSpar's value.
+  The pane holds no state: its draft, folds and place are in the value's `:pane`. Its
+  controls are the events they send, as data, which BareEdit's page dispatches."
   (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
@@ -22,8 +20,7 @@
   (vec (for [s (:suggestions a) :when (and (= call-id (:call s)) (= :move (:source s)))] (:id s))))
 
 (defn- cut-row
-  "The row of the cut line in the session `a`, or `nil` when every turn is still sent.
-  The line goes just before the developer's turn of the first talk call that is sent."
+  "The row of the cut line in the session `a`, or `nil` when every turn is still sent."
   [a]
   (let [talk-calls (filter #(= :talk (:recipe %)) (:calls a))
         from (:from (last talk-calls))]
@@ -39,36 +36,21 @@
 
 (defn via-text
   "Who answered the call `call`, as words: the model, the call's options and where it went.
-  The model is the one that answered, from `reply`, or the one the call asked for while it
-  runs. The options show as their values, as they are, in the order of their keys, so the
-  same entry always reads the same. Returns `nil` for a call with no provider entry."
+  The model is the one in `reply`, or the one asked for while it runs. Returns `nil` for a
+  call with no provider entry."
   [call reply]
   (when-let [{:keys [model options url]} (:provider call)]
     (str/join " · " (concat [(or (:model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
 
 (defn transcript
-  "The rows of the transcript of the session `a`, in the order of their `:t`. A row is:
+  "The rows of the transcript of the session `a`, in order. Each row holds its `:t` and its kind:
 
   - `{:row :said :text}`, the developer's message
-  - `{:row :reply :call :move :text :suggestions :stopped? :via}`, a reply that ended, with
-    the ids of the suggestions its move made, and who answered it, see [[via-text]]
-  - `{:row :reply :call :move :text :suggestions :streaming? true :follows?}`, the reply
-    that arrives now, from the call's scratch, where `:follows?` says a suggestion is
-    on its way
-  - `{:row :points :call :recipe :scope :files :since :ids :checks :principles :running? :stopped?}`,
-    a call that answers with points, with the ids of its points so far, and `:via`. `:checks` is the
-    readiness of a review of the whole document, every check of the kind, see
-    [[bare-edit.spar.documents/readiness]], and `:principles` how it stands against every
-    design principle, see [[bare-edit.spar.principles/scorecard]]. `:since` is the id of the review a review of the
-    changes follows, and `:latest?` says it is the one `yes all` answers. A call that failed shows only its note.
-  - `{:row :note :note}`, a note of BareSpar
-  - `{:row :cut}`, the line above which turns are no longer sent
-
-  Every row holds the `:t` it is placed by. A reply, running or ended, is placed by its
-  call, with `:order` 1, so it comes right after the message that started it, and what
-  arrived while it ran comes after it. The cut line is placed by the turn it comes before,
-  with `:order` -1 to come first. The rows are
-  sorted by `[t order]`, where `order` is 0 unless a row says otherwise."
+  - `{:row :reply :call :move :text :suggestions :stopped? :via}`, with `:streaming?` and
+    `:follows?` while it arrives
+  - `{:row :points :call :recipe :scope :lens :about :since :ids :checks :principles
+    :running? :stopped? :via :latest?}`, a call that answers with points
+  - `{:row :note :note}`, and `{:row :cut}`, the line above which turns are no longer sent"
   [a]
   (let [running (talk/running a)
         stopped? #(:stopped (talk/reply-of a %))
@@ -128,20 +110,16 @@
   4)
 
 (def ^:private op-words
-  "The words before the section's name, or the file's, in a suggestion line, by operation."
   {:add "Add to" :replace "Replace in" :delete "Delete in" :point "At" :run "Experiment on"})
 
 (def warning-words
-  "How an experiment's warning reads, by its keyword.
-  See [[bare-edit.spar.steps/warnings]]."
+  "How an experiment's warning reads, by its keyword, see [[bare-edit.spar.steps/warnings]]."
   {:bang "call a function with side effects (!)" :write "write a file" :read "read a file"
    :network "reach the network" :env "read the environment" :shell "run a program"
    :eval "evaluate code it builds" :delete "delete something" :def "define something"})
 
 (def ^:private answer-words
-  "What a suggestion line shows on its right, by its operation and its status.
-  A pending suggestion not listed here shows `(yes/no)`, and any other its status, see
-  [[status-words]]."
+  "What a suggestion line shows on its right, by its operation and status, where it differs."
   {[:point :pending]  "(advice or no)"
    [:point :stale]    "changed"
    [:point :rejected] "dismissed"
@@ -150,13 +128,10 @@
    [:run :rejected]   "skipped"})
 
 (def ^:private status-words
-  "What a suggestion line shows on its right for each status other than pending."
   {:accepted "accepted" :rejected "rejected" :stale "stale" :conflicting "conflict" :unplaced "not placed"})
 
 (defn- markdown-view
-  "The Markdown text `text`, coloured by `highlight`, in an element of `tag` and `class`.
-  `highlight` is the editor's highlighter, see [[pane-view]]. `more` are children that
-  follow the text."
+  "The Markdown text `text`, coloured by `highlight`, in a `tag` of `class`, then `more`."
   [highlight tag class text & more]
   (into [tag {:class class}
          (for [[piece cls] (highlight text :markdown)]
@@ -173,14 +148,9 @@
      cut?]))
 
 (defn suggestion-view
-  "The line of the suggestion `s` in the session `a`, with the whole change under it.
-  It names the section the change is in, or in code the file, and the design principle it
-  serves when it names one.
-  An add shows its new text, a replace the old text struck through and then the new text,
-  and a delete the old text struck through. An experiment shows what it finds out, its
-  `:why`: its code shows in the dialog that opens on yes, see [[experiment-dialog]]. Long
-  text is folded unless `unfolded?`. A click on the id sends `[:spar/goto id]`, and on the
-  fold `[:spar/unfold id]`."
+  "The line of the suggestion `s` in the session `a`, with its change under it.
+  Long text is folded unless `unfolded?`. An experiment shows what it finds out, and its
+  code only in the [[experiment-dialog]]."
   [a {:keys [id op section file find text why] :as s} unfolded?]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
@@ -202,9 +172,8 @@
         (if unfolded? "Show less" "Show all")])]))
 
 (defn marks
-  "What the file `path` shows of each open suggestion in it, from BareSpar's value `spar`, as data.
-  The session's document shows the marks of `:document`, so they follow it when it is
-  renamed, see [[bare-edit.spar.session/marks]]. Without a session there are none."
+  "The marks of the open suggestions in the file `path`, from BareSpar's value `spar`.
+  See [[bare-edit.spar.session/marks]]."
   [spar path]
   (if-let [a (:session spar)]
     (session/marks a (if (= path (:path a)) :document path))
@@ -212,11 +181,8 @@
 
 (defn experiment-dialog
   "The dialog that shows the whole code of the experiment `id`, before it runs.
-  The experiment is a suggestion of the session in BareSpar's value `spar`. The dialog
-  says what the experiment finds out, names its file and its warnings, and says that it
-  runs with the developer's rights. `answer` is the event that carries the choice, which
-  is added to it last: Run sends `:run`, and Cancel, Escape and a click outside send
-  `:cancel`, and the experiment stays pending."
+  The experiment is a suggestion of the session in BareSpar's value `spar`. `answer` is
+  the event its choice is added to: `:run`, or `:cancel`, also on Escape or a click outside."
   [spar id answer]
   (let [{:keys [file text why warnings]} (talk/suggestion (:session spar) id)]
     [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (conj answer :cancel)}
@@ -233,9 +199,7 @@
 
 (defn- request-view
   "The request body of the call `call`, as indented JSON, from `last-sent`, `{:call :body}`.
-  It is folded to [[fold-lines]] lines unless `unfolded?`, and a click on the fold sends
-  `[:spar/unfold [:request call]]`. Only the latest request is kept, so for an earlier
-  call it says so instead."
+  It is folded unless `unfolded?`. Only the latest request is kept."
   [last-sent call unfolded?]
   (if (= call (:call last-sent))
     (let [[view cut?] (folded-text "request" (js/JSON.stringify (clj->js (:body last-sent)) nil 2) unfolded?)]
@@ -260,10 +224,8 @@
        (str n (if (= 1 n) " point" " points"))])))
 
 (defn verdict-text
-  "The verdict over the readiness `checks` and the [[principles/scorecard]] `scores`, as a sentence.
-  A check that does not hold and a principle with a concern are open. A principle bent
-  on purpose, with its reason in the document, is the developer's decision and is not.
-  The verdict is computed from them, so it cannot disagree with them."
+  "The verdict over the readiness `checks` and the principles' `scores`, as a sentence.
+  A check that does not hold and a principle with a concern are open. One bent on purpose is not."
   [checks scores]
   (let [checks-open (count (remove :holds checks))
         principles-open (count (filter principles/open? scores))
@@ -275,13 +237,10 @@
       (str "Not done yet: " (str/join " and " open) (if (= 1 (+ checks-open principles-open)) " is" " are") " open."))))
 
 (def ^:private state-marks
-  "The mark of each state of a principle in a scorecard."
   {:holds "✓ " :bent "◇ " :concern "○ "})
 
 (defn- readiness-view
-  "The readiness of a review of the whole document, then its verdict.
-  It shows the `checks`, each with ✓ or ○, and the `scores` of the principles, each with
-  ✓, ◇ when bent on purpose, or ○, followed by its note."
+  "The readiness `checks` and the principles' `scores` of a review, then its verdict."
   [checks scores]
   [:div {:class "readiness"}
    [:div {:class "move"} "READY?"]
@@ -294,12 +253,8 @@
    [:div {:class "verdict"} (verdict-text checks scores)]])
 
 (defn points-view
-  "The view of the points row `r` of the session `a`: a review or an exit check, all at once.
-  A header names it and counts its points. Each point shows its label, its sentence and
-  its suggestion line. When it is the latest such row and has ended with points still
-  pending, a footer names the answers. A review of the whole document ends with its
-  readiness checks, its principles and their verdict, see [[readiness-view]]. The suggestions use the
-  pane's `unfolded` ids, and the points' text is coloured by `highlight`, see [[pane-view]]."
+  "The view of the points row `r` of the session `a`: its header, its points, and its answers.
+  `unfolded` are the pane's open folds, and `highlight` colours the points' text."
   [a unfolded highlight {:keys [ids checks principles running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :id identity)) (:suggestions a))
@@ -325,18 +280,14 @@
           (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending))))])]))
 
 (defn- asks-view
-  "The entries of the lens with the key `k`, each its name and what it asks of the code.
-  They are the entries the prompt lists, see [[bare-edit.spar.lenses/lenses]]."
+  "The entries of the lens `k`, each its name and what it asks of the code."
   [k]
   [:div {:class "asks"}
    (for [{:keys [name asks]} (:asks (lenses/lens k))]
      [:div {:class "ask"} [:span {:class "ask-name"} name] [:span {:class "ask-text"} (str " " asks ".")]])])
 
 (defn- principles-view
-  "The design principles as they read at the stage `stage`, then the practices of that stage.
-  Each principle shows its name, what it means, and the sign to watch for at that stage,
-  from the same data the prompts open with, see [[bare-edit.spar.principles/block]].
-  The practices are those of [[bare-edit.spar.lenses/practices]]."
+  "The design principles as they read at the stage `stage`, then the practices of that stage."
   [stage]
   (let [practices (lenses/practices stage)]
     [:div {:class "asks"}
@@ -349,7 +300,7 @@
        [:div {:class "muted"} (str "Practices: " (str/join ", " practices) ".")])]))
 
 (defn- lenses-view
-  "The lenses, each with what is typed to review through it, then what the lens `k` asks."
+  "The lenses, each with what is typed to choose it, then what the lens `k` asks."
   [k]
   [:div {:class "lenses"}
    (for [{:keys [lens word title]} lenses/lenses]
@@ -359,8 +310,8 @@
    (asks-view k)])
 
 (defn- row-view
-  "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` ids.
-  Its text is coloured by `highlight`, see [[pane-view]]."
+  "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` folds.
+  `highlight` colours its text."
   [a unfolded highlight {:keys [row] :as r}]
   (case row
     :said  [:div {:class "said"} [:span {:class "prompt"} "> "] (:text r)]
@@ -407,27 +358,19 @@
   5)
 
 (defn input-keys
-  "The keys of the input box while the session `a` is open, as bindings, data.
-  `Enter` sends the box's text, and `Shift-Enter` adds a line. `Esc` stops a running
-  reply, and is bound only while one runs. `↑` in an empty box brings back the last
-  message. Each binding is `{:key :event}`, with `:shift?` when the Shift key must be
-  down or up, `:empty?` when the box must be empty, and `:value?` when the box's text
-  goes with the event, added last. BareEdit's page matches them in the keydown, see
-  [[pane-view]]."
+  "The keys of the input box while the session `a` is open, as bindings.
+  `Enter` sends, `↑` in an empty box recalls, and `Esc` stops a running reply. Each binding
+  is as [[bare-edit.handlers]] reads it."
   [a]
   (cond-> [{:key "Enter" :shift? false :event [:spar/submit] :value? true}
            {:key "ArrowUp" :empty? true :event [:spar/recall]}]
     (talk/running a) (conj {:key "Escape" :event [:spar/stop]})))
 
 (defn awaiting
-  "What the session `a` waits for the developer to answer, as data, or `nil`.
-  In this order: the question at exit, `{:kind :exit :count n}` with the number of open
-  suggestions; the suggestion of the latest reply, `{:kind :suggestion :id :op :section}`,
-  or in code its `:file` in place of `:section`;
-  or the open points of the latest review or exit check that has ended,
-  `{:kind :points :ids}`, or `{:kind :code-points :ids}` when they are points of a review of
-  code, which have no edit. It is what a typed answer would answer now, see
-  [[bare-edit.spar.talk/input-context]]."
+  "What the session `a` waits for the developer to answer, or `nil`.
+  In this order: `{:kind :exit :count n}`, the question at exit, `{:kind :suggestion :id
+  :op :section :file}`, the latest reply's suggestion, or `{:kind :points :ids}`, or
+  `:code-points`, the open points of the latest review or exit check."
   [a]
   (let [{:keys [latest exit-question?]} (talk/input-context a)
         pending (talk/pending a)
@@ -446,7 +389,7 @@
                           :ids (vec open-points)})))
 
 (defn awaiting-text
-  "The words of what the pane waits for, `waiting`, see [[awaiting]]."
+  "The words of what the pane waits for, as [[awaiting]] gives it."
   [{:keys [kind id op section file ids] n :count}]
   (case kind
     :suggestion (str "#" id " " (op-words op) " " (or section file)
@@ -461,7 +404,7 @@
                      " open: type discard to exit anyway, or answer them first")))
 
 (def ^:private placeholders
-  "The input box's placeholder, by what the pane waits for, see [[awaiting]]."
+  "The input box's placeholder, by the kind of what the pane waits for."
   {nil         "Type to talk"
    :suggestion "yes or no, or type to talk"
    :points     "yes all, no all, or yes and numbers"
@@ -469,25 +412,17 @@
    :exit       "discard, or an answer"})
 
 (defn layout
-  "Where BareSpar's value `spar` puts the pane and its bar on the page, as data.
-  Returns `{:bar? :open? :position}`. The bar shows while a session is open, the pane
-  while a session is open and not minimized, and `:position` is the height it was
-  dragged to."
+  "Where BareSpar's value puts the pane and its bar, as `{:bar? :open? :position}`.
+  It reads the `:session` and the `:pane`."
   [{:keys [session pane]}]
   {:bar?     (some? session)
    :open?    (boolean (and session (not (:minimized? pane))))
    :position (:position pane)})
 
 (defn pane-view
-  "The pane for BareSpar's value: the transcript, a waiting message, and the input box.
-  It reads the session `:session` and, of `:pane`, the draft `:draft` and the folds
-  `:unfolded`.
-  Right above the input box, a line says what the pane waits for you to answer, see
-  [[awaiting]], and the placeholder follows it.
-  Its controls are the events they send, data, and BareEdit's page dispatches them. The
-  input box sends its text as `[:spar/draft text]`, and its keys are [[input-keys]]. Its
-  text is coloured by `highlight`, the editor's highlighter, which takes a text and a
-  language and gives `[piece class]` pairs, so the pane needs no function of the editor."
+  "The pane for BareSpar's value: the transcript, what it waits for, and the input box.
+  It reads the `:session` and the `:pane`'s `:draft` and `:unfolded`. `highlight` takes a
+  text and a language and gives `[piece class]` pairs."
   [{a :session {:keys [draft unfolded]} :pane} highlight]
   (let [waiting (awaiting a)]
     [:div {:class "spar"}
@@ -520,12 +455,8 @@
     (str "~$" (quot cents 100) "." (when (< rest-cents 10) "0") rest-cents)))
 
 (defn cost-text
-  "The cost line of the bar for `usage`, the session's usage, and `spent`, what it cost.
-  It names the tokens read and written, such as `48k in, 6k out`, and the cost, such as
-  `~$0.41`, followed by `(partial)` when some usage had no prices. Every kind of token
-  other than `:output` counts as in, see [[bare-edit.spar.talk/input-tokens]].
-  Without `spent`, when no reply had prices, it names the tokens only. See
-  [[bare-edit.spar.talk/spent]]."
+  "The cost line for the session's `usage` and what it cost, `spent`.
+  It reads such as `48k in, 6k out · ~$0.41`, or names the tokens only without `spent`."
   [usage spent]
   (let [in (talk/input-tokens usage)
         out (get usage :output 0)]
@@ -534,14 +465,9 @@
            (str " · " (dollars-text (:dollars spent)) (when (:partial? spent) " (partial)"))))))
 
 (defn bar-view
-  "The bar under the pane for BareSpar's value, the same when the pane is open or minimized.
-  It reads the session `:session` and whether `:pane` is `:minimized?`.
-  On the left the assistant's name, with the level of the current thread for an assistant
-  whose chat climbs levels, and the document's path, or the file of the current thread,
-  which opens its tab. A spinner shows while a call runs.
-  On the right the pending count lists the
-  pending suggestions, the cost line says what the session used, see [[cost-text]], and
-  the button minimizes or restores the pane. Its controls are the events they send."
+  "The bar under the pane for BareSpar's value, open or minimized.
+  It names the assistant, its level and its file, shows a running call, the pending count
+  and the cost, and minimizes or restores the pane. It reads the `:session` and the `:pane`."
   [{a :session {:keys [minimized?]} :pane}]
   (let [n (count (talk/pending a))]
     [:div {:class "spar-bar"}
