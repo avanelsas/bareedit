@@ -37,6 +37,12 @@
 
 (deftest no-docstring-needed (is true))"))))
 
+(deftest a-private-var-needs-no-docstring
+  (is (= [] (problems "(ns a \"A.\") (defn- f [x] x) (def ^:private y 1)")))
+  (is (= ["no docstring"] (problems "(ns a \"A.\") (defn f [x] x)")))
+  (is (= ["argument `x` is not named in backticks"]
+         (problems "(ns a \"A.\") (defn- f \"Does it.\" [x] x)"))))
+
 (deftest each-problem-is-found
   (is (= ["no docstring"] (problems "(ns a)")))
   (is (= ["no docstring"] (problems "(ns a \"A.\") (def x \"just a value\")")))

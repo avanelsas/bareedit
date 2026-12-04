@@ -1,6 +1,6 @@
 (ns bare-edit.docstrings
   "Checks the docstrings of Clojure source files against `.claude/rules/docstrings.md`.
-  It covers the rules a program can check: every definition has a docstring, its first
+  It covers the rules a program can check: every public definition has a docstring, its first
   line is one capitalized sentence within 100 columns, it has no leading or trailing
   whitespace, continuation lines line up with the opening quote, every positional argument
   is named in backticks, and nothing refers to the spec or design documents. Whether a
@@ -10,7 +10,8 @@
             [rewrite-clj.zip :as z]))
 
 (def checked-forms
-  "The definition forms that must have a docstring. `deftest` is exempt."
+  "The definition forms whose docstrings are checked. `deftest` is exempt.
+  A private one needs no docstring, see [[private?]]."
   #{"ns" "def" "defn" "defn-" "defmulti" "defonce" "defmacro" "defprotocol"})
 
 (def max-column
@@ -73,6 +74,13 @@
                (cond-> found
                  bad? (conj (str "continuation line indented " indent ", want " column ": " text))))))))
 
+(defn- private?
+  "Whether a definition of the form `head`, with its name at `name-loc`, is private.
+  It is a `defn-`, or its name has `:private` metadata."
+  [head name-loc]
+  (boolean (or (= "defn-" head)
+               (and (= :meta (z/tag name-loc)) (:private (meta (z/sexpr name-loc)))))))
+
 (defn- definition-problems
   "The problems with the definition at `loc`, whose name is `head`, as sentences."
   [loc head]
@@ -81,8 +89,14 @@
         doc      (if doc-loc
                    (z/sexpr doc-loc)
                    (when (= :meta (z/tag name-loc)) (:doc (meta (z/sexpr name-loc)))))]
-    (if-not (string? doc)
+    (cond
+      (and (nil? doc) (private? head name-loc))
+      []
+
+      (not (string? doc))
       ["no docstring"]
+
+      :else
       (let [first-line (str/trim (first (str/split-lines doc)))
             raw        (some-> doc-loc z/string)
             [_ col]    (some-> doc-loc z/position)]

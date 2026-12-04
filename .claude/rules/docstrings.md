@@ -9,14 +9,26 @@ paths:
 
 Every docstring in this project follows the documentation section of the Clojure Style Guide (https://guide.clojure.style/#documentation). Apply these rules whenever you write or change a definition, and check the docstrings of any file you edit.
 
-Run `bb docstrings` after changing Clojure code. It checks what a program can: a docstring is present, the first line is one sentence, indentation and whitespace, arguments in backticks, and outside references. It exits with 1 on any problem, so CI can run it too. Whether a docstring says what the code does still needs a careful read of the code.
+Run `bb docstrings` after changing Clojure code. It checks what a program can: a public var has a docstring, the first line is one sentence, indentation and whitespace, arguments in backticks, and outside references. It exits with 1 on any problem, so CI can run it too. Whether a docstring says what the code does still needs a careful read of the code.
 
 ## What gets a docstring
 
-- Every `ns`, and every `def`, `defn`, `defn-`, `defmulti`, `defonce`, `defmacro` and `defprotocol`, public or private, in `src` and `test`. Only `deftest` is exempt, since its name and `testing` strings describe it.
+- Every `ns`, and every public `def`, `defn`, `defmulti`, `defonce`, `defmacro` and `defprotocol`, in `src` and `test`. `deftest` is exempt, since its name and `testing` strings describe it.
+- A private var, a `defn-` or a var marked `^:private`, may have a docstring but needs none. Give it one when its name and arguments do not say what it does. When it has one, the rules below apply.
 - `defmethod` cannot take a docstring. Its `defmulti` documents what the methods do.
 - Use the docstring itself, not `:doc` metadata, wherever the form takes one. A comment above or beside a definition that describes the var belongs in its docstring instead.
 - `defonce` takes no docstring (its only arguments are a name and a value), so it gets `:doc` metadata, as in `(defonce ^{:doc "Docstring."} name value)`. The rules below apply to that string as well.
+
+## What it says
+
+A docstring says what the var does for its caller, in few lines.
+
+- Say what it returns or does, name each argument, and give the shape of what goes in or comes out when the names do not make it plain.
+- Keep it short: a first line that stands on its own, and most often one to three lines after it. Go further only when the contract itself is long.
+- Leave out how it works. The code says that, and a narration of it goes stale when the code changes.
+- Leave out why it is designed so. A reason every reader of the namespace needs goes once in the namespace's docstring, and any other reason in `docs/`.
+- Leave out catalogues. A list of every event, effect or kind belongs beside the data that defines them, or once in the namespace's docstring.
+- Leave out what other vars do. Link them with `[[name]]` instead of repeating their docstrings.
 
 ## Where it goes
 
