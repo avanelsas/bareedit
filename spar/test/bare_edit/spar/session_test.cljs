@@ -3,75 +3,44 @@
   Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]]."
   (:require [bare-edit.spar.documents :as documents]
             [bare-edit.spar.drive :as d]
+            [bare-edit.spar.scenes :as s :refer [asked]]
             [bare-edit.spar.steps :as steps]
             [bare-edit.spar.talk :as talk]
+            [bare-edit.spar.threads :as threads]
             [clojure.test :refer [deftest is testing]]))
-
-(defn- command
-  "The event of BareSpar's command `id`, which starts or exits `kind`, as the key `k` says."
-  [id k kind]
-  [:spar/command {:id id k kind}])
-
-(def ^:private start-exploration
-  "The event of Start exploration assistant."
-  (command :spar/start-exploration :start :exploration))
 
 (def ^:private exit-exploration
   "The event of Exit exploration assistant."
-  (command :spar/exit-exploration :exit :exploration))
+  (s/command :spar/exit-exploration {:exit :exploration}))
+
+(def ^:private exit-coding
+  "The event of Exit coding assistant."
+  (s/command :spar/exit-coding {:exit :coding}))
 
 (def ^:private template
   "The text of a new exploration."
   (documents/markdown :exploration))
 
-(def ^:private nothing-open
-  "A project with a note and no tab open, the server connected and its settings in."
-  (d/context (d/view {:open {} :paths ["notes/idea.md"]})))
-
-(defn- asked
-  "The question of the first `[:ask …]` among the effects of `ctx`."
-  [ctx]
-  (second (first (d/effects-of ctx :ask))))
-
-(defn- started
-  "An exploration started on its default path, with nothing open before."
-  []
-  (let [c (d/run nothing-open start-exploration)]
-    (d/run c [:spar/answered (asked c) :start])))
-
-(def ^:private idea
-  "A suggestion that adds the developer's idea to its section, as the model writes it."
-  {:section "The idea as first stated" :op "add" :find "" :text "\"Flashcards from my notes.\""})
-
-(def ^:private talk-reply
-  "A reply that restates and suggests [[idea]]."
-  {:move "restate" :text "So you want cards." :suggestion idea})
-
 (def ^:private thinking
   "The provider's own data of an answer with thinking, which only the model that wrote it reads."
   {:content [{:type "thinking" :thinking "" :signature "sig"} {:type "text" :text "{}"}]})
-
-(defn- suggested
-  "An exploration whose first reply suggests [[idea]]."
-  []
-  (d/talked (started) "Hi" talk-reply))
 
 ;; ── A. Starting and ending ─────────────────────────────────────────────
 
 (deftest a-new-document-is-asked-for
   (testing "with no document of the kind open, its path is asked for, from the default, in Markdown"
     (is (= {:kind :spar/new-document :assistant :exploration :path "docs/exploration.md" :language :markdown}
-           (asked (d/run nothing-open start-exploration)))))
+           (asked (d/run s/nothing-open s/start-exploration)))))
   (testing "a document of another kind in the open tab is not continued, and is named, so the dialog can say why"
     (let [c (d/context (d/view {:open {"docs/spec.md" (documents/markdown :spec)} :active ["docs/spec.md" 0]}))]
-      (is (= "docs/spec.md" (:passed-over (asked (d/run c start-exploration)))))))
+      (is (= "docs/spec.md" (:passed-over (asked (d/run c s/start-exploration)))))))
   (testing "a document of the kind a new one starts from, in the open tab, is kept as where it starts"
     (let [c (d/context (d/view {:open {"docs/exploration.md" template} :active ["docs/exploration.md" 0]}))]
       (is (= "docs/exploration.md"
-             (:starts-from (asked (d/run c (command :spar/start-spec :start :spec)))))))))
+             (:starts-from (asked (d/run c (s/command :spar/start-spec {:start :spec})))))))))
 
 (deftest starting-a-new-document
-  (let [c (started)]
+  (let [c (s/started)]
     (testing "Start creates the document from the template, and the session is on it"
       (is (= [[:create-document "docs/exploration.md" :markdown template]] (d/effects-of c :create-document)))
       (is (= {:kind :exploration :path "docs/exploration.md"} (select-keys (d/session c) [:kind :path]))))
@@ -80,14 +49,14 @@
       (is (= [:focus] (last (:fx c))))
       (is (nil? (d/request-of c :spar/call)))))
   (testing "Cancel changes nothing"
-    (let [c (d/run nothing-open start-exploration)
+    (let [c (d/run s/nothing-open s/start-exploration)
           c2 (d/run c [:spar/answered (asked c) :cancel])]
       (is (= (:spar c) (:spar c2)))
       (is (empty? (:fx c2))))))
 
 (deftest continuing-a-document
   (let [c (d/context (d/view {:open {"docs/old.md" template} :active ["docs/old.md" 0]}))
-        c2 (d/run c start-exploration)
+        c2 (d/run c s/start-exploration)
         call (d/request-of c2 :spar/call)]
     (testing "a document of the kind in the open tab is continued at once, and asks nothing"
       (is (empty? (d/effects-of c2 :ask)))
@@ -97,13 +66,13 @@
       (is (= steps/continue-words (get-in call [:parts :text])))
       (is (= steps/continue-words (:text (first (:talk (d/session c2))))))))
   (testing "the privacy note is said once per page, not again for a later session"
-    (let [ended (d/run (started) exit-exploration)
-          again (d/run ended start-exploration)]
+    (let [ended (d/run (s/started) exit-exploration)
+          again (d/run ended s/start-exploration)]
       (is (= [:continuing] (d/notes again))))))
 
 (deftest a-spec-starts-from-an-exploration
   (let [c (d/context (d/view {:open {"docs/exploration.md" template} :active ["docs/exploration.md" 0]}))
-        asked-c (d/run c (command :spar/start-spec :start :spec))
+        asked-c (d/run c (s/command :spar/start-spec {:start :spec}))
         c2 (d/run asked-c [:spar/answered (asked asked-c) :start])
         req (d/request-of c2 :spar/call)]
     (testing "the model reads the exploration, and one call proposes the skeleton"
@@ -119,7 +88,7 @@
         (is (= :skeleton (:source (last (:suggestions (d/session c3))))))
         (is (d/includes? c4 "docs/spec.md" "## Purpose\n\nCards from marks.\n")))))
   (testing "from nothing, it starts empty, in the spec's own words, and sends nothing"
-    (let [c (d/run nothing-open (command :spar/start-spec :start :spec))
+    (let [c (d/run s/nothing-open (s/command :spar/start-spec {:start :spec}))
           c2 (d/run c [:spar/answered (asked c) :start])]
       (is (= [[:create-document "docs/spec.md" :markdown (documents/markdown :spec)]] (d/effects-of c2 :create-document)))
       (is (= [:privacy :spec-opening :starting-empty] (d/notes c2)))
@@ -127,35 +96,35 @@
 
 (deftest the-coding-assistant-starts-at-once
   (let [c (d/run (d/context (d/view {:open {"src/a.clj" "(def a 1)"} :active ["src/a.clj" 0]}))
-                 (command :spar/start-coding :start :coding))]
+                 (s/command :spar/start-coding {:start :coding}))]
     (is (empty? (d/effects-of c :ask)))
     (is (= {:kind :coding :path nil} (select-keys (d/session c) [:kind :path])))
     (is (= :coding-opening (:kind (d/last-note c))))))
 
 (deftest one-session-at-a-time
-  (let [c (started)]
+  (let [c (s/started)]
     (testing "a start while a session is open is a toast that names how to end it"
-      (let [c2 (d/run c (command :spar/start-spec :start :spec))]
+      (let [c2 (d/run c (s/command :spar/start-spec {:start :spec}))]
         (is (= (:spar c) (:spar c2)))
         (is (= [[:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]]
                (d/effects-of c2 :toast)))))
     (testing "the exit of another assistant does not end it"
-      (let [c2 (d/run c (command :spar/exit-spec :exit :spec))]
+      (let [c2 (d/run c (s/command :spar/exit-spec {:exit :spec}))]
         (is (some? (d/session c2)))
         (is (seq (d/effects-of c2 :toast)))))))
 
 (deftest exiting-with-nothing-open
-  (let [c (d/run (started) exit-exploration)]
+  (let [c (d/run (s/started) exit-exploration)]
     (testing "the session ends, its document is saved, and its experiment questions are withdrawn"
       (is (nil? (d/session c)))
       (is (some #{[:save "docs/exploration.md"]} (:fx c)))
       (is (some #{[:withdraw :spar/experiment]} (:fx c)))
       (is (nil? (d/request-of c :spar/call)))))
   (testing "a reply that runs keeps the session open"
-    (is (some? (d/session (d/run (started) [:spar/send "Hi"] exit-exploration))))))
+    (is (some? (d/session (d/run (s/started) [:spar/send "Hi"] exit-exploration))))))
 
 (deftest exiting-after-a-talk
-  (let [c (d/run (d/talked (suggested) "yes" {:move "ask" :text "Who?"} thinking) exit-exploration)
+  (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"} thinking) exit-exploration)
         req (d/request-of c :spar/call)
         check {:why "From the chat" :point "A decision."
                :edit {:section "Decisions" :op "add" :find "" :text "- Cards from marked parts."}}]
@@ -180,10 +149,16 @@
     (testing "a failed exit check does not keep the session open"
       (is (nil? (d/session (d/run c (d/reply-to req :error {:message "The service is busy."}))))))))
 
+(deftest exiting-the-coding-assistant
+  (testing "it ends at once after a talk, with no check, since there is no document"
+    (let [c (d/run (d/talked (s/coding) "How?" {:text "Which keys?"}) exit-coding)]
+      (is (nil? (d/session c)))
+      (is (nil? (d/request-of c :spar/call))))))
+
 ;; ── B. Talk ────────────────────────────────────────────────────────────
 
 (deftest a-message-sends-a-call
-  (let [c (d/run (started) [:spar/send "I want flashcards."])
+  (let [c (d/run (s/started) [:spar/send "I want flashcards."])
         req (d/request-of c :spar/call)
         a (d/session c)]
     (testing "the call names its assistant and role, and sends the talk and the document from the view"
@@ -195,11 +170,11 @@
       (is (= (:call req) (:id (talk/running a))))
       (is (= (inc (:call req)) (get-in c [:spar :next-call])))))
   (testing "the files pointed to go with the call"
-    (let [c (d/run (started) [:spar/send "read notes/idea.md"] [:spar/send "Hi"])]
+    (let [c (d/run (s/started) [:spar/send "read notes/idea.md"] [:spar/send "Hi"])]
       (is (= ["notes/idea.md"] (get-in (d/request-of c :spar/call) [:parts :read :files]))))))
 
 (deftest a-reply-ends-a-call
-  (let [c (suggested)
+  (let [c (s/suggested)
         a (d/session c)
         turn (last (:talk a))]
     (testing "its move, text and suggestion make the assistant's turn, and the call ends"
@@ -217,7 +192,7 @@
         (is (= {:id 1 :status :pending} (get-in req [:parts :result])))))))
 
 (deftest what-arrives-while-a-reply-runs
-  (let [c (d/run (started) [:spar/send "Hi"])
+  (let [c (d/run (s/started) [:spar/send "Hi"])
         call (:call (d/request-of c :spar/call))
         c2 (d/run c (d/event call :spar/move {:move "ask"})
                   (d/event call :spar/text {:text "Who "})
@@ -227,14 +202,14 @@
     (testing "an event of another call changes nothing"
       (is (= (:spar c) (:spar (d/run c (d/event 999 :spar/text {:text "x"}))))))
     (testing "a suggestion that cannot be placed is kept, with a note that says why"
-      (let [c3 (d/talked (started) "Hi" {:move "ask" :text "?" :suggestion {:section "The problem" :op "replace"
+      (let [c3 (d/talked (s/started) "Hi" {:move "ask" :text "?" :suggestion {:section "The problem" :op "replace"
                                                                             :find "nowhere" :text "x"}})]
         (is (nil? (:at (first (:suggestions (d/session c3))))))
         (is (= {:kind :unplaced :section "The problem" :find "nowhere" :reason :not-found :count 0}
                (d/last-note c3)))))))
 
 (deftest a-message-waits-for-the-reply
-  (let [c (d/run (started) [:spar/send "First"])
+  (let [c (d/run (s/started) [:spar/send "First"])
         req (d/request-of c :spar/call)
         c2 (d/run c [:spar/send "Second"])]
     (testing "nothing is sent while the reply runs, and the message waits"
@@ -246,7 +221,7 @@
         (is (nil? (:queued (d/session c3))))))))
 
 (deftest no-call-without-what-it-needs
-  (let [c (started)]
+  (let [c (s/started)]
     (testing "with the document closed, a note says so"
       (is (= {:kind :closed :path "docs/exploration.md" :for :talk}
              (d/last-note (d/run (assoc-in c [:view :open] {}) [:spar/send "Hi"])))))
@@ -257,7 +232,7 @@
       (is (nil? (d/request-of (d/run (assoc-in c [:view :open] {}) [:spar/send "Hi"]) :spar/call))))))
 
 (deftest a-call-that-fails
-  (let [c (d/run (started) [:spar/send "Hi"])
+  (let [c (d/run (s/started) [:spar/send "Hi"])
         req (d/request-of c :spar/call)]
     (testing "an error ends the call as a fact, with a note"
       (let [a (d/session (d/run c (d/reply-to req :error {:message "The service is busy."})))]
@@ -282,19 +257,98 @@
         (is (:error (last (:replies a))))))))
 
 (deftest stopping-a-reply
-  (let [c (d/run (started) [:spar/send "Hi"])
+  (let [c (d/run (s/started) [:spar/send "Hi"])
         call (:call (d/request-of c :spar/call))]
     (is (= {:op :spar/stop :call call} (d/request-of (d/run c [:spar/stop]) :spar/stop)))
     (testing "with no reply running, nothing is sent"
-      (is (empty? (d/requests (d/run (started) [:spar/stop])))))))
+      (is (empty? (d/requests (d/run (s/started) [:spar/stop])))))))
 
 (deftest settings-that-arrive-are-kept
   (is (= {:provider "x"} (get-in (d/run (d/context {} (d/view {})) [:spar/settings {:provider "x"}]) [:spar :settings]))))
 
+;; ── B. Talk in a coding session ───────────────────────────────────────
+
+(deftest a-question-is-about-the-form-at-the-cursor
+  (let [c (d/run (s/coding) [:spar/send "How should this merge nested maps?"])
+        req (d/request-of c :spar/call)
+        a (d/session c)]
+    (testing "a thread starts about the function, at Direction, and a note says so"
+      (is (= "merge-settings" (get-in a [:threads 0 :scope :name])))
+      (is (some #(= {:kind :new-thread :name "merge-settings" :path s/settings-path} (dissoc % :t)) (:notes a))))
+    (testing "the call sends the form with its lines, the level, and the file as the view holds it"
+      (is (= [:coding :talk] [(:assistant req) (:recipe req)]))
+      (is (= {:path s/settings-path :lines [3 5] :name "merge-settings"
+              :text "(defn merge-settings\n  [defaults user]\n  (merge defaults user))"}
+             (get-in req [:parts :focus])))
+      (is (= "Direction" (get-in req [:parts :level])))
+      (is (= {:source s/settings-path :files []} (get-in req [:parts :read])))
+      (is (= s/code (get-in req [:parts :buffers s/settings-path]))))))
+
+(deftest threads-and-levels
+  (let [c (d/run (d/talked (s/coding) "How?" {:text "Which keys?"}) [:spar/send "more"] [:spar/send "more"])]
+    (testing "more climbs one level, and the next call goes at it"
+      (is (= {:kind :level :level :shape} (d/last-note c)))
+      (is (= "Shape" (get-in (d/request-of (d/run c [:spar/send "And then?"]) :spar/call) [:parts :level]))))
+    (testing "less goes back down, and past Direction a note says it is there"
+      (is (= {:kind :level-end :level :direction}
+             (d/last-note (d/run c [:spar/send "less"] [:spar/send "less"] [:spar/send "less"])))))
+    (testing "a question about the same function goes on in its thread, at its level"
+      (let [a (d/session (d/run (d/at c "[defaults user]") [:spar/send "Here?"]))]
+        (is (= 1 (count (:threads a))))
+        (is (= :shape (threads/level a 1)))))
+    (testing "a question about another function starts a new thread, at Direction"
+      (let [c2 (d/run (d/at c "(slurp path)") [:spar/send "And this one?"])]
+        (is (= "load-settings" (:name (:scope (threads/current (d/session c2))))))
+        (is (= "Direction" (get-in (d/request-of c2 :spar/call) [:parts :level])))))
+    (testing "new starts a new thread in the same place"
+      (let [a (d/session (d/run c [:spar/send "new"]))]
+        (is (= 2 (count (:threads a))))
+        (is (= :direction (threads/level a 2))))))
+  (testing "in a document's session, more is talk"
+    (is (= "more" (get-in (d/request-of (d/run (s/started) [:spar/send "more"]) :spar/call) [:parts :text])))))
+
+(deftest each-question-is-about-the-code-as-it-is-now
+  (let [c (-> (d/talked (s/coding) "How?" {:text "Which keys?"})
+              (d/edited s/settings-path "(merge defaults user)" "(merge-with merge defaults user)")
+              (d/at "(merge-with")
+              (d/run [:spar/send "And now?"]))
+        a (d/session c)]
+    (testing "the thread goes on, since it is still about merge-settings"
+      (is (= 1 (count (:threads a)))))
+    (testing "the call sends the function as it is now, and the turn keeps that scope"
+      (is (= (get-in (d/request-of c :spar/call) [:parts :focus :text]) (get-in (last (:talk a)) [:scope :text])))
+      (is (re-find #"merge-with" (get-in (last (:talk a)) [:scope :text]))))))
+
+(deftest an-answer-at-code-is-a-suggestion-in-the-file
+  (let [c (s/written)
+        sugg (last (:suggestions (d/session c)))]
+    (testing "the call goes at Code, and keeps a copy of the file, which a call below Code does not"
+      (is (= :code (:level (last (:calls (d/session c))))))
+      (is (some? (:code (last (:calls (d/session c))))))
+      (is (nil? (:code (last (:calls (d/session (d/run (s/coding) [:spar/send "How?"]))))))))
+    (testing "the edit is a suggestion in the file, placed within the form asked about, and nothing is written"
+      (is (= {:file s/settings-path :op :replace} (select-keys sugg [:file :op])))
+      (is (= "(merge defaults user)" (apply subs s/code (:at sugg))))
+      (is (= s/code (d/text-of c s/settings-path))))
+    (testing "yes applies it, as a change of that file, and the next call says so"
+      (let [c2 (d/run c [:spar/send "yes"])]
+        (is (d/includes? c2 s/settings-path "(merge-with merge defaults user)"))
+        (is (= s/settings-path (:file (last (:changes (d/session c2))))))
+        (is (= {:id 1 :status :accepted} (get-in (d/request-of c2 :spar/call) [:parts :result]))))))
+  (testing "an edit whose code is not in the form asked about is not placed"
+    (let [c (d/talked (s/at-code) "Again." {:text "No." :suggestion {:op "replace" :find "(slurp path)" :text "x"}})]
+      (is (= :unplaced (:kind (d/last-note c))))))
+  (testing "an edit a reply below Code holds anyway is kept unplaced, with a note"
+    (let [c (d/run (s/coding) [:spar/send "How?"])
+          c2 (d/run c (d/event (:call (d/request-of c :spar/call)) :spar/suggestion {:suggestion s/merge-one-level-down}))
+          a (d/session c2)]
+      (is (= :unplaced (:status (talk/suggestion-status a (last (:suggestions a))))))
+      (is (= :not-at-code (:reason (d/last-note c2)))))))
+
 ;; ── C. Answers ─────────────────────────────────────────────────────────
 
 (deftest yes-accepts
-  (let [c (suggested)
+  (let [c (s/suggested)
         c2 (d/run c [:spar/send "yes"])
         a (d/session c2)]
     (testing "the edit is made in the document, by an effect, and the view and the session see it"
@@ -319,40 +373,24 @@
 
 (deftest several-in-one-file-are-one-edit
   (let [two {:move "ask" :text "And?" :suggestion {:section "Assumptions" :op "add" :find "" :text "- Notes exist."}}
-        c (d/run (d/talked (suggested) "Go on" two) [:spar/send "yes 1 2"])]
+        c (d/run (d/talked (s/suggested) "Go on" two) [:spar/send "yes 1 2"])]
     (is (= 1 (count (d/effects-of c :edit))))
     (is (= {:kind :accepted :ids [1 2]} (d/last-note c)))
     (is (d/includes? c "docs/exploration.md" "- Notes exist."))))
 
 (deftest no-rejects
-  (let [c (d/run (suggested) [:spar/send "no 1"])]
+  (let [c (d/run (s/suggested) [:spar/send "no 1"])]
     (is (= :rejected (:decision (talk/decision-of (d/session c) 1))))
     (is (= {:kind :rejected :ids [1]} (d/last-note c)))
     (is (empty? (d/effects-of c :edit)))))
 
 (deftest answers-that-cannot-apply
-  (let [c (suggested)]
+  (let [c (s/suggested)]
     (is (= {:kind :not-answered :id 9 :reason :unknown} (d/last-note (d/run c [:spar/send "yes 9"]))))
     (is (= {:kind :not-answered :id 1 :reason :rejected} (d/last-note (d/run c [:spar/send "no 1"] [:spar/send "yes 1"]))))
     (is (= {:kind :no-review} (d/last-note (d/run c [:spar/send "yes all"]))))))
 
 ;; ── C. Experiments and results ─────────────────────────────────────────
-
-(def ^:private code
-  "A Clojure file with two functions."
-  "(ns app.settings)\n\n(defn merge-settings\n  [defaults user]\n  (merge defaults user))\n\n(defn load-settings\n  [path]\n  (slurp path))\n")
-
-(def ^:private settings-path
-  "The path of the file that holds [[code]], unless a test names another."
-  "src/app/settings.clj")
-
-(defn- coding
-  "A coding session on [[code]] in the file `path`, with the cursor in merge-settings.
-  The file is [[settings-path]] when not given."
-  ([] (coding settings-path))
-  ([path]
-   (d/run (d/context (d/view {:open {path (d/file path code [[0 17] [19 82] [84 128]])} :active [path 60]}))
-          (command :spar/start-coding :start :coding))))
 
 (def ^:private experiment
   "A reply that proposes an experiment on merge-settings."
@@ -360,10 +398,10 @@
 
 (defn- proposed
   "A coding session on `path` whose reply proposes [[experiment]], and its suggestion's id.
-  The file is [[settings-path]] when not given."
-  ([] (proposed settings-path))
+  The file is [[bare-edit.spar.scenes/settings-path]] when not given."
+  ([] (proposed s/settings-path))
   ([path]
-   (let [c (d/talked (coding path) "Show me." experiment)]
+   (let [c (d/talked (s/coding path) "Show me." experiment)]
      [c (:id (last (:suggestions (d/session c))))])))
 
 (def ^:private scratch
@@ -379,16 +417,12 @@
     (d/run c3 [:spar/evaluated {:path path :repl (get-in c3 [:view :open path :repl]) :form (:code (:experiment experiment))
                                 :status :ok :value "{:ruler 100}" :experiment id}])))
 
-(def ^:private exit-coding
-  "The event of Exit coding assistant."
-  (command :spar/exit-coding :exit :coding))
-
 (deftest an-experiment-runs-only-after-run
   (let [[c id] (proposed)
         c2 (d/run c [:spar/send (str "yes " id)])
         question (second (first (d/effects-of c2 :ask)))]
     (testing "it is a suggestion to run, about its file"
-      (is (= {:op :run :file settings-path :text "(merge-settings {:ruler 100} {})"}
+      (is (= {:op :run :file s/settings-path :text "(merge-settings {:ruler 100} {})"}
              (select-keys (last (:suggestions (d/session c))) [:op :file :text]))))
     (testing "yes asks, and nothing runs yet"
       (is (= {:kind :spar/experiment :experiment id} question))
@@ -404,7 +438,7 @@
     (testing "with its file closed, yes says so and asks nothing"
       (let [c3 (d/run (assoc-in c [:view :open] {}) [:spar/send (str "yes " id)])]
         (is (empty? (d/effects-of c3 :ask)))
-        (is (= {:kind :closed :path settings-path :for :run} (d/last-note c3)))))))
+        (is (= {:kind :closed :path s/settings-path :for :run} (d/last-note c3)))))))
 
 (deftest an-experiment-that-runs
   (let [[c id] (proposed)
@@ -412,7 +446,7 @@
         c3 (d/run c2 [:spar/answered {:kind :spar/experiment :experiment id} :run])
         req (d/request-of c3 :spar/scratch-ns)]
     (testing "Run asks for its file's scratch namespace, keeping the REPL it runs in"
-      (is (= {:op :spar/scratch-ns :path settings-path :text code :experiment id :repl :clj} req)))
+      (is (= {:op :spar/scratch-ns :path s/settings-path :text s/code :experiment id :repl :clj} req)))
     (testing "with the tab closed before the reply, the run keeps its REPL, so exit can remove it"
       (let [closed (d/run (assoc-in c3 [:view :open] {}) (d/reply-to req :ok scratch))]
         (is (= :clj (:repl (last (:runs (d/session closed))))))))
@@ -420,12 +454,12 @@
           [[_ run-args]] (d/effects-of c4 :run)]
       (testing "the reply makes the namespace with a plain request, then runs the experiment in it as a run, with limits and a timeout"
         (is (= "(ns bareedit.scratch.app.settings)" (:code (d/request-of c4 :eval))))
-        (is (= {:path settings-path :ns "bareedit.scratch.app.settings" :code "(merge-settings {:ruler 100} {})"
+        (is (= {:path s/settings-path :ns "bareedit.scratch.app.settings" :code "(merge-settings {:ruler 100} {})"
                 :limits {:length 50 :level 6} :timeout 30000 :experiment id}
                (dissoc run-args :text-hash)))
         (is (= {:suggestion id :ns "bareedit.scratch.app.settings" :repl :clj}
                (select-keys (last (:runs (d/session c4))) [:suggestion :ns :repl]))))))
-  (let [c (ran settings-path)]
+  (let [c (ran s/settings-path)]
     (testing "its result is an evaluation of the thread, sent with the next call"
       (is (= {:source :experiment :status :ok :value "{:ruler 100}"}
              (select-keys (last (:evaluations (d/session c))) [:source :status :value])))
@@ -439,21 +473,36 @@
       (is (= :cljs (:repl (last (:runs (d/session c))))))
       (is (empty? (d/requests (d/run c exit-coding)))))))
 
+(deftest experiments-that-are-refused
+  (testing "below Code, one that defines something, with a note"
+    (let [c (d/talked (s/coding) "Show me." {:text "Try it." :experiment {:code "(defn merge2 [a b] (merge a b))" :why "w"}})]
+      (is (empty? (:suggestions (d/session c))))
+      (is (= {:kind :experiment-defines :name "merge2" :level :direction} (d/last-note c)))))
+  (testing "one that names a secret, since its result would go to the model"
+    (let [c (d/talked (s/at-code) "Show me." {:text "Try it." :experiment {:code "(count (slurp \".ENV\"))" :why "w"}})]
+      (is (empty? (:suggestions (d/session c))))
+      (is (= {:kind :experiment-never-send :name ".ENV" :pattern ".env"} (d/last-note c))))))
+
 (deftest sending-a-result
-  (let [failed {:path settings-path :repl :clj :form "(defn merge-settings …)" :status :error
+  (let [failed {:path s/settings-path :repl :clj :form "(defn merge-settings …)" :status :error :text-hash (hash s/code)
                 :err "ClassCastException" :message "The evaluation threw ClassCastException."}
-        c (d/run (coding) [:spar/evaluated failed])]
+        c (d/run (s/coding) [:spar/evaluated failed])]
     (testing "a failed evaluation gets an offer to send it, and no call"
       (is (= {:kind :offer-send} (d/last-note c)))
       (is (nil? (d/request-of c :spar/call))))
     (let [c2 (d/run (assoc-in c [:view :last-evaluation] failed) [:spar/send "send"])
           e (first (:evaluations (d/session c2)))]
       (testing "send makes the latest evaluation one of the thread, and says what went"
-        (is (= {:source :sent :repl :clj :path settings-path :status :error}
-               (select-keys e [:source :repl :path :status])))
+        (is (= {:thread 1 :source :sent :repl :clj :path s/settings-path :status :error}
+               (select-keys e [:thread :source :repl :path :status])))
         (is (= :sent-result (:kind (d/last-note c2)))))
-      (testing "the next call sends it"
-        (is (= :error (:status (first (get-in (d/request-of (d/run c2 [:spar/send "Why?"]) :spar/call)
-                                              [:parts :evaluations]))))))))
+      (let [sent-with (fn [c] (first (get-in (d/request-of (d/run c [:spar/send "Why?"]) :spar/call) [:parts :evaluations])))]
+        (testing "the thread's next call sends it, as older once its file changed, and as unknown with the file closed"
+          (is (= {:repl :clj :status :error :older false} (select-keys (sent-with c2) [:repl :status :older])))
+          (is (true? (:older (sent-with (d/edited c2 s/settings-path "(merge defaults user)" "(into defaults user)")))))
+          (is (= :unknown (:older (sent-with (assoc-in c2 [:view :open] {}))))))
+        (testing "a new thread does not send it"
+          (is (nil? (sent-with (d/at c2 "(slurp path)"))))))))
   (testing "with nothing evaluated, send says so"
-    (is (= {:kind :nothing-to-send} (d/last-note (d/run (coding) [:spar/send "send"]))))))
+    (is (= {:kind :nothing-to-send} (d/last-note (d/run (s/coding) [:spar/send "send"]))))))
+

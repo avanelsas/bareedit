@@ -3,7 +3,9 @@
   A test gives a view as BareEdit would make it, see [[view]], runs events in turn, see
   [[run]], and answers the requests it finds among the effects, see [[request-of]] and
   [[reply-to]]. Between two events, the effects that change what the next event sees are
-  applied to the view, as a small editor of data would, see [[next-view]]."
+  applied to the view, as a small editor of data would, see [[next-view]]. What the
+  developer does in the editor is a change of the view, see [[edited]], [[at]] and
+  [[renamed]]."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.fixtures :as fixtures]
             [bare-edit.spar.steps :as steps]
@@ -14,18 +16,41 @@
   [path]
   (second (re-find #"\.([^./]+)$" path)))
 
+(defn- forms-of
+  "The ranges `[from to]` of the top-level forms of the Clojure text `text`.
+  It follows brackets, strings and comments, which is enough for the code these tests
+  use, though not for every form a reader takes."
+  [text]
+  (loop [i 0 depth 0 from nil in-str? false acc []]
+    (if (>= i (count text))
+      acc
+      (let [c (nth text i)]
+        (cond
+          in-str?           (case c
+                              "\\" (recur (+ i 2) depth from true acc)
+                              "\"" (recur (inc i) depth from false acc)
+                              (recur (inc i) depth from true acc))
+          (= c ";")         (recur (or (str/index-of text "\n" i) (count text)) depth from false acc)
+          (= c "\"")        (recur (inc i) depth from true acc)
+          (#{"(" "[" "{"} c) (recur (inc i) (inc depth) (if (zero? depth) i from) false acc)
+          (#{")" "]" "}"} c) (if (= 1 depth)
+                              (recur (inc i) 0 nil false (conj acc [from (inc i)]))
+                              (recur (inc i) (dec depth) from false acc))
+          :else             (recur (inc i) depth from false acc))))))
+
 (defn file
-  "The open file `path` holding `text`, as a view has it, with the form ranges `forms`.
+  "The open file `path` holding `text`, as a view has it.
   Its language and REPL follow its extension, as BareEdit's own rules do for the files
   these tests use: `.md` is Markdown, `.clj` Clojure on the Clojure REPL, `.cljs`
-  Clojure on the ClojureScript REPL, and any other plain text."
-  ([path text] (file path text []))
-  ([path text forms]
-   (let [ext (extension path)]
-     {:text     text
-      :language (case ext "md" :markdown ("clj" "cljs" "cljc" "edn") :clojure :text)
-      :repl     (case ext "clj" :clj "cljs" :cljs nil)
-      :forms    forms})))
+  Clojure on the ClojureScript REPL, and any other plain text. A Clojure file has the
+  ranges of its top-level forms, as the editor finds them."
+  [path text]
+  (let [ext (extension path)
+        language (case ext "md" :markdown ("clj" "cljs" "cljc" "edn") :clojure :text)]
+    {:text     text
+     :language language
+     :repl     (case ext "clj" :clj "cljs" :cljs nil)
+     :forms    (if (= :clojure language) (forms-of text) [])}))
 
 (defn view
   "A view of the editor, from `:open`, `{path text-or-file}`, and `:active`, `[path from to]`.
@@ -63,8 +88,9 @@
                                      (update :paths #(vec (distinct (conj (vec %) path))))
                                      (assoc :active {:path path :selection [0 0]})))
               :edit            (let [[path edits] more]
-                                 (cond-> v
-                                   (get-in v [:open path]) (update-in [:open path :text] anchors/apply-edits edits)))
+                                 (if-let [{:keys [text]} (get-in v [:open path])]
+                                   (assoc-in v [:open path] (file path (anchors/apply-edits text edits)))
+                                   v))
               :open            (let [[path] more]
                                  (cond-> v
                                    (get-in v [:open path]) (assoc :active {:path path :selection [0 0]})))
@@ -75,17 +101,61 @@
           v
           fx))
 
+(defn- observed
+  "The context `ctx` after BareSpar observes the files it watches, as made `by`.
+  Its effects are kept, and the observation's added."
+  [ctx by]
+  (let [done (steps/step (assoc ctx :fx []) [:spar/observe by])]
+    (update done :fx #(into (:fx ctx) %))))
+
 (defn run
   "The context after `events`, run in turn from the context `ctx`.
   Each event starts with no effects, as BareEdit gives it, and the view the next event
-  sees is the one the effects made, see [[next-view]]. The result holds the effects of
-  the last event."
+  sees is the one the effects made, see [[next-view]]. After each event BareSpar
+  observes the files it watches, as BareEdit has it do after every event but an edit in
+  the editor, see [[edited]]. The result holds the effects of the last event."
   [ctx & events]
   (reduce (fn [c e]
             (let [done (steps/step (assoc c :fx []) e)]
-              (assoc done :view (next-view (:view c) (:fx done)))))
+              (observed (assoc done :view (next-view (:view c) (:fx done))) :disk)))
           ctx
           events))
+
+(defn edited
+  "The context `ctx` after the first `from` in the file `path` is replaced by `to`.
+  The edit is made `by` the developer, as typing in the editor, or by the disk, and
+  BareSpar observes it as made by them, as it observes after an edit in BareEdit. It
+  throws when the file does not hold `from`, so a test never goes on without its edit."
+  ([ctx path from to] (edited ctx path from to :developer))
+  ([ctx path from to by]
+   (let [text (get-in ctx [:view :open path :text])]
+     (when-not (and text (str/includes? text from))
+       (throw (ex-info (str path " does not hold " (pr-str from) ".") {:path path :from from})))
+     (-> ctx
+         (assoc-in [:view :open path] (file path (str/replace-first text from to)))
+         (assoc :fx [])
+         (observed by)))))
+
+(defn at
+  "The context `ctx` with the cursor at the start of the first `marker` in the active file.
+  It throws when the file does not hold `marker`."
+  [ctx marker]
+  (let [path (get-in ctx [:view :active :path])
+        pos (some-> (get-in ctx [:view :open path :text]) (str/index-of marker))]
+    (when-not pos
+      (throw (ex-info (str path " does not hold " (pr-str marker) ".") {:path path :marker marker})))
+    (assoc-in ctx [:view :active] {:path path :selection [pos pos]})))
+
+(defn renamed
+  "The context `ctx` after the file `from` is renamed `to`, as BareEdit tells BareSpar."
+  [ctx from to]
+  (let [rename #(if (= from %) to %)]
+    (-> ctx
+        (update :view (fn [v] (-> v
+                                  (update :open #(into {} (for [[p f] %] [(rename p) f])))
+                                  (update :paths (partial mapv rename))
+                                  (cond-> (:active v) (update-in [:active :path] rename)))))
+        (run [:spar/renamed from to]))))
 
 (defn requests
   "The requests among the effects of `ctx`, as BareEdit keeps them for their replies.
