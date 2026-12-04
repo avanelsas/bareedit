@@ -118,7 +118,8 @@
                      :cache (:index spar)}
             built (request/build assistant recipe
                                  (context/fill parts assistant read-text never-send project
-                                               (get-in data [:recipes assistant recipe :parts]))
+                                               (request/wanted (get-in data [:recipes assistant recipe])
+                                                               (:requested parts)))
                                  provider data)]
         (if (:missing built)
           (reply! id :error {:message (str "The call lacks the parts " (str/join ", " (:missing built)) ".")})

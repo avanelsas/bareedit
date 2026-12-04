@@ -334,7 +334,8 @@
 
 (defn- coding-parts
   "The parts of a coding chat call that says `text` about `scope`, in the view `v`.
-  `scope` is as it is now. See [[evaluation-parts]] and [[coding-reads]]."
+  `scope` is as it is now. `:requested` holds `:callers` once `callers` was typed, see
+  [[bare-edit.spar.talk/callers-asked?]]. See [[evaluation-parts]] and [[coding-reads]]."
   [v text scope {:keys [a from files provider]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/level a (:id thread)))]
@@ -344,6 +345,7 @@
             :level       (:title level)
             :evaluations (evaluation-parts v a (:id thread))
             :focus  (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
+           (when (talk/callers-asked? a) {:requested #{:callers}})
            (coding-reads v scope files))))
 
 (defn- talk-call
@@ -1171,6 +1173,7 @@
       :new     (new-thread r (scope-now v))
       :pending (note r :pending {:ids (mapv (comp :id :suggestion) (talk/pending a))})
       :files   (note r :files {:paths reading})
+      :callers (-> r (add :reads {:op :callers}) (note :callers-next {}))
       :request (if-let [call (:call (:last-sent a))]
                  (note r :request {:call call})
                  (note r :no-request))

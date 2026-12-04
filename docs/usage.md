@@ -118,6 +118,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | `principles` | lists the design principles, with what to watch for at this stage, and its practices. **Show the design principles** in the palette does the same | every assistant |
 | `discard` | right after the question at exit: rejects what is open and exits | every assistant |
 | `more`, `less` | a more specific or a more general answer, see [Levels](#writing-code-with-the-assistant) | coding |
+| `callers` | sends up to five places that call the var you ask about with your next message | coding |
 | `new` | starts a new thread | coding |
 | `review`, `review file`, `review changes` | reviews the code you ask about, its file, or what changed since the last commit | coding |
 | `review bugs`, `lenses` | reviews through one lens, lists the lenses | coding |
@@ -200,7 +201,7 @@ Only at Code does an answer hold an edit to your file.
 
 **What next** compares the plan with the code. It reads the spec's Acceptance section and an outline of the project: each namespace with its public functions and its tests. When the current step looks done, it proposes marking it `(done)` in the plan, which `yes` accepts with the plan open in a tab. If you edit that step before you answer, the proposal becomes stale. Then it names the next step and why. Without a plan, it says how to make one.
 
-**What is sent:** the code you ask about and its file, the project's dependency files, the spec, the plan's current step, the signatures of the project functions the code uses, and the chat of the thread. A review also sends up to five places that call the var.
+**What is sent:** the code you ask about and its file, the project's dependency files, the spec, the plan's current step, the signatures of the project functions the code uses, and the chat of the thread. A review also sends up to five places that call the var, and so does your next message after `callers`.
 
 ## Settings
 

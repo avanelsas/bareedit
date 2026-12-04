@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **`callers` in the coding chat.** It sends up to five places that call the var you ask
+  about with your next message, as a review does.
+
 ### Changed
 
 - **Each experiment runs in a namespace of its own.** In Clojure, a run gets a new scratch

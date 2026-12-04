@@ -27,6 +27,17 @@
         (is (= {:kind :never-send :path ".env" :pattern ".env"} (d/last-note c2)))
         (is (empty? (:reads (d/session c2))))))))
 
+(deftest asking-for-the-callers
+  (let [c (d/run (s/coding) [:spar/send "callers"])]
+    (testing "callers sends nothing, and says what the next message brings"
+      (is (empty? (d/requests c)))
+      (is (= {:kind :callers-next} (d/last-note c))))
+    (testing "the next message asks for them"
+      (is (= #{:callers} (get-in (d/request-of (d/run c [:spar/send "Who calls it?"]) :spar/call) [:parts :requested]))))
+    (testing "the message after it does not"
+      (let [c2 (d/run (d/talked c "Who calls it?" {:text "Two places."}) [:spar/send "And then?"])]
+        (is (nil? (get-in (d/request-of c2 :spar/call) [:parts :requested])))))))
+
 (deftest showing-the-last-request
   (testing "request notes the call whose request was sent last"
     (let [c (s/suggested)]

@@ -94,7 +94,8 @@
                             :schema :coding-reply
                             :schema-by {:part :level :schemas {"Code" :coding-code-reply}}
                             :prefix [:talk]
-                            :parts  [:result :deps :spec :plan-step :signatures :files :source :evaluations :focus :level :text]
+                            :parts  [:result :deps :spec :plan-step :signatures :callers :files :source :evaluations :focus :level :text]
+                            :on-request #{:callers}
                             :stream [{:key :text :send :growing :event :spar/text}
                                      {:key :suggestion :send :complete :event :spar/suggestion
                                       :started :spar/suggestion-follows}]}}}

@@ -30,6 +30,7 @@
     {:kind :files :paths []}                                     "The LLM reads no files. Type read and a path to add one."
     {:kind :files :paths ["a.md" "b.md"]}                        "The LLM reads a.md and b.md."
     {:kind :reads :path "notes/idea.md"}                         "The LLM now reads notes/idea.md."
+    {:kind :callers-next}                                        "The LLM gets the callers of the code you ask about with your next message."
     {:kind :no-file :path "notes/idee.md"}                       "No file notes/idee.md in the project."
     {:kind :closed :path "docs/e.md" :for :talk}                 "Open docs/e.md to go on."
     {:kind :closed :path "docs/e.md" :for :accept}               "Open docs/e.md to accept a suggestion."

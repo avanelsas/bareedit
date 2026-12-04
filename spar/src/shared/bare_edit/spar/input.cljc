@@ -58,7 +58,7 @@
       (and (empty? more) (#{"pending" "request" "files" "principles"} w))
       {:control (keyword w)}
 
-      (and (empty? more) (#{"more" "less" "new" "send"} w))
+      (and (empty? more) (#{"more" "less" "new" "send" "callers"} w))
       {:control (keyword w) :levels true :text text}
 
       (and (= w "review") (<= (count more) 2)
