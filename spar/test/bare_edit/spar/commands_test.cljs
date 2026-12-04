@@ -29,6 +29,13 @@
         (is (= {:kind :never-send :path ".env" :pattern ".env"} (d/last-note c2)))
         (is (empty? (:reads (d/session c2))))))))
 
+(deftest showing-the-last-request
+  (testing "request notes the call whose request was sent last"
+    (let [c (s/suggested)]
+      (is (= {:kind :request :call (get-in (d/session c) [:last-sent :call])} (d/last-note (d/run c [:spar/send "request"]))))))
+  (testing "before any call has ended, there is none to show"
+    (is (= :no-request (:kind (d/last-note (d/run (s/started) [:spar/send "request"])))))))
+
 (deftest listing-the-pending-suggestions
   (is (= {:kind :pending :ids []} (d/last-note (d/run (s/started) [:spar/send "pending"]))))
   (is (= {:kind :pending :ids [1]} (d/last-note (d/run (s/suggested) [:spar/send "pending"])))))

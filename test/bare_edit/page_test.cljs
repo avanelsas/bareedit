@@ -4,6 +4,7 @@
   (:require [bare-edit.editor :as editor]
             [bare-edit.page :as page]
             [bare-edit.search :as search]
+            [bare-edit.spar.session :as session]
             [bare-edit.steps :as steps]
             [clojure.test :refer [deftest is testing]]))
 
@@ -297,3 +298,33 @@
   (testing "a broken regular expression says so"
     (is (= "The regular expression is not valid."
            (page/find-status (assoc state :find (assoc steps/find-defaults :query (assoc search/blank-query :text "(" :regexp true))))))))
+
+(deftest barespar-on-the-page
+  (let [page-of #(page/page (assoc steps/initial-state :spar %) (fn [_]))
+        divs (fn [h cls] (filter #(= cls (:class (second %))) (elements h :div)))
+        split (fn [h] (second (first (filter #(= "vertical" (:orientation (second %))) (elements h :x-split-pane)))))
+        open {:session (session/start :exploration "docs/exploration.md" "# Exploration\n")}]
+    (testing "with a session, the pane sits in the split under the editor, and its bar below"
+      (let [h (page-of open)]
+        (is (seq (divs h "spar")))
+        (is (seq (divs h "spar-bar")))
+        (is (not (:disabled (split h))))))
+    (testing "minimized, the pane takes no room and its split cannot be dragged, but the bar stays"
+      (let [h (page-of (assoc open :pane {:minimized? true}))]
+        (is (= "100" (:position (split h))))
+        (is (:disabled (split h)))
+        (is (empty? (divs h "spar")))
+        (is (seq (divs h "spar-bar")))))
+    (testing "without a session, there is no bar, and the pane takes no room"
+      (let [h (page-of {})]
+        (is (empty? (divs h "spar-bar")))
+        (is (= "100" (:position (split h)))))))
+  (testing "a read-only project lists no assistant commands"
+    (let [labels #(set (map :label (page/palette-items (assoc % :palette {:kind :commands :query ""}))))]
+      (is (contains? (labels steps/initial-state) "Start exploration assistant"))
+      (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration assistant")))))
+  (testing "the new-document dialog says why the open document was not continued"
+    (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md"
+                                                    :language :markdown :passed-over "notes/idea.md"}])]
+      (is (re-find #"notes/idea\.md is not a spec\. Its sections differ, so a new one starts\."
+                   (text (first (elements (page/page s (fn [_])) :x-modal))))))))
