@@ -31,13 +31,25 @@
   [a k fact]
   (update a k conj (assoc fact :t (talk/next-t a))))
 
+(defn run-of
+  "The run of the session `a` that the evaluation `e` is the result of, or `nil`."
+  [a e]
+  (when-let [id (:experiment e)]
+    (some #(when (= id (:suggestion %)) %) (:runs a))))
+
+(defn runs-going
+  "The runs of the session `a` whose result has not come back."
+  [a]
+  (let [stopped (set (keep #(when (= :experiment (:source %)) (:suggestion %)) (:evaluations a)))]
+    (remove #(stopped (:suggestion %)) (:runs a))))
+
 (defn evaluation-ended
   "Returns the session `a` after the evaluation `e`, or `nil`, ended.
   An experiment's run becomes an evaluation of its thread, with a note. A failed
   evaluation of the developer's, in an assistant about code, gets a note that offers to
   send it. Any other changes nothing."
   [a e]
-  (let [run (when-let [id (:experiment e)] (some #(when (= id (:suggestion %)) %) (:runs a)))]
+  (let [run (run-of a e)]
     (cond
       run
       (-> a

@@ -1,6 +1,6 @@
 (ns bare-edit.spar.calls-test
-  "Tests BareSpar's calls to the model, from request to events to reply.
-  They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]."
+  "Tests BareSpar's requests to its server, through [[bare-edit.spar.server/handle]].
+  The calls to the model run against a fake API on this machine."
   (:require [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
@@ -181,3 +181,16 @@
           [spar ctx] (context sent nil (assoc settings :provider "local" :providers {"local" resolved}))]
       (spar/handle spar ctx (assoc talk-request :provider resolved))
       (is (= "Could not reach the API." (:message (wait-for-reply sent 7)))))))
+
+(deftest each-clojure-run-gets-a-namespace-of-its-own
+  (let [scratch (fn [repl]
+                  (let [sent (atom [])]
+                    (spar/handle (spar/start) {:reply! (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))}
+                                 {:op :spar/scratch-ns :id 9 :path "src/app/a.clj" :text "(ns app.a)" :experiment 3 :repl repl})
+                    (:ns (first @sent))))
+        [a b] [(scratch :clj) (scratch :clj)]]
+    (testing "two runs of the same experiment in Clojure get two names, each with its number"
+      (is (re-matches #"bareedit\.scratch\.app\.a\.experiment-3-[a-z2-9]{5}" a))
+      (is (not= a b)))
+    (testing "a run in ClojureScript gets the file's one scratch namespace"
+      (is (= "bareedit.scratch.app.a" (scratch :cljs))))))

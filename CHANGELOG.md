@@ -7,6 +7,13 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Each experiment runs in a namespace of its own.** In Clojure, a run gets a new scratch
+  namespace, removed when the run has stopped, so it never sees what an earlier experiment
+  defined. In ClojureScript, whose REPL cannot remove a namespace, the runs about a file
+  still share one.
+
 ## [0.8.0] - 2026-12-04
 
 BareSpar's documents are Markdown, and its settings are read only from `:spar`.

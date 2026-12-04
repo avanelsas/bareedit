@@ -15,6 +15,7 @@
             [bare-edit.spar.config :as config]
             [bare-edit.spar.context :as context]
             [bare-edit.spar.index :as index]
+            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
             [bare-edit.spar.transport :as transport]
             [clojure.string :as str]))
@@ -128,11 +129,21 @@
     (stop!))
   (reply! id :ok {}))
 
-(defmethod handle :spar/scratch-ns [_spar {:keys [reply!]} {:keys [id path text]}]
+(def ^:private suffix-chars
+  "The characters of the random part of a run's scratch namespace."
+  "abcdefghijkmnpqrstuvwxyz23456789")
+
+(defn- run-suffix
+  "The end of the name of the scratch namespace for a run of the experiment `experiment`.
+  It holds a random part, so no two runs share a namespace in the developer's REPL."
+  [experiment]
+  (str "experiment-" experiment "-" (apply str (repeatedly 5 #(rand-nth suffix-chars)))))
+
+(defmethod handle :spar/scratch-ns [_spar {:keys [reply!]} {:keys [id path text experiment repl]}]
   (let [{:keys [problem] :as r} (index/reading path text)]
     (if (or problem (nil? (:ns r)))
       (reply! id :error {:message (str "Could not read the namespace of " path ".")})
-      (reply! id :ok (index/scratch-ns r)))))
+      (reply! id :ok (index/scratch-ns r (when (sp/removes-namespaces repl) (run-suffix experiment)))))))
 
 (defn close!
   "Stops every call to the model that the page `page` started, in `spar`'s state.

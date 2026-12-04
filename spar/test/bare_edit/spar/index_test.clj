@@ -122,7 +122,10 @@
     (is (not (contains? (fill [:source :signatures]) :callers)))))
 
 (deftest the-scratch-namespace-of-a-file
-  (let [{:keys [ns form]} (index/scratch-ns (index/reading "src/app/files.cljc" files-src))]
+  (testing "its name ends in the suffix, when there is one"
+    (is (= "bareedit.scratch.app.files.experiment-3-abcde"
+           (:ns (index/scratch-ns (index/reading "src/app/files.cljc" files-src) "experiment-3-abcde")))))
+  (let [{:keys [ns form]} (index/scratch-ns (index/reading "src/app/files.cljc" files-src) nil)]
     (is (= "bareedit.scratch.app.files" ns))
     (testing "it refers the file's public vars, and repeats its aliases and refers"
       (is (= (str "(ns bareedit.scratch.app.files (:require [app.files :refer [host save!]] "

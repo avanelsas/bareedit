@@ -111,8 +111,17 @@
 (defmethod step :spar/renamed [r [_ from to]]
   (change-session r session/renamed from to))
 
-(defmethod step :spar/evaluated [r [_ evaluation]]
-  (change-session r session/evaluation-ended evaluation))
+(defn- remove-scratch
+  "Returns the result `r` with the scratch namespace of the run `run` removed.
+  Only a REPL of [[bare-edit.spar.protocol/removes-namespaces]] removes it."
+  [r {:keys [ns path repl]}]
+  (cond-> r
+    (sp/removes-namespaces repl) (send :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")})))
+
+(defmethod step :spar/evaluated [{spar :spar :as r} [_ evaluation]]
+  (let [run (some-> (:session spar) (session/run-of evaluation))]
+    (cond-> (change-session r session/evaluation-ended evaluation)
+      run (remove-scratch run))))
 
 (defmethod step :spar/disconnected [r _]
   (change-session r session/ended-running "Disconnected before the reply came."))
@@ -165,16 +174,13 @@
 
 (defn- close-session
   "Returns the result `r` with the session ended.
-  Its document is saved first, and its scratch namespaces are removed from the Clojure REPL."
+  Its document is saved first, and the scratch namespaces of runs not yet stopped are removed."
   [{spar :spar :as r}]
-  (let [path (:path (:session spar))
-        scratch (distinct (for [{:keys [ns path repl]} (:runs (:session spar))
-                                :when (= :clj repl)]
-                            [ns path]))]
+  (let [a (:session spar)
+        path (:path a)]
     (-> r
         (cond-> path (effect [:save path]))
-        (#(reduce (fn [r [ns path]] (send r :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")}))
-                  % scratch))
+        (#(reduce remove-scratch % (session/runs-going a)))
         end)))
 
 (defn- call-of
@@ -982,8 +988,8 @@
       (-> r
           (add :decisions {:suggestion (:id sugg) :decision :accepted :version version})
           (note :running-experiment {:id (:id sugg)})
-          (send :spar/scratch-ns {:path file :text text}
-                                 {:experiment (:id sugg) :repl (get-in v [:open file :repl])})))))
+          (send :spar/scratch-ns {:path file :text text :experiment (:id sugg)
+                                  :repl (get-in v [:open file :repl])})))))
 
 (defn- confirm-experiment
   "Returns the result `r` with a question that shows the code of the experiment `sugg`.
