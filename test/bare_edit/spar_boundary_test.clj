@@ -1,5 +1,5 @@
 (ns bare-edit.spar-boundary-test
-  "Tests reading what a file requires, and comparing the crossings with those allowed."
+  "Tests reading what a file requires, and that any crossing breaks the boundary."
   (:require [bare-edit.spar-boundary :as boundary]
             [clojure.test :refer [deftest is testing]]))
 
@@ -33,14 +33,12 @@
   (is (not (boundary/crossing? 'clojure.string)))
   (is (not (boundary/crossing? 'bare-editor.x))))
 
-(deftest the-list-only-gets-shorter
-  (let [allowed {"a.cljs" '#{bare-edit.editor bare-edit.steps}}]
-    (testing "the crossings the list allows pass"
-      (is (empty? (boundary/problems {"a.cljs" '#{bare-edit.editor bare-edit.steps}} allowed))))
-    (testing "a crossing the list lacks fails, and so does one that is gone"
-      (is (= [{:problem :gone :path "a.cljs" :ns 'bare-edit.steps}
-              {:problem :new :path "b.clj" :ns 'bare-edit.paths}]
-             (boundary/problems {"a.cljs" '#{bare-edit.editor} "b.clj" '#{bare-edit.paths}} allowed))))
-    (testing "each problem says what to do"
-      (is (= "a.cljs no longer requires bare-edit.steps. Remove it from spar/crossings.edn."
-             (boundary/problem-text {:problem :gone :path "a.cljs" :ns 'bare-edit.steps}))))))
+(deftest any-crossing-breaks-the-boundary
+  (testing "no crossing is no problem"
+    (is (empty? (boundary/problems {}))))
+  (testing "each crossing is a problem, in order"
+    (is (= [{:path "a.cljs" :ns 'bare-edit.editor} {:path "a.cljs" :ns 'bare-edit.steps} {:path "b.clj" :ns 'bare-edit.paths}]
+           (boundary/problems {"b.clj" '#{bare-edit.paths} "a.cljs" '#{bare-edit.steps bare-edit.editor}}))))
+  (testing "each problem says what the rule is"
+    (is (= "a.cljs requires bare-edit.editor. BareSpar may require only bare-edit.spar namespaces and libraries."
+           (boundary/problem-text {:path "a.cljs" :ns 'bare-edit.editor})))))
