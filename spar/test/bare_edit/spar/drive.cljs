@@ -196,16 +196,24 @@
   [call kind extra]
   [:spar/event (assoc extra :event kind :call call)])
 
+(def reply-usage
+  "The tokens each reply of [[ended]] used."
+  {:input 4 :output 10})
+
+(def reply-sent
+  "The request each reply of [[ended]] says was sent, as the provider got it."
+  {:model "m"})
+
 (defn ended
   "The event that ends the call of the request `req` well, with the reply's value `value`.
-  The answer holds the provider's own data `provider-data` when given, as a reply with
-  thinking does."
+  It used [[reply-usage]] and sent [[reply-sent]]. The answer holds the provider's own
+  data `provider-data` when given, as a reply with thinking does."
   ([req value] (ended req value nil))
   ([req value provider-data]
    (reply-to req :ok {:value value :asked {:role :user :texts []}
                       :answered (cond-> {:role :assistant :text "{}"}
                                   provider-data (assoc :provider-data provider-data))
-                      :usage {:input 4 :output 10} :stop-reason :end :sent {:model "m"}})))
+                      :usage reply-usage :stop-reason :end :sent reply-sent})))
 
 (defn talked
   "The context after the message `text` from `ctx`, and a reply with `value` to its call.
