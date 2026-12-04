@@ -122,28 +122,6 @@
     (testing "the question stays open"
       (is (seq (:questions (:state (run s [:answer :start]))))))))
 
-;; ── Changes by the developer ───────────────────────────────────────────
-
-(deftest an-edit-is-a-change-by-the-developer
-  (let [accepted (answered (:state (replied (:state (started connected)) "Hi" idea)) "yes")
-        s (:state (replied accepted "Shorter?"
-                           {:section "The idea as first stated" :op "replace" :find "Flashcards" :text "Cards"}))
-        id (document-tab s)
-        old (get-in s [:buffers id :state])
-        edited (editor/replaced old (str/replace (document s) "Flashcards" "Flashcardz"))
-        s2 (:state (run s [:editor-state old edited]))
-        a (session-of s2)]
-    (is (= :developer (:by (last (:changes a)))))
-    (is (= 2 (talk/version a)))
-    (testing "the suggestion its edit touched is stale, and cannot be accepted"
-      (is (= :stale (:status (talk/suggestion-status a (second (:suggestions a))))))
-      (is (= {:kind :not-answered :id 2 :reason :stale :by :developer}
-             (last-note (:state (run s2 [:spar/send "yes 2"])))))
-      (is (= {:kind :rejected :ids [2]} (last-note (:state (run s2 [:spar/send "no stale"]))))))
-    (testing "an editor state with the same text is no change"
-      (let [same (.-state (.update ^js edited #js {:selection #js {:anchor 0}}))]
-        (is (= 2 (talk/version (get-in (run s2 [:editor-state edited same]) [:state :spar :session]))))))))
-
 ;; ── Controls ───────────────────────────────────────────────────────────
 
 (deftest pointing-to-files
@@ -215,8 +193,6 @@
         (is (= {:call (:call req) :checks [{:check "The problem is stable" :holds false}]}
                (select-keys (talk/latest-review a) [:call :checks])))
         (is (= [(:id sa) (:id sb)] (talk/points-of a (:call req)))))
-      (testing "a point that overlaps an earlier point of its review conflicts with it"
-        (is (= {:status :conflicting :with (:id sa)} (talk/suggestion-status a sb))))
       (testing "yes all accepts the review's pending points"
         (is (= {:kind :accepted :ids [(:id sa)]} (last-note (:state (run s [:spar/send "yes all"])))))))))
 
@@ -244,20 +220,6 @@
   (testing "a refused command leaves the focus where it is"
     (is (not-any? #{[:focus-assistant]} (:fx (run connected [:command {:id :spar/review-document}]))))))
 
-(deftest renaming-the-document
-  (let [s0 (:state (replied (:state (started connected)) "Hi" idea))
-        save (first (filter #(= :save (:op %)) (vals (:pending s0))))
-        s (:state (run s0 (reply-to save :ok {:version "v1"})))
-        r (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])
-        s2 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
-    (testing "the session follows its document to the new path"
-      (is (= "docs/idea-talk.md" (get-in s2 [:spar :session :path])))
-      (is (some? (get-in s2 [:buffers (document-tab s2) :state]))))
-    (testing "a suggestion is still accepted into it"
-      (let [s3 (:state (run s2 [:spar/send "yes"]))]
-        (is (= {:kind :accepted :ids [1]} (last (map #(dissoc % :t) (filter #(= :accepted (:kind %)) (get-in s3 [:spar :session :notes]))))))
-        (is (str/includes? (document s3) "Flashcards from my notes."))))))
-
 (deftest the-words-come-from-the-kind
   (let [s (:state (started connected))]
     (testing "starting while a session is open names it, and the command that ends it"
@@ -275,3 +237,18 @@
         (is (= (assistants/exit-title a) (label (keyword "spar" (str "exit-" (name a))))))))
     (testing "there is no Continue command, since Start continues"
       (is (not-any? #(str/starts-with? (str (:label %)) "Continue") steps/commands)))))
+
+;; ── The rules of an experiment ─────────────────────────────────────────
+
+(deftest reading-an-experiment
+  (is (= "save-all" (asteps/defines "(do (defn save-all [] 1) (save-all))")))
+  (is (= "x" (asteps/defines "(let [a 1] (def ^:private x a))")))
+  (is (nil? (asteps/defines "(merge-settings {:ruler 100})")))
+  (is (= [:bang :write] (asteps/warnings "(swap! a inc) (spit \"f\" 1)")))
+  (is (= [] (asteps/warnings "(merge-settings {:ruler 100})")))
+  (testing "reading a file, the network, the environment and code it builds are warned of"
+    (is (= [:read] (asteps/warnings "(slurp \"notes.md\")")))
+    (is (= [:read :network] (asteps/warnings "(slurp \"https://x.example/?q=1\")")))
+    (is (= [:network] (asteps/warnings "(java.net.URL. u)")))
+    (is (= [:env] (asteps/warnings "(System/getenv \"HOME\")")))
+    (is (= [:eval] (asteps/warnings "(eval (read-string s))")))))

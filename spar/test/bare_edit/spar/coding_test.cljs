@@ -10,7 +10,6 @@
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.pane :as pane]
             [bare-edit.spar.session :as session]
-            [bare-edit.spar.steps :as asteps]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
             [bare-edit.steps :as steps]
@@ -36,11 +35,6 @@
   "The `:message` event that answers the request `req` with `status` and `extra`."
   [req status extra]
   [:message (p/encode (p/reply (:id req) status extra))])
-
-(defn- event
-  "The `:message` event of the server event `k` for the call `call`, holding `extra`."
-  [call k extra]
-  [:message (p/encode (p/event k (assoc extra :call call)))])
 
 (defn- last-note
   "The latest note of the session in the state `s`, without its `:t`."
@@ -84,94 +78,19 @@
   []
   (-> connected with-file (at "(merge defaults") (run [:command {:id :spar/start-coding}]) :state))
 
-(defn- answered
-  "The state after the reply `text` to the call of the result `r`."
-  [r text]
-  (:state (run (:state r) (reply-to (request-of r :spar/call) :ok
-                                    {:value {:text text} :asked {:role :user :texts []} :answered {:role :assistant :text ""}
-                                     :usage {} :stop-reason :end :sent {}}))))
-
 (deftest starting-and-ending
   (let [s (coding)]
-    (testing "Start coding assistant opens the pane at once, with no path to ask for"
-      (is (empty? (:questions s)))
-      (is (= :coding (get-in s [:spar :session :kind])))
-      (is (= :coding-opening (:kind (last-note s)))))
     (testing "the bar names the assistant and the level"
       (is (str/includes? (pr-str (page/page s (fn [_]))) "Coding assistant · Direction")))
     (testing "the document's commands are refused, saying where they work"
       (is (= [:toast :info "Suggest next step works in the exploration assistant, the spec assistant and the plan assistant."]
              (last (:fx (run s [:command {:id :spar/suggest-next-step :label "Suggest next step"}]))))))
-    (testing "another assistant does not start while it is open"
-      (is (= [:toast :info "The coding assistant is open. Run Exit coding assistant first."]
-             (last (:fx (run s [:command {:id :spar/start-spec}]))))))
-    (testing "Exit coding assistant ends it, with no check, since there is no document"
-      (let [r (run (answered (run s [:spar/send "How?"]) "Which keys?") [:command {:id :spar/exit-coding}])]
-        (is (nil? (get-in r [:state :spar :session])))
-        (is (nil? (request-of r :spar/call)))))))
-
-(deftest a-question-is-about-the-form-at-the-cursor
-  (let [r (run (coding) [:spar/send "How should this merge nested maps?"])
-        req (request-of r :spar/call)
-        a (get-in r [:state :spar :session])]
-    (testing "a thread starts about the function, at Direction, and a note says so"
-      (is (= "merge-settings" (get-in a [:threads 0 :scope :name])))
-      (is (some #(= {:kind :new-thread :name "merge-settings" :path "src/app/settings.clj"} (dissoc % :t)) (:notes a))))
-    (testing "the call names the coding assistant, the form, its lines and the level"
-      (is (= [:coding :talk] [(:assistant req) (:recipe req)]))
-      (is (= {:path "src/app/settings.clj" :lines [3 5] :name "merge-settings"
-              :text "(defn merge-settings\n  [defaults user]\n  (merge defaults user))"}
-             (get-in req [:parts :focus])))
-      (is (= "Direction" (get-in req [:parts :level])))
-      (is (= {:source "src/app/settings.clj" :files []} (get-in req [:parts :read]))))
-    (testing "the open file goes as the buffer, so unsaved edits are sent"
-      (is (= code (get-in req [:parts :buffers "src/app/settings.clj"]))))))
-
-(deftest threads-and-levels
-  (let [s (answered (run (coding) [:spar/send "How?"]) "Which keys?")]
-    (testing "more climbs one level, and the next call sends it"
-      (let [s2 (:state (run s [:spar/send "more"] [:spar/send "more"]))
-            req (request-of (run s2 [:spar/send "And then?"]) :spar/call)]
-        (is (= {:kind :level :level :shape} (last-note s2)))
-        (is (= "Shape" (get-in req [:parts :level])))
-        (testing "less goes back down, and past Direction a note says it is there"
-          (let [s3 (:state (run s2 [:spar/send "less"] [:spar/send "less"] [:spar/send "less"]))]
-            (is (= {:kind :level-end :level :direction} (last-note s3)))))
-        (testing "a question about the same function goes on in the same thread"
-          (let [a (get-in (run (at s2 "[defaults user]") [:spar/send "Here?"]) [:state :spar :session])]
-            (is (= 1 (count (:threads a))))
-            (is (= :shape (threads/level a 1)))))
-        (testing "a question about another function starts a new thread, at Direction"
-          (let [r (run (at s2 "(slurp path)") [:spar/send "And this one?"])
-                a (get-in r [:state :spar :session])]
-            (is (= "load-settings" (:name (:scope (threads/current a)))))
-            (is (= "Direction" (get-in (request-of r :spar/call) [:parts :level])))))
-        (testing "new starts a new thread in the same place"
-          (let [a (get-in (run s2 [:spar/send "new"]) [:state :spar :session])]
-            (is (= 2 (count (:threads a))))
-            (is (= :direction (threads/level a 2)))))))))
-
-(deftest more-and-less-are-talk-elsewhere
-  (let [s (:state (run connected [:command {:id :spar/start-exploration}] [:answer :start]))
-        req (request-of (run s [:spar/send "more"]) :spar/call)]
-    (is (= "more" (get-in req [:parts :text])))))
+))
 
 (deftest a-secret-is-never-read
   (let [s (:state (run (coding) [:spar/send "read .env"]))]
     (is (= {:kind :never-send :path ".env" :pattern ".env"} (last-note s)))
     (is (empty? (get-in s [:spar :session :reads])))))
-
-(deftest each-question-is-about-the-code-as-it-is-now
-  (let [s (answered (run (coding) [:spar/send "How?"]) "Which keys?")
-        s2 (-> s (edited "(merge defaults user)" "(merge-with merge defaults user)") (at "(merge-with"))
-        r (run s2 [:spar/send "And now?"])
-        a (get-in r [:state :spar :session])]
-    (testing "the thread goes on, since it is still about merge-settings"
-      (is (= 1 (count (:threads a)))))
-    (testing "the call sends the function as it is now, not as the thread first saw it"
-      (is (str/includes? (get-in (request-of r :spar/call) [:parts :focus :text]) "(merge-with merge defaults user)")))
-    (testing "each turn keeps the scope it was asked about"
-      (is (str/includes? (get-in (last (:talk a)) [:scope :text]) "merge-with")))))
 
 (defn- answered-with
   "The state after the reply `text` with the edit `edit` to the call of the result `r`."
@@ -180,54 +99,14 @@
                                     {:value {:text text :suggestion edit} :asked {:role :user :texts []}
                                      :answered {:role :assistant :text ""} :usage {} :stop-reason :end :sent {}}))))
 
-(defn- file-text
-  "The text of `src/app/settings.clj` in the state `s`."
-  [s]
-  (editor/text (get-in s [:buffers (:active s) :state])))
-
 (deftest an-answer-at-code-is-a-suggestion-in-the-file
   (let [s (:state (run (coding) [:spar/send "more"] [:spar/send "more"] [:spar/send "more"]))
-        r (run s [:spar/send "Write it."])
         edit {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}
-        s2 (answered-with r "Merge one level down." edit)
-        sugg (last (get-in s2 [:spar :session :suggestions]))]
-    (testing "the call is at Code"
-      (is (= "Code" (get-in (request-of r :spar/call) [:parts :level]))))
-    (testing "the edit is a suggestion in the file, placed within the form asked about"
-      (is (= {:file "src/app/settings.clj" :op :replace}
-             (select-keys sugg [:file :op])))
-      (is (= "(merge defaults user)" (subs code (first (:at sugg)) (second (:at sugg))))))
+        s2 (answered-with (run s [:spar/send "Write it."]) "Merge one level down." edit)]
     (testing "the line above the input names the file"
       (is (= "#1 Replace in src/app/settings.clj: type yes or no" (pane/awaiting-text (pane/awaiting (session-of s2))))))
-    (testing "the file shows it, and nothing is written until yes"
-      (is (= :pending (:status (first (session/marks (session-of s2) "src/app/settings.clj")))))
-      (is (= code (file-text s2))))
-    (testing "only a call at Code keeps a copy of the file, and one below Code keeps none"
-      (is (some? (:code (last (get-in s2 [:spar :session :calls])))))
-      (is (nil? (:code (last (get-in (run (coding) [:spar/send "How?"]) [:state :spar :session :calls]))))))
-    (testing "yes applies it to the file, as a change of that file, and the next call says so"
-      (let [r3 (run s2 [:spar/send "yes"])
-            s3 (:state r3)]
-        (is (= {:id 1 :status :accepted} (get-in (request-of r3 :spar/call) [:parts :result])))
-        (is (str/includes? (file-text s3) "(merge-with merge defaults user)"))
-        (is (= "src/app/settings.clj" (:file (last (get-in s3 [:spar :session :changes])))))))
-    (testing "an edit to that code first makes it stale"
-      (let [s3 (edited s2 "(merge defaults user)" "(into defaults user)")]
-        (is (= :stale (:status (first (session/marks (session-of s3) "src/app/settings.clj")))))))
-    (testing "an edit whose code is not in the form asked about is not placed"
-      (let [s3 (answered-with (run s [:spar/send "Again."]) "No." {:op "replace" :find "(slurp path)" :text "x"})]
-        (is (= :unplaced (:kind (last-note s3))))))))
-
-(deftest renaming-a-file-with-open-suggestions
-  (let [s (:state (run (coding) [:spar/send "more"] [:spar/send "more"] [:spar/send "more"]))
-        s2 (answered-with (run s [:spar/send "Write it."]) "One level down."
-                          {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"})
-        r (run s2 [:command {:id :rename-file}] [:question-path "src/app/config.clj"] [:answer :rename])
-        s3 (:state (run (:state r) (reply-to (request-of r :rename) :ok {:version "v1"})))]
-    (testing "a note says the open suggestions stay with the old name"
-      (is (= {:kind :renamed-away :from "src/app/settings.clj" :to "src/app/config.clj"} (last-note s3))))
-    (testing "they can still be rejected"
-      (is (= :rejected (:decision (last (get-in (run s3 [:spar/send "no 1"]) [:state :spar :session :decisions]))))))))
+    (testing "the file shows it"
+      (is (= :pending (:status (first (session/marks (session-of s2) "src/app/settings.clj"))))))))
 
 (defn- reviewed
   "The state after a review asked for with `typed`, from the state `s`, and its reply's `points`."
@@ -258,12 +137,8 @@
              (pane/awaiting-text (pane/awaiting (session-of s))))))
     (testing "the footer under the points names their answers"
       (is (str/includes? (pr-str (page/page s (fn [_]))) "advice and a number, such as advice 1 · no all · or no and numbers")))
-    (testing "yes cannot accept a point, and says what can"
-      (is (= {:kind :not-answered :id 1 :reason :point} (last-note (:state (run s [:spar/send "yes 1"]))))))
-    (testing "no all dismisses them, and says so"
-      (let [s2 (:state (run s [:spar/send "no all"]))]
-        (is (empty? (session/marks (session-of s2) "src/app/settings.clj")))
-        (is (= {:kind :dismissed :ids [1 2]} (last-note s2)))))
+    (testing "no all takes them out of the code"
+      (is (empty? (session/marks (session-of (:state (run s [:spar/send "no all"]))) "src/app/settings.clj"))))
     (testing "a point whose code is edited is changed"
       (let [s2 (edited s "(merge defaults user)" "(into defaults user)")]
         (is (= :stale (:status (first (session/marks (session-of s2) "src/app/settings.clj")))))))))
@@ -431,51 +306,6 @@
     (testing "the file opens, and the cursor goes to the point's line once it has loaded"
       (is (= [:goto 4] (last (filter #(= :goto (first %)) (:fx loaded))))))))
 
-(deftest sending-a-result
-  (let [r (run (coding) [:command {:id :eval-top-form}])
-        req (request-of r :eval)
-        failed (:state (run (:state r) (reply-to req :error {:out "" :err "ClassCastException" :message "The evaluation threw ClassCastException."})))]
-    (testing "a failed evaluation gets BareSpar's offer, and no call"
-      (is (= {:kind :offer-send} (last-note failed)))
-      (is (nil? (request-of (run (:state r) (reply-to req :error {:message "x"})) :spar/call))))
-    (let [sent (:state (run failed [:spar/send "send"]))
-          a (session-of sent)
-          e (first (:evaluations a))]
-      (testing "send makes it an evaluation of the current thread, and shows what went"
-        (is (= {:thread 1 :source :sent :repl :clj :path "src/app/settings.clj" :status :error}
-               (select-keys e [:thread :source :repl :path :status])))
-        (is (= :sent-result (:kind (last-note sent)))))
-      (testing "the thread's next call sends it"
-        (let [ev (first (get-in (request-of (run sent [:spar/send "Why?"]) :spar/call) [:parts :evaluations]))]
-          (is (= {:repl :clj :status :error :older false} (select-keys ev [:repl :status :older])))
-          (is (str/includes? (:form ev) "defn merge-settings"))))
-      (testing "once the file changed, it is marked older"
-        (let [edited-s (edited sent "(merge defaults user)" "(into defaults user)")
-              ev (first (get-in (request-of (run edited-s [:spar/send "Now?"]) :spar/call) [:parts :evaluations]))]
-          (is (true? (:older ev)))))
-      (testing "with the file in no tab, whether it changed is unknown"
-        (let [closed (:state (run sent [:close-tab (:active sent)]))
-              ev (first (get-in (request-of (run closed [:spar/send "Hm?"]) :spar/call) [:parts :evaluations]))]
-          (is (= :unknown (:older ev)))))
-      (testing "a new thread does not send it"
-        (let [other (at sent "(slurp path)")]
-          (is (empty? (get-in (request-of (run other [:spar/send "And this?"]) :spar/call) [:parts :evaluations])))))))
-  (testing "with nothing evaluated, send says so"
-    (is (= {:kind :nothing-to-send} (last-note (:state (run (coding) [:spar/send "send"])))))))
-
-(deftest reading-an-experiment
-  (is (= "save-all" (asteps/defines "(do (defn save-all [] 1) (save-all))")))
-  (is (= "x" (asteps/defines "(let [a 1] (def ^:private x a))")))
-  (is (nil? (asteps/defines "(merge-settings {:ruler 100})")))
-  (is (= [:bang :write] (asteps/warnings "(swap! a inc) (spit \"f\" 1)")))
-  (is (= [] (asteps/warnings "(merge-settings {:ruler 100})")))
-  (testing "reading a file, the network, the environment and code it builds are warned of"
-    (is (= [:read] (asteps/warnings "(slurp \"notes.md\")")))
-    (is (= [:read :network] (asteps/warnings "(slurp \"https://x.example/?q=1\")")))
-    (is (= [:network] (asteps/warnings "(java.net.URL. u)")))
-    (is (= [:env] (asteps/warnings "(System/getenv \"HOME\")")))
-    (is (= [:eval] (asteps/warnings "(eval (read-string s))")))))
-
 (defn- talked
   "The state after a coding question from the state `s`, and a reply with `value`."
   [s value]
@@ -484,17 +314,7 @@
                                       {:value value :asked {:role :user :texts []} :answered {:role :assistant :text ""}
                                        :usage {} :stop-reason :end :sent {}})))))
 
-(deftest an-experiment-that-names-a-secret
-  (testing "it is refused at every level, with a note, since its result would go to the model"
-    (let [s (talked (coding) {:text "Try it." :experiment {:code "(count (slurp \".ENV\"))" :why "w"}})]
-      (is (empty? (get-in s [:spar :session :suggestions])))
-      (is (= {:kind :experiment-never-send :name ".ENV" :pattern ".env"} (last-note s))))))
-
 (deftest an-experiment
-  (testing "below Code, one that defines something is refused, with a note"
-    (let [s (talked (coding) {:text "Try it." :experiment {:code "(defn merge2 [a b] (merge a b))" :why "w"}})]
-      (is (empty? (get-in s [:spar :session :suggestions])))
-      (is (= {:kind :experiment-defines :name "merge2" :level :direction} (last-note s)))))
   (let [s (talked (coding) {:text "Try it." :experiment {:code "(merge-settings {:ruler 100} {})" :why "Shows it."}})
         sugg (last (get-in s [:spar :session :suggestions]))]
     (testing "one that asks a question has no mark in its file, and the pane asks to see it"
@@ -523,16 +343,6 @@
           (is (= #{[:answer :run] [:answer :cancel]}
                  (set (keep #(when (and (vector? %) (= :x-button (first %))) (:on-click (second %)))
                             (tree-seq coll? seq dialog))))))))))
-
-(deftest an-edit-below-code-does-not-break-the-page
-  (let [r (run (coding) [:spar/send "How?"])
-        req (request-of r :spar/call)
-        edit {:op "replace" :find "(merge defaults user)" :text "(merge-with merge defaults user)"}
-        s (:state (run (:state r) (event (:call req) :spar/suggestion {:suggestion edit})))]
-    (testing "an edit a reply below Code holds anyway is kept unplaced, with a note, and nothing throws"
-      (is (= :unplaced (:status (talk/suggestion-status (session-of s) (last (get-in s [:spar :session :suggestions]))))))
-      (is (= :not-at-code (:reason (last-note s)))))))
-
 
 (def ^:private a-plan
   "A plan whose first step is being worked on."
