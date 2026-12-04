@@ -7,7 +7,9 @@
             [bare-edit.protocol :as p]
             [bare-edit.settings :as settings]
             [bare-edit.spar-host]
+            [bare-edit.spar.assistants :as assistants]
             [bare-edit.steps :as steps]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- run
@@ -229,6 +231,20 @@
     (testing "answering with no question open changes nothing"
       (is (= {:state connected :fx []} (run connected [:answer :keep]))))))
 
+(deftest the-new-document-question
+  (let [asked (fn [& events] (:state (apply run (assoc connected :paths ["notes/idea.md" "docs/old.md"])
+                                            [:command {:id :spar/start-exploration}] events)))]
+    (testing "a typed path is taken in the form the path list uses"
+      (is (= "docs/ideas.md" (get-in (asked [:question-path " ./docs//ideas.md "] [:answer :start]) [:spar :session :path]))))
+    (testing "a path that is not Markdown is refused, and the question stays open"
+      (let [s (asked [:question-path "docs/ideas.clj"])]
+        (is (= "The file must be Markdown." (steps/question-problem s (first (:questions s)))))
+        (is (seq (:questions (:state (run s [:answer :start])))))))
+    (testing "a path that exists is refused, and the question stays open"
+      (let [s (asked [:question-path "docs/old.md"])]
+        (is (str/starts-with? (steps/question-problem s (first (:questions s))) "A file with that path exists"))
+        (is (seq (:questions (:state (run s [:answer :start])))))))))
+
 (deftest every-command-has-a-method
   (doseq [c steps/commands]
     (is (some? (get-method steps/run-command (steps/command-dispatch nil c)))
@@ -266,6 +282,14 @@
       (let [r (run (assoc s :palette {:kind :commands :query "go"}) [:palette-pick "file-palette"])]
         (is (= {:kind :files :query ""} (get-in r [:state :palette])))
         (is (= [] (:fx r)))))))
+
+(deftest the-palette-names-each-assistants-commands
+  (testing "each assistant has its Start and Exit, made from its data"
+    (doseq [a (keys assistants/assistants)]
+      (is (= (assistants/start-title a) (:label (command (keyword "spar" (str "start-" (name a)))))))
+      (is (= (assistants/exit-title a) (:label (command (keyword "spar" (str "exit-" (name a)))))))))
+  (testing "there is no Continue command, since Start continues"
+    (is (not-any? #(str/starts-with? (str (:label %)) "Continue") steps/commands))))
 
 (deftest new-files
   (let [s (:state (run (opened "(ns a)") [:command (command :new-file)]))]
