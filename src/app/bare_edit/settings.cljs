@@ -1,15 +1,13 @@
 (ns bare-edit.settings
   "The text of a new settings file, built from BareDOM's own presets.
-  It names every setting with the value the preset gives it, as comments, so the reader sees
-  the whole file and saving it unchanged gives the same look as no file."
+  It names every setting with the value the preset gives it, as comments."
   (:require [bare-edit.protocol :as p]
             [bare-edit.spar.settings :as spar-settings]
             [baredom.components.x-theme.model :as theme]
             [clojure.string :as str]))
 
 (def colour-tokens
-  "Each syntax colour of the settings, paired with the theme token that holds it.
-  The settings text lists them in this order."
+  "Each syntax colour of the settings, paired with the theme token that holds it, in order."
   [[:comment  theme/tk-color-syntax-comment]
    [:keyword  theme/tk-color-syntax-keyword]
    [:string   theme/tk-color-syntax-string]
@@ -23,8 +21,7 @@
   16)
 
 (defn- pixels
-  "The size in pixels of the CSS length `s` in `rem` or `px`, or `nil` for any other unit.
-  A `rem` is [[browser-px]] pixels."
+  "The size in pixels of the CSS length `s` in `rem` or `px`, or `nil` for any other unit."
   [s]
   (when-let [[_ n unit] (re-matches #"([0-9.]+)(rem|px)" (str s))]
     (let [v (* (js/parseFloat n) (if (= unit "rem") browser-px 1))]
@@ -32,8 +29,7 @@
 
 (defn preset-values
   "The settings that the built-in preset named `preset` gives, as a settings map.
-  Returns `{:font-family :font-size :syntax {:light :dark}}`, read from BareDOM's own tokens.
-  The dark colours are the light ones with the preset's dark changes."
+  Returns `{:font-family :font-size :syntax {:light :dark}}`, read from BareDOM's own tokens."
   [preset]
   (let [{:keys [light dark]} (theme/preset-tokens preset)
         colours (fn [tokens] (into {} (for [[k token] colour-tokens] [k (get tokens token)])))]
@@ -76,11 +72,8 @@
    (str " ;; :files {:show " (pr-str (:show p/default-files)) "}")])
 
 (defn default-text
-  "The text of a new settings file for the preset named `preset`.
-  Without `preset`, it is BareDOM's default preset. Only `:preset` is set. Every other
-  setting is a comment with the preset's value, since a set colour or font stays when the
-  preset changes. The settings of the file list and of BareSpar follow, as comments
-  with their defaults."
+  "The text of a new settings file for the preset named `preset`, or BareDOM's default.
+  Only `:preset` is set, and every other setting is a comment with its value."
   ([] (default-text theme/default-preset))
   ([preset]
    (let [{:keys [font-family font-size syntax]} (preset-values preset)]

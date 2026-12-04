@@ -1,7 +1,6 @@
 (ns bare-edit.spar.calls-test
   "Tests BareSpar's calls to the model, from request to events to reply.
-  They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]
-  with a context like the one BareEdit's server gives."
+  They run against a fake API on this machine, through [[bare-edit.spar.server/handle]]."
   (:require [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
@@ -22,8 +21,8 @@
 
 (defn- context
   "BareSpar's state and a context for the page `:c`, with the API at `url` and the key `key`.
-  The replies and events it sends go into the atom `sent`, as the messages the page gets.
-  `settings-now` replaces the settings when given. Returns `[spar ctx]`."
+  The messages it sends go into the atom `sent`, and `settings-now` replaces the settings when
+  given. Returns `[spar ctx]`."
   ([sent url key] (context sent url key settings))
   ([sent url key settings-now]
    (let [root (str (fs/canonicalize (fs/create-temp-dir)))]
@@ -39,8 +38,7 @@
        :api-url  url}])))
 
 (defn- answer
-  "The first message `handle` sends for the request `req`, with the state `spar` and `ctx`.
-  It is for requests that BareSpar answers at once."
+  "The first message `handle` sends for the request `req`, with the state `spar` and `ctx`."
   [[spar ctx] req]
   (let [sent (atom [])]
     (spar/handle spar (assoc ctx :reply! (fn [id status extra] (swap! sent conj (assoc extra :id id :status status)))) req)

@@ -1,10 +1,6 @@
 (ns bare-edit.spar.stream-test
   "Tests reading the model's streamed reply, on streams recorded from the real API.
-  The review's stream was recorded too, with its readiness rewritten as checks when the
-  review schema changed, each point's `why` relabelled when the labels became fixed, and
-  its principles added when the review began to score them. The talk's suggestion was
-  given a principle when suggestions began to name one. The first line of each, an SSE
-  comment, says so."
+  The first line of each recorded stream says how it was changed since."
   (:require [bare-edit.spar.anthropic :as anthropic]
             [bare-edit.spar.request :as request]
             [bare-edit.spar.stream :as stream]
@@ -17,7 +13,6 @@
   (request/load-data))
 
 (defn- schema-of
-  "The reply schema of the recipe `recipe`."
   [recipe]
   (request/schema (:schemas data) (get-in data [:recipes :exploration recipe :schema]) {:kind :exploration :stage :exploration}))
 
@@ -37,7 +32,6 @@
     {:events out :result (stream/result st)}))
 
 (defn- fixture
-  "The recorded stream in the fixture `name`."
   [name]
   (api-events (slurp (str "spar/test/fixtures/spar/" name ".sse"))))
 

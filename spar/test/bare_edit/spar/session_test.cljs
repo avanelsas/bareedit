@@ -1,6 +1,5 @@
 (ns bare-edit.spar.session-test
-  "Tests of a session's start and end, its talk with the model, and the answers it takes.
-  Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]]."
+  "Tests of a session's start and end, its talk with the model, and the answers it takes."
   (:require [bare-edit.spar.documents :as documents]
             [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s :refer [asked]]

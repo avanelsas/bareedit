@@ -1,16 +1,14 @@
 (ns bare-edit.docstrings
   "Checks the docstrings of Clojure source files against `.claude/rules/docstrings.md`.
-  It covers the rules a program can check: every definition has a docstring, its first
-  line is one capitalized sentence within 100 columns, it has no leading or trailing
-  whitespace, continuation lines line up with the opening quote, every positional argument
-  is named in backticks, and nothing refers to the spec or design documents. Whether a
-  docstring is accurate still needs a reader. Run it with `bb docstrings`."
+  It checks the rules a program can, and prints each problem with its file and line.
+  Whether a docstring is accurate still needs a reader."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [rewrite-clj.zip :as z]))
 
 (def checked-forms
-  "The definition forms that must have a docstring. `deftest` is exempt."
+  "The definition forms whose docstrings are checked. `deftest` is exempt.
+  A private one needs no docstring, see [[private?]]."
   #{"ns" "def" "defn" "defn-" "defmulti" "defonce" "defmacro" "defprotocol"})
 
 (def max-column
@@ -18,15 +16,12 @@
   100)
 
 (def outside-reference
-  "A pattern for references to documents outside the repository.
-  These are spec and design decision numbers, a `D` or an `L` followed by a number, review
-  decisions, the state section of the spec, and plan stages."
+  "A pattern for references to documents outside the repository, such as decision numbers."
   #"\b[DL]\d{1,2}\b|[Dd]ecision [A-D]\b|Where state lives|design L\d|[Ss]tage \d")
 
 (defn- docstring-loc
-  "The location of the docstring in the definition whose name is at `name-loc`, or `nil`.
-  `head` is the form's name, such as `\"defn\"`. In a `def` a string is a docstring only
-  when a value follows it."
+  "The location of the docstring of a `head` form whose name is at `name-loc`, or `nil`.
+  In a `def`, a string is a docstring only when a value follows it."
   [head name-loc]
   (let [nxt (z/right name-loc)]
     (when (and nxt
@@ -37,8 +32,7 @@
 
 (defn- argument-names
   "The names of the positional arguments in the argument vector `arglist`.
-  Names starting with `_` are left out, and so are destructured map keys; a map counts by
-  its `:as` name."
+  A name starting with `_` is left out, and a map counts by its `:as` name."
   [arglist]
   (letfn [(walk [x]
             (cond (symbol? x) (when-not (or (= '& x) (str/starts-with? (name x) "_")) [(name x)])
@@ -57,8 +51,7 @@
 
 (defn- indentation-problems
   "The problems with the continuation lines of `raw`, a docstring's source text.
-  Each must start at `column`, the 0-based column of the opening quote. A line in a
-  Markdown list or code block may be indented further."
+  Each starts at `column`, the opening quote's, or further in a Markdown list or code block."
   [raw column]
   (loop [[line & more] (rest (str/split-lines (subs raw 1 (dec (count raw))))), nested? false, found []]
     (if-not line
@@ -73,6 +66,13 @@
                (cond-> found
                  bad? (conj (str "continuation line indented " indent ", want " column ": " text))))))))
 
+(defn- private?
+  "Whether a definition of the form `head`, with its name at `name-loc`, is private.
+  It is a `defn-`, or its name has `:private` metadata."
+  [head name-loc]
+  (boolean (or (= "defn-" head)
+               (and (= :meta (z/tag name-loc)) (:private (meta (z/sexpr name-loc)))))))
+
 (defn- definition-problems
   "The problems with the definition at `loc`, whose name is `head`, as sentences."
   [loc head]
@@ -81,8 +81,14 @@
         doc      (if doc-loc
                    (z/sexpr doc-loc)
                    (when (= :meta (z/tag name-loc)) (:doc (meta (z/sexpr name-loc)))))]
-    (if-not (string? doc)
+    (cond
+      (and (nil? doc) (private? head name-loc))
+      []
+
+      (not (string? doc))
       ["no docstring"]
+
+      :else
       (let [first-line (str/trim (first (str/split-lines doc)))
             raw        (some-> doc-loc z/string)
             [_ col]    (some-> doc-loc z/position)]
@@ -133,9 +139,8 @@
        sort))
 
 (defn -main
-  "Checks every source file under the folders in `args`, or under the default folders.
-  The default folders are `src`, `test`, `spar`, `dev` and `github-pages-demo`.
-  Prints each problem and exits with status 1 when there are any, so CI can run it."
+  "Checks every source file under the folders in `args`, or under the default ones.
+  Prints each problem and exits with status 1 when there are any."
   [& args]
   (let [problems (mapcat file-problems (source-files (or (seq args) ["src" "test" "spar" "dev" "github-pages-demo"])))]
     (doseq [{:keys [file line var problem]} problems]

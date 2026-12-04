@@ -1,9 +1,6 @@
 (ns bare-edit.spar.openai
   "The adapter for the Chat Completions API, which OpenAI, OpenRouter and local servers serve.
-  [[adapter]] is the base, as data and two functions, like every adapter. [[adapters]] gives
-  each adapter by its name: the base, and the base with the keys of one service laid over
-  it. A server that serves the API under another address, such as llama.cpp or vLLM, uses
-  the base with its own `:url`."
+  [[adapter]] is the base, and [[adapters]] gives each adapter by its name."
   (:require [clojure.string :as str]))
 
 (def ^:private efforts
@@ -11,9 +8,7 @@
   ["minimal" "low" "medium" "high"])
 
 (defn- message
-  "The API message of the turn `turn`, as the talk holds it.
-  A developer's turn, `{:role :user :texts}`, gives its texts joined by a blank line. A
-  reply, `{:role :assistant :text}`, gives its text. This API keeps no provider data."
+  "The API message of the turn `turn`, as the talk holds it."
   [{:keys [role texts text]}]
   (case role
     :user      {:role "user" :content (str/join "\n\n" texts)}
@@ -21,11 +16,8 @@
 
 (defn body
   "The body the API takes for the neutral request `request`, spoken to as `adapter` says.
-  `request` is `{:system :turns :schema :provider}`, and `:provider` is
-  `{:model :max-output :options}`. The system prompt goes first, as one message, then each
-  turn, see [[message]]. The reply must keep to the schema, strictly. The most tokens a
-  reply may give go under the adapter's `:field/max-output`, and the options go in as they
-  are, such as `:reasoning_effort`."
+  `request` is `{:system :turns :schema :provider}`. The options go in as they are, such as
+  `:reasoning_effort`."
   [adapter {:keys [system turns schema provider]}]
   (let [{:keys [model max-output options]} provider]
     (merge {:model                                model
@@ -40,8 +32,7 @@
 
 (defn- usage
   "The usage the API reports in `u`, under the kinds of tokens the prices use.
-  The tokens read from the cache are part of the prompt's, so they are taken out of the
-  input."
+  The tokens read from the cache are taken out of the input."
   [u]
   (let [cached (get-in u [:prompt_tokens_details :cached_tokens] 0)]
     {:input      (- (get u :prompt_tokens 0) cached)
@@ -49,18 +40,13 @@
      :output     (get u :completion_tokens 0)}))
 
 (defn- stop-reason
-  "Why the reply ended, from the finish reason `reason` the API gave.
-  It is `:limit` when the reply reached the most tokens it may give, and `:end` for any
-  other reason."
+  "Why the reply ended, `:limit` or `:end`, from the finish reason `reason` the API gave."
   [reason]
   (if (= "length" reason) :limit :end))
 
 (defn read-event
   "The pieces the API chunk `ev` gives, and the next state, as `[state pieces]`.
-  The API keeps no state across chunks, so `state` passes through as it is. Each chunk
-  names the model, and the stream keeps the last. Each piece of text comes as it arrives,
-  why the reply ended with the last choice, and the usage in a chunk of its own at the end.
-  An error in the stream is a problem."
+  `state` passes through as it is."
   [_adapter state ev]
   (let [choice (first (:choices ev))
         text (get-in choice [:delta :content])
@@ -76,11 +62,7 @@
 
 (def adapter
   "How a Chat Completions API is spoken to, the base of every variant.
-  The key goes as a bearer token, and an entry with no `:key-env` sends none. The stream
-  ends at the line `[DONE]`. It has no `:url` of its own, so an entry that uses the base
-  names its own. `:max-output` and `:talk-limit` are the defaults of a provider entry.
-  `:usage-kinds` are the kinds of tokens [[read-event]] reports. `:option-rules` check the
-  entry's options, which go into the body as they are."
+  It has no `:url` of its own, so an entry that uses it names its own."
   {:key-header       "authorization"
    :key-prefix       "Bearer "
    :busy             {:statuses #{429} :from 500}
@@ -98,9 +80,7 @@
    :read             read-event})
 
 (def ^:private variants
-  "The services that serve the API, each as the keys it lays over [[adapter]].
-  OpenAI's newer models take the most tokens of a reply as `max_completion_tokens`. A local
-  server has a smaller context, so its talk limit is smaller."
+  "The services that serve the API, each as the keys it lays over [[adapter]]."
   {:openai     {:url "https://api.openai.com/v1/chat/completions" :field/max-output "max_completion_tokens"}
    :openrouter {:url "https://openrouter.ai/api/v1/chat/completions"}
    :ollama     {:url "http://localhost:11434/v1/chat/completions" :talk-limit 30000}
@@ -108,6 +88,5 @@
 
 (def adapters
   "Each adapter of the API by its name, whole.
-  `:openai-compatible` is [[adapter]] itself, for any server of the API, which names its own
-  `:url`. Each of [[variants]] is [[adapter]] with its own keys laid over it."
+  `:openai-compatible` is [[adapter]] itself, and each of [[variants]] is laid over it."
   (assoc (update-vals variants #(merge adapter %)) :openai-compatible adapter))

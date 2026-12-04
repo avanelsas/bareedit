@@ -17,7 +17,6 @@
   (words/series (map #(str "#" %) (sort ids)) "and"))
 
 (defn- paths-text
-  "The paths `paths` as words, such as `a.md`, or `a.md and b.md`."
   [paths]
   (words/series paths "and"))
 
@@ -30,7 +29,7 @@
     (str "accepting " (ids-text by) " changed this text.")))
 
 (defn- not-answered-text
-  "Why the suggestion `id` could not take an answer, from its `reason` and `note`."
+  "Why the suggestion `id` could not take an answer, from its `reason`."
   [{:keys [id reason by with]}]
   (let [tag (str "#" id)]
     (case reason
@@ -44,62 +43,7 @@
                         " for help with it, or no " id " to dismiss it."))))
 
 (defn text
-  "The words of the note `note`. The kinds and what each holds:
-
-  - `:privacy`, and `:opening`, `:spec-opening`, `:plan-opening` or `:coding-opening`, the notes a session
-    starts with
-  - `:new-thread`, with the `:name` and `:path` of what the new thread is about, when known
-  - `:level`, with the thread's new `:level`, or `:level-end`, with the `:level` it is at
-    already, at an end of the levels
-  - `:never-send`, a file with the `:path` that matches the `:pattern` of a file never sent
-  - `:renamed-away`, a file renamed `:from` one path `:to` another, while it had open
-    suggestions
-  - `:unknown-lens`, a review asked for with a `:word` that names no lens, and the `:words`
-    that do, or `:no-code`, a review asked for where there is no code
-  - `:reviewing`, a review of code sent, through the `:lens`, of the var `:name` in the
-    file `:path`, of the file, or of the changes since the last commit, in `:changes` files
-  - `:no-code-changes`, a review of changes asked for when nothing changed
-  - `:no-plan`, What next asked for with no plan at `:path`, and `:spec?`, whether there is
-    a spec to start one from, `:no-steps`, a plan at `:path` with no step that can be read,
-    `:checking-plan`, What next sent about the plan at `:path`, and `:what-next`, its
-    answer: the model's `:text`, and what the plan makes of the rest, see
-    [[bare-edit.spar.plan/answer]]: the `:next` step, `:all-done?`, the steps `:left`, and
-    what was not proposed, `:not-in-plan`, `:done-already` and `:not-current`
-  - `:experiment-never-send`, an experiment refused because it names the file `:name`,
-    which matches the never-send `:pattern`
-  - `:experiment-defines`, an experiment refused below the Code `:level` because it defines
-    `:name`, `:running-experiment` and `:experiment-ran`, with the suggestion `:id` and how it
-    ended, its `:status`
-  - `:offer-send`, after an evaluation failed, `:nothing-to-send`, and `:sent-result`,
-    with the `:form`, `:status`, `:value`, `:err` and `:message` that were sent
-  - `:lenses`, the lenses listed, with what the `:lens` asks
-  - `:principles`, the design principles listed, as they read at the `:stage`
-  - `:continuing`, with the `:path` of the document a session continues
-  - `:starting-from`, with the `:path` a new document starts from, or `:starting-empty`,
-    with the kind of the new `:document`
-  - `:accepted`, `:rejected` and `:skipped`, with the suggestion `:ids`, and `:dismissed`,
-    with the `:ids` of points of a review of code answered with no
-  - `:not-answered`, with the suggestion `:id` and its `:reason`: `:unknown`, `:accepted`,
-    `:rejected`, `:unplaced`, `:stale` with `:by`, `:conflicting` with `:with`, or `:point`,
-    a point of a review of code, which has no edit to accept
-  - `:no-review` and `:none-stale`, an answer with nothing to answer
-  - `:no-changes`, a review of the changes when nothing changed since the last one
-  - `:unplaced`, a suggestion that could not be placed, with its `:section`, or in code its
-    `:path`, and `:find`, and the `:reason`, `:no-section`, `:no-file`, `:not-at-code` or
-    `:not-found`, and
-    the `:count` of the problem
-  - `:pending`, with the pending `:ids`, and `:files`, with the `:paths` the model reads
-  - `:reads`, `:forgets`, `:reads-already`, `:not-reading` and `:no-file`, with a `:path`
-  - `:request`, with the `:call` whose request the pane shows under it, or `:no-request`
-    when no call has ended yet
-  - `:closed`, the document is in no tab, with its `:path` and what it was `:for`,
-    `:talk` or `:accept`
-  - `:not-connected` and `:stopped`
-  - `:exit-question`, with the number of suggestions still `:pending` and how many of
-    them are `:new` from the exit check
-  - `:problem` and `:error`, with the server's `:message`
-  - `:unusable`, the reply of the `:call` of `:recipe` could not be used. Why is the
-    reply's `:problem`, which the pane shows under the note"
+  "The words of the note `note`, a map of its `:kind` and the values that kind names."
   [{:keys [kind ids path paths message section find reason document level pattern from to] :as note}]
   (case kind
     :privacy       "What you ask about, the chat and the files you point to are sent to the model's API."

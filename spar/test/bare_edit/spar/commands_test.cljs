@@ -1,7 +1,5 @@
 (ns bare-edit.spar.commands-test
-  "Tests of the commands of a session: the files it reads, what is pending, and next steps.
-  It covers what next with a plan, the commands a session refuses, and where the focus goes.
-  Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]]."
+  "Tests of the commands of a session: files, pending, next steps, what next and refusals."
   (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s]
@@ -53,7 +51,6 @@
         (is (seq (d/effects-of c2 :toast)))))))
 
 (def ^:private plan-path
-  "Where what next reads the plan."
   "docs/plan.md")
 
 (def ^:private a-plan

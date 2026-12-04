@@ -1,7 +1,6 @@
 (ns bare-edit.main
   "The `bareedit` command, which starts an editor for one project folder.
-  The folder is the one named on the command line, or else the folder the command runs in.
-  The editor reaches only that folder. Each project gets its own process."
+  The folder is the one named on the command line, or else the one the command runs in."
   (:require [bare-edit.server :as server]
             [babashka.cli :as cli]
             [babashka.fs :as fs]
@@ -37,9 +36,8 @@
 
 (defn project-root
   "The project folder for the command-line arguments `args`, read against the folder `cwd`.
-  Returns `{:root path}` with the canonical path, or a problem: `{:problem :too-many :count n}`,
-  `{:problem :missing :path arg}` or `{:problem :not-a-folder :path arg}`. No argument
-  means `cwd`. The answer depends on the filesystem, which it reads."
+  Returns `{:root path}`, or `{:problem :too-many :count n}`, `{:problem :missing :path arg}`
+  or `{:problem :not-a-folder :path arg}`. No argument means `cwd`."
   [cwd args]
   (let [[arg & more] args
         path         (fs/path cwd (or arg "."))]
@@ -60,8 +58,7 @@
                          ". Run bareedit --help to see the options.")))
 
 (defn- source-root
-  "The folder of BareEdit's source code, when it runs from one, else `nil`.
-  It is found from this namespace's file, `src/server/bare_edit/main.clj` in that folder."
+  "The folder of BareEdit's source code, when it runs from one, else `nil`."
   []
   (let [url (str (io/resource "bare_edit/main.clj"))]
     (when (str/starts-with? url "file:")
@@ -90,8 +87,7 @@
 
 (defn version
   "BareEdit's version, as the command prints it.
-  It is the version in the jar's [[pom-properties]], else the git version of the source
-  folder it runs from, else `\"unknown\"`."
+  It is the jar's version, else the git version of the source folder, else `\"unknown\"`."
   []
   (or (some-> (io/resource pom-properties) slurp properties-version)
       (some-> (source-root) git-version)
@@ -100,8 +96,7 @@
 (defn action
   "What the command does with the arguments `args`, run in the folder `cwd`, as a value.
   It is `{:action :fail :text text}`, `{:action :help}`, `{:action :version}`, or
-  `{:action :start :root root :opts opts}`. An unknown option fails first. `--help` and
-  `--version` come before the folder, which is checked only to start, see [[project-root]]."
+  `{:action :start :root root :opts opts}`."
   [cwd args]
   (let [{:keys [opts args problem] :as parsed} (parse-command args)]
     (cond
@@ -127,10 +122,8 @@
 
 (defn -main
   "Starts the server for the project folder, prints its URL and opens it in the browser.
-  `args` are the command-line options in [[cli-spec]] and at most one folder, see
-  [[project-root]]. It runs until the last browser tab on it has closed, or the process
-  stops. `--help` and `--version` print and stop, and an unknown option stops with a
-  message."
+  `args` are the options in [[cli-spec]] and at most one folder. It runs until the last
+  browser tab on it has closed."
   [& args]
   (let [{:keys [text root opts] what :action} (action (str (fs/cwd)) args)]
     (case what

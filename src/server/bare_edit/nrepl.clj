@@ -1,20 +1,9 @@
 (ns bare-edit.nrepl
   "The connections to the project's nREPLs, opened when a request first needs them.
-  The server never starts a REPL. It reads the port files and the operations each REPL has.
-  There is one connection per port: Clojure and ClojureScript share one when shadow-cljs
-  serves both. Each browser channel gets its own session of each kind, `:clj` or `:cljs`,
-  so one channel's long evaluation never holds up another's. A ClojureScript session is
-  switched to the shadow-cljs build when it is cloned. A dropped socket answers its
-  requests in flight, and the next request opens a new connection. The one place of the
-  REPL side is the client atom.
-
+  The server never starts a REPL. It reads the port files, and keeps one connection per port
+  and one session of each kind, `:clj` or `:cljs`, per browser channel, in the client atom.
   Every request ends in one result: `{:msgs msgs}` with nREPL's messages for it, or
-  `{:failure kind}` with a keyword that names what happened, such as `:no-repl`, `:lost`
-  or `:dropped`, and its details. [[bare-edit.repl/failure-reply]] turns it into words.
-
-  Connecting and cloning a session do I/O while holding the client's lock, so two requests
-  never open two connections or two sessions for one channel. That can hold a request for a
-  few seconds, which is fine for a local editor."
+  `{:failure kind}` and its details, see [[bare-edit.repl/failure-reply]]."
   (:require [bare-edit.repl :as repl]
             [babashka.fs :as fs]
             [bencode.core :as b]
@@ -34,11 +23,7 @@
 (defn client
   "A new client for the project at `root`, not yet connected.
   `build` is the shadow-cljs build named with `--build`, or `nil`. The client is an atom of
-  `{:root :build :conns :sessions :closing :pending :last-n}`. `:conns` maps a port to its
-  published connection, `:sessions` maps `[channel kind]` to `{:socket :id}`, `:closing`
-  holds the closed channels whose requests are still in flight, and `:pending` maps a
-  request number to `{:channel :kind :request-id :op :socket :msgs :on-done}`. The numbers
-  grow in the order the requests are sent, and each goes to nREPL as the message id."
+  `{:root :build :conns :sessions :closing :pending :last-n}`."
   ([root] (client root nil))
   ([root build]
    (atom {:root root :build build :conns {} :sessions {} :closing #{} :pending {} :last-n 0})))
@@ -71,8 +56,8 @@
   (filter (fn [[[ch _] _]] (= ch channel)) (:sessions c)))
 
 (defn- send!
-  "Sends `msg` on the connection with the output stream `out`.
-  Throws when the socket is closed. The stream is the lock, since it is one per socket."
+  "Sends `msg` on the connection with the output stream `out`, which is its lock.
+  Throws when the socket is closed."
   [{:keys [^OutputStream out]} msg]
   (locking out
     (b/write-bencode out msg)
@@ -87,15 +72,13 @@
 
 (defn- closable?
   "Whether the session of `channel` can be closed in the client state `c`.
-  That is so when the channel has closed and none of its requests is in flight, since
-  closing a session stops its code."
+  That is when the channel has closed and none of its requests is in flight."
   [c channel]
   (and (contains? (:closing c) channel)
        (not-any? #(= channel (:channel %)) (vals (:pending c)))))
 
 (defn- close-on-repl!
-  "Tells the REPL that the session `s` of `client` is over, if its connection is still open.
-  `c` is the client state `s` was read from, which names its connection."
+  "Tells the REPL that the session `s` of `client`, read from the client state `c`, is over."
   [client c s]
   (when-let [conn (conn-on c (:socket s))]
     (start-request! client conn (next-n! client) {"op" "close" "session" (:id s)} {} (fn [_]))))
@@ -112,8 +95,7 @@
 
 (defn- finish!
   "Removes the request `n` from `client` and calls its `on-done` with `result`, once.
-  A request of a closed channel calls nothing, and its channel's sessions are closed when it
-  was the last in flight. A failing callback is caught, so it never stops the reader."
+  A request of a closed channel calls nothing."
   [client n result]
   (let [[old _] (swap-vals! client update :pending dissoc n)]
     (when-let [{:keys [on-done channel]} (get-in old [:pending n])]
@@ -124,8 +106,7 @@
 
 (defn- drop!
   "Closes `socket` and answers its requests in flight in `client` with the lost message.
-  The client forgets the connection and the sessions on that socket, so the next request
-  opens a new connection."
+  The next request opens a new connection."
   [client ^Socket socket]
   (try (.close socket) (catch Exception _ nil))
   (let [[old _] (swap-vals! client
@@ -137,8 +118,7 @@
 
 (defn- read-loop!
   "Reads messages from the connection `conn` into the requests of `client`.
-  Each message is added to its request, which finishes at its last message. It stops when
-  the socket closes, and drops the connection."
+  It stops when the socket closes, and drops the connection."
   [client {:keys [in socket]}]
   (try
     (loop []
@@ -154,9 +134,8 @@
 
 (defn- start-request!
   "Registers `msg` as the request number `n` in `client` and sends it on the connection `conn`.
-  `tags` holds the request's `:channel`, `:kind` and `:request-id`, empty for the client's
-  own requests, and `on-done` gets its result. When the send fails, the request is answered
-  and the connection dropped."
+  `tags` holds the request's `:channel`, `:kind` and `:request-id`, and `on-done` gets its
+  result."
   [client conn n msg tags on-done]
   (swap! client assoc-in [:pending n] (merge tags {:op (get msg "op") :socket (:socket conn)
                                                    :msgs [] :on-done on-done}))
@@ -167,8 +146,7 @@
 
 (defn- ask
   "Sends `msg` on the connection `conn` of `client` and waits for its result.
-  It is for the requests made while connecting or cloning a session. A request that times
-  out is forgotten."
+  It is for the requests made while connecting or cloning a session."
   [client conn msg]
   (let [p (promise)
         n (next-n! client)]
@@ -186,19 +164,14 @@
 
 (defn- load-printer!
   "Loads the printer of [[bare-edit.repl/print-options]] in the REPL of `client`.
-  It evaluates `nil` with those options in `session` on the connection `conn`. nREPL loads
-  the printer on its first use, without a lock, so two sessions that both use it first can
-  each find it half loaded and fail. Loading it here, while connecting, happens once,
-  before any browser session evaluates."
+  It runs in `session` on the connection `conn`, once while connecting, since nREPL loads it
+  on first use without a lock."
   [client conn session]
   (ask client conn (merge {"op" "eval" "session" session "code" "nil"} repl/print-options)))
 
 (defn- open!
-  "Opens a connection for `client` to the REPL at `port`.
-  It reads the REPL's operations, and its Java version and attach flag in a session that is
-  closed again, after [[load-printer!]] ran in it. The connection is published only when
-  complete. Returns `{:conn conn}` or
-  a failure."
+  "Opens a connection for `client` to the REPL at `port`, with its operations and Java version.
+  Returns `{:conn conn}` or a failure."
   [client port]
   (let [socket (Socket.)]
     (try
@@ -229,8 +202,7 @@
 
 (defn- connection!
   "The open connection of `client` for the session `kind`, opened first when needed.
-  Returns `{:conn conn}`, or the kind's `:no-port` failure in [[bare-edit.repl/kinds]]
-  when none of its port files exists."
+  Returns `{:conn conn}`, or the kind's `:no-port` failure."
   [client kind]
   (locking client
     (if-let [p (port (:root @client) kind)]
@@ -241,8 +213,7 @@
 
 (defn- switch-to-cljs!
   "Switches `session` on the connection `conn` of `client` to the ClojureScript REPL.
-  The build is the one whose watch runs, or the one named with `--build`, see
-  [[bare-edit.repl/choose-build]]. Returns `{:build b}` or a failure."
+  Returns `{:build b}` or a failure, see [[bare-edit.repl/choose-build]]."
   [client conn session]
   (let [active (repl/read-builds (answer (ask client conn {"op" "eval" "session" session
                                                            "code" repl/active-builds-code})
@@ -258,9 +229,7 @@
 (defn- session!
   "The session of `kind` of the browser `channel` on the connection `conn` of `client`.
   It is cloned on the channel's first request of that kind, and switched to a shadow-cljs
-  build when its kind is `:build?` in [[bare-edit.repl/kinds]], see [[switch-to-cljs!]].
-  A session that cannot be switched is closed again, waiting for the answer, since it was
-  never published in the client and this runs under the client's lock. Returns `{:session id}` or a failure."
+  build when the kind needs one. Returns `{:session id}` or a failure."
   [client conn channel kind]
   (locking client
     (let [s (get-in @client [:sessions [channel kind]])]
@@ -277,8 +246,7 @@
 
 (defn- end-session!
   "Forgets and closes the session of `kind` of `channel` in `client`.
-  The next request of that kind makes a new one. The session is closed on its connection,
-  if that is still open, so the REPL does not keep it."
+  The next request of that kind makes a new one."
   [client channel kind]
   (let [[old _] (swap-vals! client update :sessions dissoc [channel kind])]
     (when-let [s (get-in old [:sessions [channel kind]])]
@@ -286,12 +254,9 @@
 
 (defn request!
   "Sends `msg` to a session of `channel`, a browser connection, in `client`.
-  `tags` holds the `:channel`, the session `:kind`, `:clj` or `:cljs`, and the
-  `:request-id`, the browser's id for the request, which [[interrupt!]] uses. It calls
-  `on-done` with the result: `{:msgs msgs}` when nREPL is done, or a failure. A result
-  that the kind's `:ended?` in [[bare-edit.repl/kinds]] accepts ends that session, see
-  [[end-session!]], such as a ClojureScript session whose build's watch stopped. Returns
-  at once; `on-done` runs on another thread, or on this one for a failure before sending."
+  `tags` holds the `:channel`, the session `:kind` and the browser's `:request-id`. It returns
+  at once, and calls `on-done` with the result on another thread, or on this one for a
+  failure before sending."
   [client {:keys [channel kind] :as tags} msg on-done]
   (let [{:keys [conn] :as c} (connection! client kind)
         op      (get msg "op")
@@ -310,10 +275,8 @@
 
 (defn- answer-dropped!
   "Answers the evaluations of `channel` in `client` that nREPL dropped from its queue.
-  Those are the ones of the session `kind` still in flight that were sent before the
-  marker, request number `marker`, and are not the evaluation `stopped`: the session runs
-  in order, so anything sent before the marker that has not ended by the marker's end
-  never ran."
+  They are those of the session `kind` sent before the request number `marker` that are not
+  the evaluation `stopped`."
   [client channel kind stopped marker]
   (doseq [[n p] (:pending @client)
           :when (and (= channel (:channel p)) (= kind (:kind p)) (not= n stopped) (< n marker)
@@ -322,9 +285,8 @@
 
 (defn- send-marker!
   "Sends a `nil` evaluation as a marker on `session`, the session of `kind` of `channel`.
-  It follows an interrupt that stopped the evaluation `stopped`, and goes through `client`
-  on the connection `conn`. When the marker ends, the evaluations nREPL dropped are
-  answered, see [[answer-dropped!]]."
+  It follows an interrupt that stopped the evaluation `stopped`, through `client` on the
+  connection `conn`, see [[answer-dropped!]]."
   [client conn channel kind session stopped]
   (let [marker (next-n! client)]
     (start-request! client conn marker {"op" "eval" "code" "nil" "session" session} {}
@@ -332,12 +294,8 @@
 
 (defn interrupt!
   "Asks the REPL of `client` to stop the evaluation `request-id` of `channel`.
-  It calls `on-done` with the interrupt's result, with the REPL's `:java` and
-  `:attach-flag` added. When the interrupt stops a running evaluation, nREPL drops the
-  evaluations queued behind it, and those are answered as interrupted. An evaluation whose
-  kind has a `:no-interrupt` failure in [[bare-edit.repl/kinds]], such as ClojureScript,
-  cannot be stopped, and `on-done` gets that failure at once.
-  Returns `false`, calling nothing, when that evaluation is not in flight."
+  It calls `on-done` with the interrupt's result, with the REPL's `:java` and `:attach-flag`
+  added. Returns `false`, calling nothing, when that evaluation is not in flight."
   [client channel request-id on-done]
   (let [c       @client
         [n p]   (first (filter (fn [[_ p]] (and (= channel (:channel p)) (= request-id (:request-id p))))
@@ -360,10 +318,7 @@
 
 (defn forget-channel!
   "Forgets `channel`, a browser connection that closed, in `client`.
-  Its requests in flight are not stopped, and their results go nowhere. Its sessions are
-  closed now when none of its requests is in flight, or else when its last one ends, since
-  closing a session stops its code. It takes the client's lock, so it waits for a request
-  that is connecting or cloning one of the channel's sessions."
+  Its sessions close once none of its requests is in flight."
   [client channel]
   (locking client
     (swap! client update :closing conj channel)

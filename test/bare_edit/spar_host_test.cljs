@@ -1,10 +1,7 @@
 (ns bare-edit.spar-host-test
   "Tests of the seam between BareEdit and BareSpar, both ways, as data.
-  It covers the view of the editor that BareEdit gives BareSpar, each effect BareSpar asks
-  of the editor, run by the host, and the events BareEdit hands BareSpar: its replies,
-  the server's events, evaluations, edits and renames. A session is made by the editor's
-  own events. Each test checks the smallest fact that shows the crossing worked, since
-  BareSpar's own rules are tested as values of its step."
+  It covers the view BareEdit gives BareSpar, the effects the host runs, and the events
+  BareEdit hands BareSpar. Each checks the smallest fact that shows the crossing worked."
   (:require [bare-edit.editor :as editor]
             [bare-edit.protocol :as p]
             [bare-edit.spar-host :as host]
@@ -76,7 +73,6 @@
   (keep #(when (= :send (first %)) (:op (second %))) (:fx r)))
 
 (defn- in-tab
-  "The text of the active tab of the result `r`."
   [r]
   (let [s (:state r)]
     (editor/text (get-in s [:buffers (:active s) :state]))))
@@ -154,7 +150,6 @@
   (reduce (fn [r e] (steps/advance (assoc r :fx []) e)) (steps/result s) events))
 
 (defn- request
-  "The latest request for the operation `op` among the effects of the result `r`."
   [r op]
   (last (filter #(= op (:op %)) (keep #(when (= :send (first %)) (second %)) (:fx r)))))
 
@@ -178,7 +173,6 @@
   (:state (run (assoc steps/initial-state :spar {:settings spar-settings} :paths ["notes/idea.md" "src/a.clj"]) [:connected])))
 
 (defn- session
-  "BareSpar's session in the result `r`."
   [r]
   (get-in r [:state :spar :session]))
 

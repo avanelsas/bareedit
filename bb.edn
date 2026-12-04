@@ -31,7 +31,7 @@
   docstrings {:doc "Check every docstring against .claude/rules/docstrings.md; exits 1 on a problem"
               :extra-paths ["dev"]
               :task (apply (requiring-resolve 'bare-edit.docstrings/-main) *command-line-args*)}
-  spar-boundary {:doc "Check that BareSpar requires no editor namespace beyond spar/crossings.edn; exits 1 on a problem"
+  spar-boundary {:doc "Check that BareSpar requires no editor namespace; exits 1 on a problem"
                  :extra-paths ["dev"]
                  :task (apply (requiring-resolve 'bare-edit.spar-boundary/-main) *command-line-args*)}
   fake-assistant {:doc "Run BareEdit against a fake model API, on an optional project folder"

@@ -1,43 +1,10 @@
 (ns bare-edit.spar.steps
-  "What the assistant does on each event, as one function, [[step]], of three values.
-  BareEdit hands it every event named in the `spar` namespace. Its own commands come as
-  `[:spar/command command]`, see [[run-command]], the replies to its requests as
-  `[:spar/reply req reply]`, see [[on-reply]], the server's events for it as
-  `[:spar/event event]`, see [[on-event]], and the answers to its questions as
-  `[:spar/answered question choice]`, see [[answer]]. The editor tells it what happened
-  to it as events too:
-
-  - `[:spar/renamed from to]` a file was renamed, see [[bare-edit.spar.session/renamed]].
-  - `[:spar/evaluated evaluation]` an evaluation ended, see
-    [[bare-edit.spar.session/evaluation-ended]].
-  - `[:spar/disconnected]` the server went away, so the running call failed.
-  - `[:spar/settings settings]` BareSpar's settings arrived.
-  - `[:spar/observe by]` an event happened, so the session counts what changed in the
-    files it watches, see [[bare-edit.spar.session/observed]]. `by` is who made any
-    change, `:developer` or `:disk`.
-
-  Its pane sends the rest:
-
-  - `[:spar/send text]` handles a line typed in the pane: an answer to suggestions,
-    a control of the pane, or talk for the model, see [[bare-edit.spar.input]]. It
-    reads what the line means now, and does that as `:spar/do` does.
-  - `[:spar/do meaning]` does what `meaning` says, a value that
-    [[bare-edit.spar.input/interpret]] returns, such as `{:control :pending}`. A
-    control that knows its meaning sends it here, not as text.
-  - `[:spar/stop]` stops the running reply.
-  - `[:spar/draft text]` stores the text in the input box, `[:spar/submit text]`
-    empties the box and handles `text`, the box's text when it was sent, as
-    `:spar/send` does, and
-    `[:spar/recall]` puts the last message to the model back in an empty box.
-  - `[:spar/minimize]` minimizes the pane to its bar, or restores it, and
-    `[:spar/position position]` stores the height the pane was dragged to.
-  - `[:spar/unfold id]` shows the whole change of the suggestion `id`, or folds it.
-  - `[:spar/goto id]` shows the suggestion `id` in the document, and
-    `[:spar/document]` shows the document.
-
-  Every step adds facts to the session and computes the rest, see
-  [[bare-edit.spar.talk]]. A note is data, see [[bare-edit.spar.notes]]. Nothing
-  here touches the page or the socket."
+  "What BareSpar does on each event, as one function, [[step]], of three values.
+  BareEdit hands it every event named in the `spar` namespace: BareSpar's commands, see
+  [[run-command]], the replies to its requests, see [[on-reply]], the server's events, see
+  [[on-event]], the answers to its questions, see [[answer]], what happened in the editor,
+  and the pane's own events. A step adds facts to the session and computes the rest. It
+  touches neither the page nor the socket."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.diff :as diff]
@@ -64,7 +31,6 @@
 
 (def pane-defaults
   "How the pane shows when a session starts.
-  It is open, at its default height, with an empty input box and every change folded.
   `:position` is where the split between the editor and the pane sits, in percent from
   the top."
   {:minimized? false :position 65 :draft "" :unfolded #{}})
@@ -72,31 +38,26 @@
 ;; ── The result ─────────────────────────────────────────────────────────
 
 (defn- change
-  "Returns the result `r` with `f` and `args` applied to BareSpar's value, as in `update`.
-  What it wants of the editor is an effect, see [[effect]]."
+  "Returns the result `r` with `f` and `args` applied to BareSpar's value, as in `update`."
   [r f & args]
   (apply update r :spar f args))
 
 (defn- change-session
   "Returns the result `r` with `f` and `args` applied to the open session, as in `update`.
-  Without a session, nothing changes, so `f` always gets a session: a reply or an event
-  can come after its session closed."
+  Without a session, nothing changes."
   [r f & args]
   (if (get-in r [:spar :session])
     (apply update-in r [:spar :session] f args)
     r))
 
 (defn- effect
-  "Returns the result `r` with the effect `fx` added after the ones before it.
-  An effect is a vector that names what BareSpar wants of the editor, which BareEdit does
-  after the step, in order, see [[step]]."
+  "Returns the result `r` with the effect `fx` added after the ones before it."
   [r fx]
   (update r :fx conj fx))
 
 (defn- send
   "Returns the result `r` with the request for `op` with `args` to send, as an effect.
-  `keep`, when given, are keys kept with the request and never sent, which its reply
-  reads, see [[on-reply]]."
+  `keep`, when given, are keys kept with the request for its reply, and never sent."
   ([r op args] (send r op args nil))
   ([r op args keep] (effect r [:send op args keep])))
 
@@ -109,22 +70,10 @@
 
 (defmulti step
   "Returns the context `r` after BareSpar's `event`, dispatched on its first element.
-  The events are listed in this namespace's docstring. `r` is `{:spar :view :fx}`, three
-  values, and a step returns the same shape. It never sees the page state.
-
-  - `:spar` is BareSpar's own value, see [[bare-edit.spar.session]], which a step changes,
-    see [[change]] and [[change-session]].
-  - `:view` is the editor as the event found it, a value BareEdit makes: `{:open :active
-    :paths :connected? :last-evaluation}`, the open files as
-    `{path {:text :language :repl :forms}}`, where `:forms` are the ranges of the
-    top-level forms, the active tab as `{:path :selection [from to]}`, the project's
-    paths, whether the server is connected, and the latest evaluation that ended.
-    BareSpar reads the editor only there. A file a step makes, or a text it changes, it
-    puts in its own view, see [[with-made-file]] and [[with-written-text]], so what it
-    reads after its own writes is what it wrote. The `:view` a step returns is that
-    working copy, and BareEdit ignores it.
-  - `:fx` is empty when the step starts, and holds what it wants of the editor, as
-    effects, see [[effect]]. BareEdit does them after the step, in order."
+  `r` is `{:spar :view :fx}`, and a step returns the same shape. `:spar` is BareSpar's
+  value, `:view` the editor as the event found it, `{:open :active :paths :connected?
+  :last-evaluation}`, with what the step wrote, and `:fx` the effects it wants of the
+  editor, done after the step, in order."
   (fn [_r event] (first event)))
 
 (defmulti run-command
@@ -177,7 +126,6 @@
 ;; ── Small helpers ──────────────────────────────────────────────────────
 
 (defn- add
-  "Returns the result `r` with `fact` added to the session's list `k`."
   [r k fact]
   (change-session r session/add-fact k fact))
 
@@ -195,9 +143,8 @@
     (-> r (change assoc-in [:privacy-noted?] true) (note :privacy))))
 
 (defn- begin
-  "Returns the result `r` with a session on the document `path`, of the kind `kind`, begun.
-  Its pane opens. `text` is the document's text now, from which the session counts its
-  changes. The privacy note comes first, once per page."
+  "Returns the result `r` with a session of the kind `kind` begun on the document `path`.
+  `text` is the document's text now. Its pane opens, after the privacy note."
   [r kind path text]
   (-> r
       (change assoc-in [:session] (session/start kind path text))
@@ -205,9 +152,7 @@
       privacy))
 
 (defn- to-pane
-  "Returns the result `r` with the keyboard focus going to the pane's input box.
-  A command of the session ends with it, so what is typed next, such as an answer, goes
-  to the pane and not into the document."
+  "Returns the result `r` with the keyboard focus going to the pane's input box."
   [r]
   (effect r [:focus]))
 
@@ -220,9 +165,7 @@
 
 (defn- close-session
   "Returns the result `r` with the session ended.
-  Its document is saved first when it has unsaved changes. The scratch namespaces its
-  experiments ran in are removed from the Clojure REPL. ClojureScript cannot remove a
-  namespace, so they stay there until the page reloads."
+  Its document is saved first, and its scratch namespaces are removed from the Clojure REPL."
   [{spar :spar :as r}]
   (let [path (:path (:session spar))
         scratch (distinct (for [{:keys [ns path repl]} (:runs (:session spar))
@@ -235,7 +178,6 @@
         end)))
 
 (defn- call-of
-  "The call with the id `id` in the session `a`, or `nil`."
   [a id]
   (first (filter #(= id (:id %)) (:calls a))))
 
@@ -253,8 +195,7 @@
          (select-keys suggestion [:id :op :section :text]))))
 
 (defn- provider-now
-  "The provider entry that calls go to now, from the server's settings in BareSpar's value `spar`.
-  It is the whole entry, as the server resolved it, or `nil` until the settings arrive."
+  "The provider entry that calls go to now, from BareSpar's value `spar`, or `nil`."
   [spar]
   (let [{:keys [provider providers]} (:settings spar)]
     (get providers provider)))
@@ -268,9 +209,7 @@
 
 (defn- cannot-call
   "Why no call can be sent now, as `[kind values]` of a note, or `nil`.
-  `spar` is BareSpar's value and `v` the view of the editor. A document assistant needs
-  its document open, and a call needs the connection and the server's settings, which
-  arrive with it."
+  `spar` is BareSpar's value and `v` the view of the editor."
   [spar v]
   (cond
     (let [a (:session spar)] (and (assistants/document (:kind a)) (nil? (session/text-in a (:open v) :document))))
@@ -280,21 +219,14 @@
     [:not-connected nil]))
 
 (defn- next-call
-  "The key the next call of BareSpar's gets, from its value `spar`.
-  BareSpar names its calls itself, from 1, for as long as the page lives, so no key is
-  used twice, not even by a later session. The key is `:next-call` of BareSpar's value."
+  "The key of BareSpar's next call, from its value `spar`, unique for the page's life."
   [spar]
   (get spar :next-call 1))
 
 (defn- call-model
   "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
-  The call's id is BareSpar's own key for it, see [[next-call]], which the request carries
-  as `:call`, so the server names its events with it and its reply's request holds it. The call
-  carries the provider entry it goes to, see [[provider-now]], and the server checks it
-  against its settings. A recipe that sends the talk sends it from the cut, at the entry's
-  talk limit, see [[bare-edit.spar.talk/next-from]]. `parts-of` makes the parts from
-  `{:a :from :document :files :provider}`, and `extra` holds more keys for the call, such
-  as a review's `:scope`."
+  `parts-of` makes its parts from `{:a :from :document :files :provider}`, and `extra` holds
+  more keys for the call, such as a review's `:scope`."
   [{spar :spar v :view :as r} recipe parts-of extra]
   (let [a (:session spar)
         id (next-call spar)
@@ -328,10 +260,8 @@
 
 (defn- scope-in
   "What a question about the range `from` to `to` of the file `path` is about.
-  `file` is the file as the view holds it, `{:text :forms}`. It is `{:path :from :to :text
-  :name :lines}`, see [[bare-edit.spar.scope/scope-of]], where `:name` is the var the form
-  that holds it defines, when it is a `def` form, and `:lines` is `[from to]`, numbers
-  from 1."
+  `file` is `{:text :forms}`. It is `{:path :from :to :text :name :lines}`, see
+  [[bare-edit.spar.scope/scope-of]]."
   [path {doc :text forms :forms} from to]
   (let [{:keys [from to text form]} (scope/scope-of doc forms from to)]
     {:path path :from from :to to :text text
@@ -340,8 +270,7 @@
 
 (defn- scope-now
   "What a question asked now is about, from the open tab in the view `v`, or `nil`.
-  It is the selection, or else the top-level form at the cursor, or else the cursor's
-  place, see [[scope-in]]."
+  It is the selection, or else the top-level form at the cursor, or else the cursor's place."
   [v]
   (let [{:keys [path selection]} (:active v)]
     (when-let [file (get-in v [:open path])]
@@ -349,9 +278,8 @@
         (scope-in path file from to)))))
 
 (defn- new-thread
-  "Returns the result `r` with a new thread about `scope`, at Direction, and a note that says so.
-  `extra` holds more keys of the thread, such as the `:point` it gives advice on, so the
-  fact is whole when it is added."
+  "Returns the result `r` with a new thread about `scope`, at Direction, and a note.
+  `extra` holds more keys of the thread, such as the `:point` it gives advice on."
   ([r scope] (new-thread r scope nil))
   ([r scope extra]
    (let [id (inc (count (:threads (:session (:spar r)))))]
@@ -361,8 +289,7 @@
 
 (defn- with-thread
   "Returns the result `r` with a thread for a question about `scope`.
-  The current thread goes on when the scope is about the same thing, see
-  [[bare-edit.spar.threads/same?]], or when there is no scope. Otherwise a new one starts."
+  The current thread goes on when `scope` is `nil` or about the same thing."
   [r scope]
   (let [t (threads/current (:session (:spar r)))]
     (if (and t (or (nil? scope) (threads/same? (:scope t) scope)))
@@ -370,8 +297,7 @@
       (new-thread r scope))))
 
 (defn- open-buffers
-  "The text of each file of the paths `paths` that is open in the view `v`, by path.
-  A call sends these, so a file with unsaved edits goes as the developer sees it."
+  "The text of each file of `paths` that is open in the view `v`, by path."
   [v paths]
   (into {} (for [path (set (remove nil? paths))
                  :let [text (get-in v [:open path :text])]
@@ -380,10 +306,7 @@
 
 (defn- evaluation-parts
   "The evaluations of the thread `thread-id` in the session `a`, as a call sends them.
-  Each is a value: its `:repl`, `:path`, `:status`, `:form` and result, and `:older`,
-  whether its file has changed since it ran: `true` when the view `v` shows the file with
-  another text, `false` when with the same, and `:unknown` when no tab holds it. The
-  file's text is hashed as BareEdit hashed it when it evaluated. The server words them."
+  Each has `:older`, `true`, `false` or `:unknown`, from its file's text in the view `v`."
   [v a thread-id]
   (vec (for [{:keys [path text-hash] :as e} (:evaluations a)
              :when (= thread-id (:thread e))
@@ -395,10 +318,7 @@
 
 (defn- coding-reads
   "What a coding call about `scope` reads, in the view `v`, with the read files `files`.
-  It is `{:read :buffers}`: under `:read` the paths the server reads, the scope's file and
-  the files read, and under `:buffers` the text of each open buffer among those, the
-  documents and the dependency files of the coding assistant, which the server takes over
-  the disk."
+  It is `{:read :buffers}`: the paths the server reads, and the open buffers among them."
   [v scope files]
   {:read    {:source (:path scope) :files files}
    :buffers (open-buffers v (concat [(:path scope)]
@@ -408,13 +328,7 @@
 
 (defn- coding-parts
   "The parts of a coding chat call that says `text` about `scope`, in the view `v`.
-  `scope` is what the question is about as it is now, not as it was when its thread
-  started. The parts name it, the thread's level, what became of the latest reply's
-  suggestion, as the document chat says it, the thread's evaluations, see
-  [[evaluation-parts]], and under `:read` the paths the server
-  reads: the scope's file and the files read. The server also reads the dependencies and
-  the spec, and takes the text of an open buffer over the disk, so the call is the files
-  as the developer sees them now, see [[coding-reads]]."
+  `scope` is as it is now. See [[evaluation-parts]] and [[coding-reads]]."
   [v text scope {:keys [a from files provider]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/level a (:id thread)))]
@@ -428,12 +342,8 @@
 
 (defn- talk-call
   "Returns the result `r` with a talk call that says `text`, about `scope`, sent.
-  It has the parts its assistant needs: a document's, or code's, see [[coding-parts]]. A
-  coding call at the Code level, the only one whose reply may hold an edit, keeps the code
-  it sent as `:code`, `{path text}`, and the scope's `:range` in it, where the edit is placed, and the
-  session watches that file from then on, so the edits made since are followed. Every
-  coding call keeps its `:scope-path` and `:level`, which an experiment it proposes needs,
-  see [[add-experiment]]."
+  A coding call at Code keeps the code it sent, `:code` `{path text}`, and the scope's
+  `:range`, where an edit is placed."
   [{spar :spar v :view :as r} text scope]
   (if (assistants/levels? (:kind (:session spar)))
     (let [a (:session spar)
@@ -450,10 +360,8 @@
 
 (defn- say
   "Returns the result `r` after the developer said `text` to the model.
-  In an assistant whose questions are about code, the question is about `given-scope`, or
-  when it is `nil`, about what the open tab shows now, see [[scope-now]]. While a reply runs,
-  the text waits, after any text that waits already. When no call can be sent, a note
-  says why, see [[cannot-call]]."
+  In code, it is about `given-scope`, or else what the open tab shows. While a reply runs,
+  it waits. When no call can be sent, a note says why, see [[cannot-call]]."
   ([r text] (say r text nil))
   ([{spar :spar v :view :as r} text given-scope]
   (let [a (:session spar)]
@@ -486,9 +394,7 @@
       {:path path :text text})))
 
 (defn- open-document
-  "The path and text of the open tab of the view `v`, when it is of the kind `kind`.
-  It must be a Markdown file whose headings are those of the kind, see
-  [[bare-edit.spar.documents/of-kind?]]. Returns `[path text]` or `nil`."
+  "The `[path text]` of the open tab of the view `v`, a document of the kind `kind`, or `nil`."
   [v kind]
   (let [{:keys [path text]} (open-markdown v)]
     (when (and path (documents/of-kind? kind text))
@@ -496,13 +402,9 @@
 
 (defn- start
   "Returns the result `r` with the assistant `assistant` started, from the open tab.
-  An assistant bound to no document, the coding assistant, opens its pane at once. For a
-  document assistant, when the open tab holds a document of the assistant's kind, the session continues it at
-  once, a note says so, and \"Where were we?\" goes to the model. Otherwise the path of a
-  new document is asked for. The question keeps as `:starts-from` the document in the open
-  tab when it is of the kind the new one starts from, and as `:passed-over` any other
-  Markdown file there, so the dialog can say why it was not continued. With a session
-  open, a toast says so."
+  A document of its kind in the open tab is continued at once. Otherwise the path of a
+  new document is asked for, with `:starts-from` or `:passed-over` when the open tab holds
+  one. With a session open, a toast says so."
   [{spar :spar v :view :as r} assistant]
   (if-let [open (:session spar)]
     (toast r :info (assistants/open-text (:kind open)))
@@ -533,8 +435,7 @@
 
 (defn- skeleton
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
-  With `from`, the model reads it, as a `read` would, a note says so, and one call proposes
-  what fills the new document from it, as points. Without, a note says it starts empty."
+  With `from`, one call proposes what fills it, as points. Without, a note says it starts empty."
   [r from]
   (if-not from
     (note r :starting-empty {:document (assistants/document (:kind (:session (:spar r))))})
@@ -552,18 +453,13 @@
 
 (defn- with-written-text
   "Returns the result `r` with the text `text` this step wrote to `path` in its view.
-  A view is the editor as the event found it, and a step sees what it wrote from then on,
-  as a database value with the transaction's own writes in it: the view stays the
-  event's, plus what the step did. What the step reads after it, such as the document a
-  call sends, is then the text the step made. The file's forms are not known until the
-  editor parses the new text, so it has no `:forms`."
+  What the step reads after, it reads as written. The file has no `:forms` until the
+  editor parses it."
   [r path text]
   (update-in r [:view :open path] #(-> % (assoc :text text) (dissoc :forms))))
 
 (defn- with-made-file
-  "Returns the result `r` with the file `path` this step made, in `language`, in its view.
-  The file holds `text`, see [[with-written-text]]. It is evaluated by no REPL, since
-  BareSpar makes documents only."
+  "Returns the result `r` with the file `path`, made in `language` holding `text`, in its view."
   [r path language text]
   (-> r
       (assoc-in [:view :open path] {:language language :repl nil})
@@ -583,8 +479,7 @@
     :cancel r))
 
 (defn- file-scope
-  "The whole file in the open tab of the view `v`, as a scope, or `nil` without one.
-  It names no var, see [[scope-now]]."
+  "The whole file in the open tab of the view `v`, as a scope, or `nil` without one."
   [v]
   (let [path (:path (:active v))]
     (when-let [text (get-in v [:open path :text])]
@@ -593,11 +488,8 @@
 
 (defn- review-code
   "Returns the result `r` with a review of code sent, through a lens, of a scope.
-  `scope` is `:file` for the whole file in the open tab, or `nil` for the selection or the
-  form at the cursor, see [[scope-now]]. `word` names the lens, see
-  [[bare-edit.spar.lenses/by-word]], or is `nil` for the default one. A word that
-  names no lens gets a note that lists the words. The call keeps the code it sent and the
-  scope's range, where its points are placed, and the session watches the file."
+  `scope` is `:file` for the whole file, or `nil` for the selection or the form at the
+  cursor. `word` names the lens, or is `nil` for the default one."
   [{spar :spar v :view :as r} scope word]
   (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))
         scope (if (= :file scope) (file-scope v) (scope-now v))
@@ -627,8 +519,7 @@
 
 (defn- review-changes
   "Returns the result `r` asking the server what changed since the last commit, to review it.
-  `word` names the lens, as for [[review-code]]. The review is sent when the changes
-  arrive, see the reply to `:git/changes`, `:spar/changes`."
+  `word` names the lens, as for [[review-code]]."
   [{spar :spar v :view :as r} word]
   (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))]
     (cond
@@ -666,10 +557,7 @@
 
 (defn- send-result
   "Returns the result `r` with the latest evaluation that ended sent to the assistant.
-  It becomes an evaluation fact of the current thread, which starts about what the open
-  tab shows when there is none yet, so the thread's later calls send it. Its value, output
-  and error are cut, see [[bare-edit.spar.talk/cut]], and a note shows what went. Without an evaluation that
-  has ended, a note says there is nothing to send."
+  It becomes an evaluation of the current thread, cut, and a note says what went."
   [{spar :spar v :view :as r}]
   (if-let [entry (:last-evaluation v)]
     (let [r (if (threads/current (:session spar)) r (new-thread r (scope-now v)))
@@ -693,10 +581,8 @@
 
 (defn- advice
   "Returns the result `r` with a new thread about the point `id` of a review of code.
-  The thread is about the point's code, where it is now, and starts at Direction, and the
-  developer's request for help with the point goes to the model. The point's code is
-  selected in its file, to show it. A point that is not in
-  code, or whose file is in no tab, gets a note that says why."
+  It starts at Direction, selects the point's code, and asks the model for help. A point
+  not in code, or in a closed file, gets a note."
   [{spar :spar v :view :as r} id]
   (let [a (:session spar)
         sugg (talk/suggestion a id)
@@ -729,16 +615,14 @@
 
 (defn- with-session
   "Returns the result `r` after `f`, or with a toast when the session's commands cannot run.
-  See [[refusal]]. The focus then goes to the pane, see [[to-pane]]."
+  See [[refusal]]."
   [{spar :spar :as r} f]
   (if-let [why (refusal spar)]
     (toast r :info why)
     (to-pane (f r))))
 
 (def ^:private document-assistants
-  "Where the commands of a document work: an assistant bound to a document.
-  `:fits?` tells it by its kind, and `:where` says so of a command's label, see
-  [[with-session-in]]."
+  "Where the commands of a document work, as `{:fits? :where}`, see [[with-session-in]]."
   {:fits? (comp some? assistants/document) :where assistants/document-only-text})
 
 (def ^:private coding-assistants
@@ -747,8 +631,7 @@
 
 (defn- with-session-in
   "Returns the result `r` after `f`, as [[with-session]] does, in the assistants `in` only.
-  `in` is `{:fits? :where}`, such as [[coding-assistants]]. In another assistant a toast
-  says where the command labelled `label` works."
+  `in` is `{:fits? :where}`. Elsewhere a toast says where the command labelled `label` works."
   [{spar :spar :as r} {:keys [fits? where]} label f]
   (if (and (:session spar) (not (fits? (:kind (:session spar)))))
     (toast r :info (where label))
@@ -759,9 +642,7 @@
 
 (defn- review
   "Returns the result `r` with a review of the document sent, of `scope`, `:changes` or `:whole`.
-  A review of the changes sends the diff from the document the latest review read. With no
-  review yet, it reviews the whole document. When nothing changed since, a note says so
-  and nothing is sent."
+  With no review yet, it reviews the whole document. With nothing changed, a note says so."
   [{spar :spar v :view :as r} scope]
   (let [a (:session spar)
         latest (talk/latest-review a)
@@ -784,10 +665,7 @@
 
 (defn- what-next
   "Returns the result `r` asking the server for the plan and the spec, for What next.
-  Both are read at the default paths the open assistant names, see
-  [[bare-edit.spar.assistants/document-paths]], and the request holds them, plan first. The
-  call is sent when they arrive, see the reply to `:spar/what-next`, since the plan
-  decides whether there is anything to ask, and BareSpar places a done step in it."
+  The call is sent when they arrive."
   [{spar :spar v :view :as r}]
   (if-let [[kind values] (cannot-call spar v)]
     (note r kind values)
@@ -827,8 +705,7 @@
 
 (defn- finish-exit
   "Returns the result `r` with the session closed, or with the exit question.
-  The session closes when nothing is pending. Otherwise the question is a note, see
-  [[bare-edit.spar.talk/exit-outcome]]."
+  The question comes when something is pending, see [[bare-edit.spar.talk/exit-outcome]]."
   [{spar :spar :as r}]
   (let [outcome (talk/exit-outcome (:session spar))]
     (if (= :close outcome)
@@ -837,8 +714,7 @@
 
 (defn- exit-session
   "Returns the result `r` with the session of the assistant `assistant` exiting.
-  See [[finish-exit]]. It first asks the model what the chat found that the document lacks. A session of
-  another assistant is not ended: the toast names its own exit command."
+  It first asks the model what the chat found. Another assistant's session gets a toast."
   [r assistant]
   (with-session r
     (fn [{spar :spar v :view :as r}]
@@ -869,15 +745,8 @@
 
 (defn- add-suggestion
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
-  `extra` holds more keys, a point's `:why` and `:point`. A talk edit's `:principle`, the
-  design principle it serves, is kept when it names one. Its source follows from the
-  call's recipe. It is placed against what the call sent: in a document by its section,
-  in code within the scope's `:range` of the code, or in the whole file the value's
-  `:path` names, for a review of changes. A call's `:code` is `{path text}`. It names its
-  `:file`: the code's path, or `:document`, see [[bare-edit.spar.session/text-in]].
-  One that cannot be placed is kept without `:at`, and a note says why. A talk call below
-  the Code level, as its `:level` records, keeps no code, so an edit its reply holds
-  anyway, which its schema does not allow, is one of those."
+  `extra` holds more keys, a point's `:why` and `:point`. It is placed against what the
+  call sent. One that cannot be placed is kept without `:at`, and a note says why."
   [{spar :spar :as r} call value extra]
   (let [code (:code call)
         path (when code (or (:path value) (first (keys code))))
@@ -910,11 +779,7 @@
         (re-seq #"\(\s*(def[A-Za-z-]*)\s+(?:\^\S+\s+)*([^\s()\[\]{}]+)" (str code))))
 
 (def warning-kinds
-  "The kinds of warning an experiment can get, each `[kind pattern]`, in order.
-  `:bang` names a function with `!`, `:write` writes a file, `:read` reads one, `:network`
-  reaches the network, `:env` reads the environment, `:shell` runs a program, `:eval`
-  evaluates code it builds, which can hide anything else, `:delete` deletes, and `:def`
-  defines something."
+  "The kinds of warning an experiment can get, each `[kind pattern]`, in order."
   [[:bang    #"[\w-]+!"]
    [:write   #"\b(spit|io/copy|make-parents)\b"]
    [:read    #"\b(slurp|io/reader|io/input-stream|line-seq|file-seq|read-all-bytes|read-all-lines)\b"]
@@ -926,21 +791,16 @@
    [:def     #"\(\s*def"]])
 
 (defn warnings
-  "What the code `code` may do besides answer, as a reading of its text, a list of kinds.
-  The kinds are those of [[warning-kinds]] whose pattern the code holds. They are
-  warnings, not a guarantee."
+  "What the code `code` may do besides answer, as a list of kinds, see [[warning-kinds]].
+  It reads the text, so a warning is no guarantee."
   [code]
   (let [c (str code)]
     (vec (keep (fn [[k re]] (when (re-find re c) k)) warning-kinds))))
 
 (defn- add-experiment
-  "Returns the result `r` with `value`, an experiment the call `call` proposes, as a suggestion.
-  `value` is `{:code :why}`. It runs in the REPL of its file, as every evaluation does. It is a suggestion whose operation is `:run`, about the
-  file the call's question was about, with the code as its `:text` and its [[warnings]].
-  Below the Code level it may not define anything: one that does is refused, and a note
-  names what it defines. At every level, one that names a file that is never sent is
-  refused, see [[bare-edit.spar.privacy/named-in]], since its result would carry the
-  file to the model."
+  "Returns the result `r` with `value`, `{:code :why}`, an experiment the call `call` proposes.
+  It is a suggestion to `:run`, with its [[warnings]]. Below Code, one that defines
+  something is refused, and one that names a file never sent always is, with a note."
   [{spar :spar :as r} call {:keys [code why]}]
   (let [defined (defines code)
         [secret pattern] (privacy/named-in code (get-in spar [:settings :never-send]
@@ -960,8 +820,7 @@
                            :version (:version call)}))))
 
 (defn- on-call
-  "Returns the result `r` after `f` ran with the session's call that `event` names.
-  An event for a call the session does not have changes nothing."
+  "Returns the result `r` after `f` ran with the session's call that `event` names, if any."
   [{spar :spar :as r} event f]
   (if-let [call (some-> (:session spar) (call-of (:call event)))]
     (f r call)
@@ -988,10 +847,8 @@
 
 (defn- add-point
   "Returns the result `r` with `point`, a suggestion of the call `call`.
-  A point of a document is `{:why :point :edit}`, and its edit is the suggestion. A point
-  of a review of code is `{:why :point :find}`, with no edit: a place in the code and a
-  sentence, a suggestion whose operation is `:point`. One of a review of changes also has
-  the `:path` of the file it is about."
+  A document's point is `{:why :point :edit}`, and one of code `{:why :point :find}`, with
+  `:path` for a review of changes."
   [r call {:keys [edit find path] :as point}]
   (add-suggestion r call (or edit {:op "point" :find find :text "" :path path}) (select-keys point [:why :point])))
 
@@ -1002,20 +859,13 @@
 
 (defn- with-points
   "Returns the result `r` with the points of `value` that did not arrive as events added.
-  The points of the call `call` arrive in order, so those after the ones it has are new."
+  They are the points of the call `call` after the ones it has."
   [{spar :spar :as r} call value]
   (let [arrived (count (talk/points-of (:session spar) (:id call)))]
     (reduce #(add-point %1 call %2) r (drop arrived (:points value)))))
 
 (defmulti ^:private completed
-  "Returns the result `r` after the call `call` ended well with `value`, by its recipe.
-  A talk reply becomes an assistant turn, with its suggestion. A review becomes a review,
-  with its points as suggestions. The points of a skeleton become suggestions. The points
-  of an exit check become suggestions, and the exit goes on, unless it was stopped. What
-  next's answer is read against the plan the call sent, its `:plan`, see
-  [[bare-edit.spar.plan/answer]]: a suggestion marks the current step done when the model says
-  so, made by BareSpar from the step, so it changes the status and nothing else, and a
-  note says what the plan makes of the rest."
+  "Returns the result `r` after the call `call` ended well with `value`, by its recipe."
   (fn [_r call _value _stopped?] (:recipe call)))
 
 (defmethod completed :talk [r call value _stopped?]
@@ -1035,8 +885,7 @@
 
 (defn- reviewed
   "Returns the result `r` after the review call `call` ended with `value`.
-  Its points become suggestions, and the review a fact, with the readiness `:checks` and
-  the `:principles` its reply holds, none for a review of code."
+  Its points become suggestions, and the review a fact."
   [r call value]
   (let [r (with-points r call value)
         a (:session (:spar r))]
@@ -1068,10 +917,7 @@
 
 (defn- ended
   "Returns the result `r` after the call `call` ended with `reply`, and did not fail.
-  The reply becomes a fact, then what follows from it by the call's recipe, see
-  [[completed]]. A reply with a problem is noted as one that could not be used, and a stop
-  is noted. The scratch of the call is dropped, and the request as sent is kept as the
-  last one, with the call it belongs to."
+  See [[completed]]."
   [r call {:keys [value problem stopped sent] :as reply}]
   (let [id (:id call)]
     (-> r
@@ -1086,8 +932,7 @@
 
 (defn- failed
   "Returns the result `r` after the call `call` failed with `message`.
-  A failed exit check does not keep the session open: the exit goes on with what the
-  session holds."
+  A failed exit check still lets the exit go on."
   [r call message]
   (-> r
       (add :replies {:call (:id call) :error message})
@@ -1110,9 +955,7 @@
 
 (defn- why-not
   "Why the suggestion `id` cannot take the answer `verdict`, as a `:not-answered` note, or `nil`.
-  `st` is its status, or `nil` when there is no such suggestion, and `op` its operation.
-  Only a pending one can be accepted, and never a point of a review of code, `:point`,
-  which has no edit. One with no decision can be rejected, also when it is stale."
+  `st` is its status, or `nil` when there is none, and `op` its operation."
   [id st op verdict]
   (let [reason (:status st)]
     (cond
@@ -1129,10 +972,7 @@
 
 (defn- run-experiment
   "Returns the result `r` with the experiment `sugg` accepted, and run.
-  It runs in the scratch namespace of its file, see
-  [[bare-edit.spar.index/scratch-ns]]: the server makes its `ns` form from the file,
-  and the reply to `:spar/scratch-ns` evaluates it and then the experiment. Without the file in
-  a tab, a note says so."
+  It runs in its file's scratch namespace. Without the file in a tab, a note says so."
   [{spar :spar v :view :as r} sugg]
   (let [file (:file sugg)
         text (get-in v [:open file :text])
@@ -1147,9 +987,7 @@
 
 (defn- confirm-experiment
   "Returns the result `r` with a question that shows the code of the experiment `sugg`.
-  The experiment runs only when the question is answered with `:run`, see [[run-experiment]].
-  Until then it stays pending. Without its file in a tab, a note says so, and no question
-  is asked."
+  It runs only on `:run`, see [[run-experiment]]. Without its file in a tab, a note says so."
   [{v :view :as r} sugg]
   (if (get-in v [:open (:file sugg)])
     (effect r [:ask {:kind :spar/experiment :experiment (:id sugg)}])
@@ -1186,13 +1024,8 @@
 
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
-  `file` is a project path, or `:document`, see [[bare-edit.spar.session/text-in]].
-  An addition is joined by the file's language, Markdown for the document.
-  Each of `ready` is `{:suggestion :range}`. Their edits are made in the file's text, see
-  [[bare-edit.spar.anchors/apply-edits]], and the editor makes them in its tab as one
-  change, as the effect `[:edit path edits]`. The session sees that text, so the change
-  is made by the suggestions, not by the developer. When no tab holds the file, a note
-  says so and nothing changes."
+  Each of `ready` is `{:suggestion :range}`, and the effect is `[:edit path edits]`.
+  Without a tab of the file, a note says so."
   [{spar :spar v :view :as r} file ready]
   (if-let [before (session/text-in (:session spar) (:open v) file)]
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
@@ -1219,9 +1052,8 @@
           (sort-by (comp str key) (group-by (comp :file :suggestion) ready))))
 
 (defn- reject
-  "Returns the result `r` with the suggestions `ids` rejected.
-  The note says which were rejected, and which were dismissed: a point of a review of code
-  has no edit to reject, so answering it with no dismisses it."
+  "Returns the result `r` with the suggestions `ids` rejected, and a note.
+  A point of a review of code is dismissed."
   [{spar :spar :as r} ids]
   (let [a (:session spar)
         version (talk/version a)
@@ -1268,8 +1100,7 @@
 
 (defn- apply-answer
   "Returns the result `r` after the answer described by `outcome`, see [[answered]].
-  Accepting an edit needs its file in a tab. An accepted experiment does not run yet: it
-  is shown first, see [[confirm-experiment]]."
+  An accepted experiment is shown first, see [[confirm-experiment]]."
   [r {kind :note :keys [refused rejected edits runs]}]
   (if kind
     (note r kind)
@@ -1281,12 +1112,8 @@
 
 (defn- answer-suggestions
   "Returns the result `r` after the answer `meaning`, see [[answered]].
-  An answer with `:said`, a bare yes or no to the latest reply, then goes to the model as
-  the next turn, so the talk goes on. It does so only while no call runs: a queued word
-  would go out after the next reply, against that reply's suggestion. A yes that accepts
-  an experiment does not go: the experiment waits for its code to be confirmed, and its
-  result goes with the next message. An answer with `:exit`, a `discard` after the exit
-  question, closes the session after it."
+  A bare yes or no then goes to the model as the next turn, unless a call runs or it
+  accepts an experiment. A `discard` at exit closes the session."
   [{spar :spar :as r} {:keys [said exit] :as meaning}]
   (let [a (:session spar)
         outcome (answered a meaning)]
@@ -1298,9 +1125,7 @@
 
 (defn- level-step
   "Returns the result `r` with the current thread one level up or down, by `step`.
-  `step` is `:more` or `:less`.
-  Without a thread, one starts about what the open tab shows. Past either end, a note
-  says the thread is there already."
+  `step` is `:more` or `:less`. Past either end, a note says so."
   [r step]
   (let [r (if (threads/current (:session (:spar r)))
             r

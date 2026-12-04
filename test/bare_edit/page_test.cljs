@@ -9,13 +9,11 @@
             [clojure.test :refer [deftest is testing]]))
 
 (defn- elements
-  "Every element in the hiccup `h` whose tag is `tag`, as `[tag props & children]` vectors."
   [h tag]
   (filter #(and (vector? %) (= tag (first %)))
           (tree-seq #(or (vector? %) (seq? %)) #(if (vector? %) (rest %) (seq %)) h)))
 
 (defn- text
-  "All the text inside the hiccup `h`, joined."
   [h]
   (apply str (filter string? (tree-seq #(or (vector? %) (seq? %)) seq h))))
 

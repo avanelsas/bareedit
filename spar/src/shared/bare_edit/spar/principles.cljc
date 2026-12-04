@@ -1,25 +1,19 @@
 (ns bare-edit.spar.principles
   "The design principles of Clojure, and the practices of each stage, as data.
-  The principles are the identity of the language, so every assistant measures its work
-  against them. They are defined here once: each has a name, what it means, and the sign
-  that it is broken at each stage of the work, an exploration, a spec, a plan or code.
-  Every system prompt opens with the part for its stage, see [[block]]. A practice is a
-  check of one stage that is not a principle, such as Hammock or Risk first. A point of a
-  review names one principle or practice of its stage, see [[labels]]."
+  Every system prompt opens with the principles for its stage, see [[block]], and a point
+  of a review names one principle or practice of its stage, see [[labels]]."
   (:require [clojure.string :as str]))
 
 (def stages
-  "The stages of the work, in order.
-  Each assistant names its stage, see [[bare-edit.spar.assistants/stage]]."
+  "The stages of the work, in order."
   [:exploration :spec :plan :coding])
 
 (def principles
   "The design principles of Clojure, in the order every prompt lists them. Each is a map of:
-
+  
   - `:name`, how a point of a review names it
   - `:means`, what it is, in one sentence, without its full stop
-  - `:signs`, by stage, the sign that it is broken there. A stage with no sign uses
-    `:means` alone."
+  - `:signs`, by stage, the sign that it is broken there"
   [{:name  "Simplicity"
     :means "Choose what is simple, one concept doing one thing, over what is easy, near at hand or familiar"
     :signs {:exploration "an option chosen because it is near at hand, such as a library or a habit"
@@ -59,10 +53,8 @@
             :coding      "a macro where a function would do, or a function where data would do"}}])
 
 (def practices
-  "The practices of the stages with a document, by stage, in the order a review prompt lists them.
-  Each is `{:name :sign}`: how a point of a review names it, and the sign that it is not
-  followed. A practice is a check of that stage that is not a principle. The practices of
-  code are entries of a lens, see [[bare-edit.spar.lenses/lenses]]."
+  "The practices of the stages with a document, by stage, each `{:name :sign}`.
+  A practice is a check of that stage that is not a principle."
   {:exploration [{:name "Problem before solution" :sign "the document describes a feature, not a problem, or all alternatives answer the same feature"}
                  {:name "Trade-offs" :sign "an alternative lists what it gives, not what it gives up"}
                  {:name "Hammock" :sign "parts that look decided but were never thought through: no failure cases, no \"do nothing\", an unknown treated as known"}
@@ -108,8 +100,7 @@
   (mapv :name principles))
 
 (defn line
-  "The line of a prompt for the principle `p` at the stage `stage`.
-  It holds the name, what the principle means, and its sign at that stage when it has one."
+  "The line of a prompt for the principle `p` at the stage `stage`."
   [p stage]
   (str "- " (:name p) ": " (:means p) "."
        (when-let [sign (get-in p [:signs stage])]
@@ -117,8 +108,7 @@
 
 (defn block
   "The opening of every system prompt at the stage `stage`, one of [[stages]].
-  It names the principles with what each means and its sign at that stage, says how the
-  stage uses them, and that a principle bent on purpose is the developer's decision."
+  It names the principles, with what each means and its sign at that stage."
   [stage]
   (str "# The design principles of Clojure\n\n"
        "Everything here is measured against the design principles of Clojure. They are the "
@@ -129,8 +119,7 @@
        "or in a code comment, is the developer's decision. Do not raise it again."))
 
 (defn practices-text
-  "The practices of the stage `stage` for a prompt, one line each.
-  Each line is a list item: the practice's name, then the sign that it is not followed."
+  "The practices of the stage `stage` for a prompt, one line each."
   [stage]
   (str/join "\n" (for [{:keys [name sign]} (get practices stage)]
                    (str "- " name ": " sign "."))))
@@ -143,11 +132,8 @@
 
 (defn scorecard
   "How a document stands against every principle, from the model's `answers`.
-  It is every principle, in order, as `{:principle :state :note}`. `:state` is `:holds`,
-  `:bent` when the document does not follow it and its Decisions give the reason, or
-  `:concern` when it does not and no reason is given. `answers` are the
-  `{:principle :state :note}` a review returned, the state a string. A principle the model
-  left out is a concern, so the verdict cannot skip it."
+  It is every principle, in order, as `{:principle :state :note}`, with `:state` one of
+  `:holds`, `:bent` or `:concern`. A principle missing from `answers` is a concern."
   [answers]
   (let [by-name (into {} (map (juxt :principle identity)) answers)]
     (mapv (fn [n]

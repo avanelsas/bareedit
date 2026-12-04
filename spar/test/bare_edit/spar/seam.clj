@@ -1,7 +1,5 @@
 (ns bare-edit.spar.seam
-  "What BareEdit's server hands BareSpar, made for BareSpar's own tests.
-  BareSpar's server half takes these from BareEdit, see [[bare-edit.spar.server]], so its
-  tests make them as BareEdit does, with no namespace of the editor."
+  "What BareEdit's server hands BareSpar, made for BareSpar's own tests with no editor namespace."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
 

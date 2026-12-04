@@ -1,13 +1,11 @@
 (ns bare-edit.spar.pane-events-test
-  "Tests of the pane's own events: its draft, its place and folds, and where it goes.
-  Each drives BareSpar's step with plain values and no editor, see [[bare-edit.spar.drive]]."
+  "Tests of the pane's own events: its draft, its place and folds, and where it goes."
   (:require [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s]
             [bare-edit.spar.talk :as talk]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- pane
-  "The pane of BareSpar's value in the context `ctx`."
   [ctx]
   (get-in ctx [:spar :pane]))
 

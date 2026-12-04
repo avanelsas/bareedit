@@ -1,7 +1,6 @@
 (ns bare-edit.spar.openai-test
   "Tests the adapter for the Chat Completions API: the body it sends, and the pieces it reads.
-  Its stream was recorded from OpenAI, as its first line says, and the request that got it is
-  kept beside it, so a change to the body shows as a test that fails."
+  Its stream was recorded from OpenAI, with the request that got it kept beside it."
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.openai :as openai]
@@ -31,7 +30,6 @@
   (request/schema (:schemas data) (get-in data [:recipes :exploration :talk :schema]) {:kind :exploration :stage :exploration}))
 
 (defn- pieces
-  "The pieces the base adapter reads from `evs`, in order."
   [evs]
   (second (reduce (fn [[state out] ev]
                     (let [[state ps] (openai/read-event openai/adapter state ev)]

@@ -1,8 +1,7 @@
 (ns bare-edit.spar.context
   "The files a call sends, read in one place, as the developer sees them when it is sent.
-  One rule holds for every file: a file open in a buffer is sent as the buffer, which the
-  browser sends with the call, and any other as it is on disk. So a call is one snapshot,
-  and a file with unsaved edits goes as it shows in the editor."
+  A file open in a buffer is sent as the buffer, and any other as it is on disk, so a call
+  is one snapshot of what the editor shows."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
@@ -19,7 +18,7 @@
 (defn reader
   "A function from a project path to its text, as a call sees it, or `nil` without a file.
   It takes the text of `buffers`, `{path text}`, over the file on disk that `resolve`
-  gives for the path, a function that gives `nil` for a path outside the project."
+  gives for the path, or `nil` outside the project."
   [resolve buffers]
   (fn [rel]
     (or (get buffers rel)
@@ -33,37 +32,12 @@
 
 (defn fill
   "Returns `parts` with the files they ask for read by `read-text`, see [[reader]].
-  What a call asks for is under `:read`, as paths: `:files`, the files read, and `:source`,
-  the file a coding question is about. `wanted`, the parts the call's recipe names, is
-  all that decides which of the other parts are filled. What the model gets is files,
-  `{:path :text}`: `:files`, and when wanted, `:source`, `:deps`, the dependency files of
-  the assistant `assistant` that exist, and `:spec`, the spec at its default path, or
-  `nil`.
-
-  Some parts come from the project, `project`, `{:paths :cache}`, the project's paths and
-  the server's cache of readings, see [[bare-edit.spar.index]]:
-
-  - `:signatures`, the definitions that the forms on the `:lines` of the `:focus`,
-    `[from to]`, use from the other files, as text, or `nil`. When the focus holds no code,
-    such as a place between forms, they are those the whole source uses.
-  - `:callers`, the forms elsewhere in the project that use the var the focus is in, at
-    most [[caller-limit]], as text, or `nil`.
-  - `:plan-step`, the current step of the plan at its default path, `{:path :text}`, or
-    `nil` without a plan or a step being worked on, see [[bare-edit.spar.plan/current-step]].
-  - `:plan`, the whole plan, `{:path :text}`, or `nil`.
-  - `:acceptance`, the Acceptance section of the spec, `{:path :text}`, or `nil` without
-    a spec or the section.
-  - `:outline`, each namespace of the project with its public vars and its tests, as text,
-    or `nil`, see [[bare-edit.spar.index/outline]].
-
-  The spec and the plan are read only when the assistant's `:documents` name them, see
-  [[bare-edit.spar.assistants/document-paths]].
-
-  A file that matches one of the `never-send` patterns is left out of `:deps`, `:spec`
-  and what the project's code gives. These are checked by their path, since BareSpar
-  chooses them. The paths a call names, which the developer chooses, are checked by the
-  file they lead to as well, see [[refused]]. `:read` and `:buffers` are dropped, since their files
-  are now in the parts."
+  `parts` asks under `:read` for `:files` and `:source`, as paths, and each becomes
+  `{:path :text}`. Of the other parts, only those in `wanted` are filled: `:source`,
+  `:deps` of the assistant `assistant`, `:spec`, `:plan`, `:plan-step` and `:acceptance`,
+  and from the project `project`, `{:paths :cache}`, `:outline`, and the `:signatures` and
+  `:callers` of the code at `:focus`, see [[bare-edit.spar.index]]. A file that matches a
+  `never-send` pattern is left out of these. `:read` and `:buffers` are dropped."
   [parts assistant read-text never-send project wanted]
   (let [{:keys [source files]} (:read parts)
         want? (set wanted)
@@ -114,10 +88,8 @@
 
 (defn refused
   "The first of the paths a call asks for in `parts` that it may not send, as `[path why]`.
-  It is `nil` when there is none. A path is refused when `resolve` gives no file for it,
-  since it is outside the project, or when the path or the file it resolves to matches
-  one of the `never-send` patterns, which `why` then names. The file it resolves to counts
-  too, so a symlink with another name does not carry a file that is never sent."
+  It is `nil` when there is none. `why` is `:outside` when `resolve` gives no file for the
+  path, or the `never-send` pattern that the path or its file's name matches."
   [resolve parts never-send]
   (first (for [rel (cons (get-in parts [:read :source]) (get-in parts [:read :files]))
                :when rel

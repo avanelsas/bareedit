@@ -38,8 +38,7 @@
 
 (defn- call
   "Starts a call to `url` and returns `{:events :done :stop!}`.
-  That is an atom of the browser events, a promise of the result, and the function that
-  stops the call."
+  They are an atom of the browser events, a promise of the result, and what stops the call."
   [url]
   (let [events (atom []) done (promise)
         stop! (transport/start! {:adapter anthropic/adapter :url url :key "test-key" :body body :schema schema

@@ -1,17 +1,14 @@
 (ns bare-edit.handlers
-  "How a listener written as data turns a DOM event into the event to dispatch, as data.
-  The page may write a listener as data, see [[bare-edit.render]], in one of three shapes:
-
-  - an event vector, which is dispatched as it is;
-  - `{:event event :value? true}`, whose `event` gets the value of the element the DOM
-    event happened on, added last, when `:value?` says so;
-  - `{:keys bindings}` for a keydown, where each binding is `{:key :event}`, with
-    `:shift?` when the Shift key must be down or up, `:empty?` when the element's value
-    must be empty, and `:value?` as above. The first binding that matches the key is
-    taken, and the browser's own handling of that key is stopped. Any other key goes on.
-
-  The DOM event comes as a map, `{:key :shift? :value}`, so these rules are functions of
-  data, and the page's only code that touches the DOM event makes that map.")
+  "How a listener written as data turns a DOM event into the event to dispatch.
+  A listener may be written, see [[bare-edit.render]], as:
+  
+  - an event vector, dispatched as it is;
+  - `{:event event :value? true}`, whose `event` gets the element's value added last;
+  - `{:keys bindings}` for a keydown, each binding `{:key :event}` with `:shift?`, `:empty?`
+    and `:value?` as conditions. The first binding that matches is taken, and the browser's
+    own handling of that key is stopped.
+  
+  The DOM event comes as a map, `{:key :shift? :value}`.")
 
 (defn- with-value
   "The event of the listener data `data`, with `value` added last when `:value?` says so."
@@ -28,8 +25,7 @@
 (defn handled
   "What the listener data `data` does with the DOM event `dom`, or `nil` when it does nothing.
   It is `{:event :prevent?}`: the event to dispatch, and whether to stop the browser's own
-  handling of the DOM event, which only a key binding does. `dom` is
-  `{:key :shift? :value}`, see this namespace's docstring."
+  handling. `dom` is `{:key :shift? :value}`."
   [data dom]
   (cond
     (vector? data) {:event data :prevent? false}

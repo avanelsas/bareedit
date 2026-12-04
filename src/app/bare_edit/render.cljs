@@ -1,32 +1,23 @@
 (ns bare-edit.render
   "A small hiccup renderer that patches the DOM in place.
-  Children are matched by position: a child of the same tag is patched, any other is
-  replaced. An element with `:data-keep true` keeps its children as they are, for children
-  that something else owns, such as a CodeMirror view or a toaster's toasts. A prop key in
-  the `prop` namespace, such as `:prop/items`, sets a JS property instead of an attribute,
-  with the value converted to JS, and only when the value changed. A `:key` prop is not set
-  on the element: an element whose key changes is replaced, not patched.
-  A listener is a function, or data, such as an event vector, which goes with the DOM
-  event to the function that [[render!]] is given for data. Data is equal from one render
-  to the next, so its listener is kept, where a function made anew on each render replaces
-  its listener every time."
+  Children are matched by position: a child of the same tag and `:key` is patched, any other
+  is replaced. `:data-keep true` keeps an element's children as they are. A prop key in the
+  `prop` namespace, such as `:prop/items`, sets a JS property. A listener is a function, or
+  data that goes with the DOM event to the function [[render!]] is given for data."
   (:require [clojure.string :as str]))
 
 ;;; ── Prop helpers ──────────────────────────────────────────────────────────
 
 (defn- on-key?
-  "Whether the prop key `k` is an event listener, such as `:on-click`."
   [k]
   (str/starts-with? (name k) "on-"))
 
 (defn- property-key?
-  "Whether the prop key `k` names a JS property, such as `:prop/items`."
   [k]
   (= "prop" (namespace k)))
 
 (defn- event-name
-  "The DOM event name for the listener key `k`, without its `on-` prefix.
-  `:on-click` gives `\"click\"` and `:on-x-modal-dismiss` gives `\"x-modal-dismiss\"`."
+  "The DOM event name for the listener key `k`, without its `on-` prefix."
   [k]
   (subs (name k) 3))
 
@@ -40,8 +31,7 @@
 
 (defn- set-listener!
   "Makes `handler` the listener of `el` for the event of key `k`, replacing an earlier one.
-  A `handler` that is not a function is data: the listener calls `on-data` with it and the
-  DOM event, see [[render!]]."
+  A `handler` that is not a function is data, which the listener passes to `on-data`."
   [on-data ^js el k handler]
   (let [ename (event-name k)
         store (or (aget el listeners-key) #js {})
@@ -53,7 +43,6 @@
     (aset el listeners-key store)))
 
 (defn- remove-listener!
-  "Removes the listener of `el` for the event of key `k`, if it has one."
   [^js el k]
   (let [ename (event-name k)
         store (aget el listeners-key)]
@@ -62,11 +51,9 @@
       (js-delete store ename))))
 
 (defn- set-prop!
-  "Sets the prop `k` of `el` to `v`.
-  A listener key sets a listener, with `on-data` for a listener that is data, see
-  [[set-listener!]]. A property key sets the property to `v` as JS. For an attribute,
-  `nil` and `false` remove it, `true` sets it empty, and any other value sets it as a
-  string."
+  "Sets the prop `k` of `el` to `v`, with `on-data` for a listener that is data.
+  For an attribute, `nil` and `false` remove it, `true` sets it empty, and any other value
+  sets it as a string."
   [on-data ^js el k v]
   (cond
     (= :key k)        nil
@@ -78,12 +65,10 @@
     :else        (.setAttribute el (name k) (str v))))
 
 (defn- store-props!
-  "Remembers `props` on `el`, so the next render can compare against them."
   [^js el props]
   (aset el props-key props))
 
 (defn- get-stored-props
-  "The props `el` was last rendered with, or `{}`."
   [^js el]
   (or (aget el props-key) {}))
 
@@ -120,8 +105,7 @@
 (declare create-node)
 
 (defn- create-element
-  "A new DOM element for the hiccup vector `v`, with its props and children.
-  `on-data` handles the listeners that are data, see [[render!]]."
+  "A new DOM element for the hiccup vector `v`, with `on-data` for listeners that are data."
   [on-data v]
   (let [[tag props children] (parse-vnode v)
         ^js el (.createElement js/document (name tag))]
@@ -133,8 +117,7 @@
     el))
 
 (defn- create-node
-  "A new DOM node for `x`: a text node for a string, an element for a vector.
-  `on-data` handles the listeners that are data, see [[render!]]."
+  "A new DOM node for `x`, a string or a vector, with `on-data` for listeners that are data."
   [on-data x]
   (cond
     (string? x) (.createTextNode js/document x)
@@ -145,7 +128,7 @@
 
 (defn- patch-props!
   "Updates the props of `el` from `old-props` to `new-props`, touching only what changed.
-  `on-data` handles the listeners that are data, see [[render!]]."
+  `on-data` handles the listeners that are data."
   [on-data ^js el old-props new-props]
   ;; Remove props that no longer exist
   (doseq [[k _] old-props]
@@ -172,14 +155,12 @@
        (= (:key (get-stored-props dom-node)) (:key (second (parse-vnode vnode))))))
 
 (defn- text-node?
-  "Whether `node` is a text node."
   [^js node]
   (= 3 (.-nodeType node)))
 
 (defn- patch-node!
   "Makes `old-node`, a child of `parent`, match `new-vnode`.
-  A text node or an element of the same tag is patched in place; anything else is replaced.
-  `on-data` handles the listeners that are data, see [[render!]]."
+  `on-data` handles the listeners that are data."
   [on-data ^js parent ^js old-node new-vnode]
   (cond
     ;; Text → text: update in place
@@ -201,8 +182,7 @@
     (.replaceChild parent (create-node on-data new-vnode) old-node)))
 
 (defn- patch-children!
-  "Makes the children of `parent` match `new-vnodes`, position by position.
-  `on-data` handles the listeners that are data, see [[render!]]."
+  "Makes the children of `parent` match `new-vnodes`, with `on-data` for listeners that are data."
   [on-data ^js parent new-vnodes]
   (let [old-nodes (array-seq (.-childNodes parent))
         old-count (count old-nodes)
@@ -222,10 +202,8 @@
 ;;; ── Public API ────────────────────────────────────────────────────────────
 
 (defn render!
-  "Renders the hiccup that `view-fn` returns into `container`.
-  The first render creates the nodes; later renders patch them in place. `on-data` is
-  called with a listener's data and the DOM event, for each listener that is data, see
-  this namespace's docstring."
+  "Renders the hiccup that `view-fn` returns into `container`, patching what is there.
+  `on-data` is called with a listener's data and the DOM event."
   [^js container view-fn on-data]
   (let [vnodes (flatten-children [(view-fn)])]
     (if (zero? (.-childNodes.length container))

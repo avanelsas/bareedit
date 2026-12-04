@@ -1,5 +1,0 @@
-;; The requires from BareSpar into the editor that are still allowed, by file.
-;; BareSpar may require only bare-edit.spar namespaces and libraries. `bb spar-boundary`
-;; fails on a crossing that is not here, and on one here that the file no longer has,
-;; so this list can only get shorter. It is empty when BareSpar stands on its own.
-{}

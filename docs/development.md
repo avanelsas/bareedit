@@ -23,7 +23,7 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 | Browser and shared tests (Node) | `bb cljs-test` |
 | Lint | `clj-kondo --lint src test spar dev github-pages-demo` |
 | Check docstrings | `bb docstrings` |
-| Check that BareSpar requires no editor namespace beyond `spar/crossings.edn` | `bb spar-boundary` |
+| Check that BareSpar requires no editor namespace | `bb spar-boundary` |
 | Build the browser bundle | `bb build` |
 | Build the jar, or install it in `~/.m2` | `bb jar`, `bb install` |
 | Build the read-only demo for GitHub Pages into `target/github-pages-demo` | `bb github-pages-demo` |

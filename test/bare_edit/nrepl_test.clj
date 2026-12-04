@@ -15,8 +15,7 @@
 
 (defn- start-nrepl!
   "Starts an nREPL for the project at `dir` and waits for its port file.
-  The JVM gets `-Djdk.attach.allowAttachSelf`, so an interrupt stops the code. When the
-  nREPL does not start, the exception holds its error output."
+  When it does not start, the exception holds its error output."
   [dir]
   (let [err  (fs/file (fs/create-temp-file {:suffix ".txt"}))
         proc (process/process {:dir (str dir) :out :discard :err :write :err-file err}

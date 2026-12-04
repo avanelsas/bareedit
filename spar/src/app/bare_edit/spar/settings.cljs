@@ -1,7 +1,5 @@
 (ns bare-edit.spar.settings
-  "BareSpar's part of a new settings file, its default settings as comments.
-  Each comes with what it means. The editor's settings file puts them after its own, see
-  [[bare-edit.settings/default-text]]."
+  "BareSpar's part of a new settings file, its default settings as comments."
   (:require [bare-edit.spar.protocol :as sp]))
 
 (def ^:private entry-keys
@@ -9,9 +7,7 @@
   [:adapter :model :key-env :options :prices])
 
 (defn lines
-  "The lines of the settings file that show BareSpar's default settings, as comments.
-  No line of the explanation starts with a keyword, so taking the comment marks off the
-  settings leaves the explanation a comment."
+  "The lines of the settings file that show BareSpar's default settings, as comments."
   []
   (let [{:keys [provider providers never-send]} sp/default-settings
         [entry-name entry] (first providers)

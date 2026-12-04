@@ -1,9 +1,7 @@
 (ns bare-edit.shadow-test
   "Tests ClojureScript evaluation end to end, against a real shadow-cljs watch and node.
-  The fixture project is copied to a temporary folder, next to this repository's
-  `node_modules`, and the real server is driven over a WebSocket. shadow-cljs runs as a
-  server, and the test starts and stops the watch through the editor, because the
-  `shadow-cljs watch` command exits when its watch stops."
+  The fixture project is copied to a temporary folder, and the real server is driven over a
+  WebSocket."
   (:require [bare-edit.protocol :as p]
             [bare-edit.server :as server]
             [bare-edit.ws-client :as ws-client :refer [ask next-reply send-request]]
@@ -21,8 +19,7 @@
 
 (defn- wait-until
   "Waits until `done?` returns true, checking every 250 ms, and throws after two minutes.
-  `what` names what is awaited, for the exception, which also holds the text of `log`, a
-  file, when given."
+  The exception names `what`, and holds the text of the file `log` when given."
   ([done? what] (wait-until done? what nil))
   ([done? what log]
    (loop [i 0]

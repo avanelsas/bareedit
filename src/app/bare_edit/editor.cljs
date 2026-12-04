@@ -1,8 +1,7 @@
 (ns bare-edit.editor
   "The CodeMirror 6 editor for Clojure, with Markdown, HTML, CSS, JSON, JavaScript and text.
-  There is one view; each buffer holds its own immutable `EditorState`, and the view shows
-  the active buffer's. The theme and highlighting use BareDOM's `--x-*` colour tokens, so
-  dark mode follows the BareDOM theme."
+  Each buffer holds its own immutable `EditorState`, and one view shows the active buffer's.
+  The theme and highlighting use BareDOM's `--x-*` colour tokens."
   (:require ["@codemirror/autocomplete" :refer [autocompletion closeBrackets completeAnyWord
                                                 completionKeymap startCompletion]]
             ["@codemirror/commands" :refer [history historyKeymap indentMore insertNewlineAndIndent
@@ -34,9 +33,7 @@
 
 (def theme
   "The editor's look, from BareDOM's colour and font tokens.
-  It covers the text and every CodeMirror surface the editor shows: the completion popup
-  and the matches of the find bar, so all of them follow the BareDOM theme in light and dark mode. A dashed guide line marks the column in
-  `--ruler`, drawn over the lines, and none shows without it."
+  A dashed guide line marks the column in `--ruler`, and none shows without it."
   (.theme EditorView
           (clj->js {"&"                          {:height "100%" :color "var(--x-color-text)"
                                                   :backgroundColor "var(--x-color-bg)"}
@@ -85,15 +82,9 @@
                                                   :text-underline-offset "3px"}})))
 
 (def syntax-colours
-  "The BareDOM syntax token that colours each kind of Clojure code, as `[tag token]` pairs.
-  `tag` is the style tag clojure-mode gives the code, and `token` is one of
-  [[bare-edit.protocol/syntax-tokens]]. The symbol in call position and the defining forms,
-  such as `defn`, are keywords; the name a form defines is a function; Clojure keywords,
-  numbers, booleans and `nil` are constants; docstrings are strings; metadata is a type.
-  Other symbols keep the text colour. In Markdown, headings are keywords, links functions,
-  code strings, quotes comments, and the marks such as `#` and `*` are tags. In HTML, CSS,
-  JSON and JavaScript, tag names are tags, attributes, classes and types are types, and
-  properties and called functions are functions."
+  "The BareDOM syntax token that colours each kind of code, as `[tag token]` pairs.
+  `tag` is a style tag of a language's parser, and `token` is one of
+  [[bare-edit.protocol/syntax-tokens]]. Code whose tag is not here keeps the text colour."
   [[(.-comment tags)                           :comment]
    [(.-lineComment tags)                       :comment]
    [(.-keyword tags)                           :keyword]
@@ -138,9 +129,7 @@
 
 (def highlight-style
   "Syntax colours from the theme's syntax tokens, as a CodeMirror `HighlightStyle`.
-  It is built from [[syntax-colours]] and [[token-styles]]. The editor uses it through
-  [[highlighting]], and [[highlighted]] uses it for text that is not in the editor. Its CSS
-  classes are added to the page when the editor mounts."
+  It is built from [[syntax-colours]] and [[token-styles]]."
   (.define HighlightStyle
            (clj->js (for [[tag token] syntax-colours]
                       (merge {:tag tag :color (str "var(--x-color-syntax-" (name token) ")")}
@@ -151,9 +140,6 @@
   (syntaxHighlighting highlight-style))
 
 (def ^:private parsers
-  "The parsers that [[highlighted]] reads text with, by language.
-  They are clojure-mode's and Markdown's, with the style tags that [[highlight-style]]
-  colours."
   {:clojure  (.-parser ^js (cm-clj/syntax))
    :markdown (.-parser ^js markdownLanguage)})
 
@@ -162,9 +148,7 @@
   500)
 
 (def ^:private highlighted-answers
-  "The answers of [[highlighted]] by language, each a `js/Map` from a text to its pieces.
-  A text is a value, so its pieces never change. When a map holds [[max-highlighted]]
-  answers, it is emptied and fills again with the texts shown."
+  "The answers of [[highlighted]] by language, each a `js/Map` from a text to its pieces."
   {:clojure (js/Map.) :markdown (js/Map.)})
 
 (defn- highlight
@@ -183,10 +167,8 @@
 
 (defn highlighted
   "The pieces of the text `text` in `language`, as `[piece class]` pairs that join to `text`.
-  `language` is `:clojure` or `:markdown`, and `:clojure` when not given. `class` is the
-  CSS class of [[highlight-style]] for the piece, or `nil` for plain text. The page asks
-  this of the same texts on every render, so the answer for a text is kept, see
-  [[highlighted-answers]]."
+  `language` is `:clojure` or `:markdown`, and `:clojure` when not given. `class` is the CSS
+  class of [[highlight-style]] for the piece, or `nil` for plain text."
   ([text] (highlighted text :clojure))
   ([text language]
    (let [^js answers (get highlighted-answers language)]
@@ -197,9 +179,7 @@
            pieces)))))
 
 (def ^:private command-keys
-  "Keys that CodeMirror's keymaps bind but the editor's commands own.
-  On macOS `Ctrl-k` deletes to the line end, but it kills to the end of the form here.
-  `Ctrl-Space` is the command that shows completions."
+  "Keys that CodeMirror's keymaps bind but the editor's commands own."
   #{"Ctrl-k" "Ctrl-Space"})
 
 (defn- without-commands
@@ -209,9 +189,7 @@
 
 (defn- bindings-with
   "The bindings of a text-editing layer whose Enter runs `enter` and Tab runs `tab`.
-  They are a JS array, in the order they are tried. The keys of the completion popup come
-  first: they act only while the popup is open, and otherwise let the key through. Then come Enter and Tab, and CodeMirror's standard keys
-  and undo history."
+  They are a JS array in the order they are tried, the completion popup's keys first."
   [enter tab]
   (.concat (without-commands completionKeymap)
            #js [#js {:key "Enter" :run enter}
@@ -220,20 +198,16 @@
            historyKeymap))
 
 (def ^:private text-bindings
-  "The bindings of the text-editing layer of a Clojure file, which indents through clojure-mode.
-  Every layer binds the same keys, see [[bindings-with]]."
+  "The bindings of the text-editing layer of a Clojure file, which indents through clojure-mode."
   (bindings-with commands/enter-and-indent commands/indent))
 
 (def passes-through
   "Keys the text-editing layer binds that also reach the page when they do nothing here.
-  Escape closes the completion popup only while it is open. Otherwise it reaches the page,
-  which closes the palette or the find bar."
+  Escape closes the completion popup while it is open, and otherwise the palette or find bar."
   #{"Escape"})
 
 (defn text-layer-keys
-  "Every key the text-editing layer binds, in CodeMirror's key syntax, on macOS when `mac?`.
-  The editor's commands use none of them, except those in [[passes-through]], so each key
-  has one source."
+  "Every key the text-editing layer binds, in CodeMirror's key syntax, on macOS when `mac?`."
   [mac?]
   (mapcat (fn [^js b]
             (when-let [k (if mac? (or (.-mac b) (.-key b)) (.-key b))]
@@ -242,9 +216,7 @@
           (array-seq text-bindings)))
 
 (def text-layer
-  "The keys that edit text inside a Clojure file, see [[text-bindings]].
-  clojure-mode's balanced-bracket keys come with its close-brackets extension. Editor
-  commands, such as save or slurp, are matched by the page instead."
+  "The keys that edit text inside a Clojure file, see [[text-bindings]]."
   (.of keymap text-bindings))
 
 (def ^:private plain-layer
@@ -262,8 +234,7 @@
   (js/WeakMap.))
 
 (def ^:private symbol-char
-  "A regex class that matches one character a Clojure symbol may hold.
-  That is anything but whitespace, brackets, quotes and the reader's macro characters."
+  "A regex class that matches one character a Clojure symbol may hold."
   "[^\\s()\\[\\]{}\"'`,;@^~\\\\]")
 
 (def ^:private symbol-before
@@ -290,10 +261,8 @@
 
 (defn- complete
   "The completion source of the editor, for the `CompletionContext` `ctx`.
-  It asks the view's completer, see [[mount!]], with the symbol before the cursor. The
-  completer returns a Promise of nREPL's candidates, or of `nil` when the file or the REPL
-  gives none; then the words of the open file are offered, as they are with no symbol
-  before the cursor."
+  It offers the candidates of the view's completer for the symbol before the cursor, see
+  [[mount!]], or else the words of the open file."
   [^js ctx]
   (let [completer (some->> (.-view ctx) (.get completers))
         ^js word  (.matchBefore ctx symbol-before)]
@@ -328,8 +297,7 @@
 
 (def ^:private find-field
   "The `StateField` that holds the find bar's query and its matches in the text, or `nil`.
-  The value is that of [[found-in]]. A new query from [[set-find]], or a change to the
-  text, finds the matches again, so they always belong to the state that holds them."
+  Its value is that of [[found-in]], for the text of the state that holds it."
   (.define StateField
            #js {:create (fn [_] nil)
                 :update (fn [value ^js tr]
@@ -351,8 +319,7 @@
   (.of set-find q))
 
 (defn- matches-of
-  "Every match of the query `q` in `editor-state`, as `[from to]` positions in order.
-  They come from the state's find field when it holds `q`, and are found anew otherwise."
+  "Every match of the query `q` in `editor-state`, as `[from to]` positions in order."
   [^js editor-state q]
   (let [held (.field editor-state find-field false)]
     (if (= q (:query held))
@@ -403,9 +370,7 @@
   (.define StateEffect))
 
 (defn- map-mark
-  "The suggestion mark `m` after the changes `changes`, so its range stays on its text.
-  Text inserted at either end of a range stays outside it, and an empty range moves past
-  text inserted where it is."
+  "The suggestion mark `m` after the changes `changes`, so its range stays on its text."
   [^js changes {:keys [from to] :as m}]
   (let [from' (.mapPos changes from 1)
         to' (.mapPos changes to (if (= from to) 1 -1))]
@@ -470,11 +435,7 @@
 
 (def suggestion-parts
   "The pieces each suggestion draws in the text, by its status and operation.
-  `:old` strikes through the text it replaces or deletes, `:point` underlines the code a
-  point of a review is about, `:faded` fades its text with a
-  dashed outline, `:chip` names it after its text, and `:block` shows its new text under
-  the line its range ends on, with the chip at the start for an add. A stale suggestion
-  has no range, so it draws only its chip. A status that is not here draws nothing."
+  A status that is not here draws nothing."
   {[:pending :add]         [:block]
    [:pending :replace]     [:old :chip :block]
    [:pending :delete]      [:old :chip]
@@ -489,8 +450,7 @@
 
 (defn- part-range
   "The CodeMirror range that draws the piece `part` of the suggestion mark `m` in `doc`.
-  Returns `nil` for a piece that marks text when the mark covers none. See
-  [[suggestion-parts]]."
+  Returns `nil` for a piece that marks text when the mark covers none."
   [^js doc {:keys [from to] :as m} part]
   (case part
     :old   (when (< from to) (.range old-text-mark from to))
@@ -500,14 +460,13 @@
     :block (.range (new-text-widget m) (.-to (.lineAt doc to)))))
 
 (defn- mark-ranges
-  "The decorations of the suggestion mark `m` in `doc`, as CodeMirror ranges.
-  They are the pieces [[suggestion-parts]] names for its status and operation."
+  "The decorations of the suggestion mark `m` in `doc`, as CodeMirror ranges."
   [^js doc {:keys [status op] :as m}]
   (keep #(part-range doc m %) (get suggestion-parts [status op])))
 
 (defn- shown
   "The value of [[suggestions-field]] for the suggestion marks `marks` in `doc`.
-  It is `{:marks :decorations}`, with the decorations of each mark that fits in `doc`."
+  It is `{:marks :decorations}`."
   [marks ^js doc]
   {:marks marks
    :decorations (.set Decoration
@@ -517,10 +476,7 @@
 
 (def ^:private suggestions-field
   "The `StateField` that holds the suggestions an editor state shows, and their decorations.
-  Its marks are those that [[set-suggestions]] gave last, mapped through each change of
-  the text since, so their ranges stay on their text until the next ones come. The
-  decorations are made from the marks, see [[shown]]. They are given to the editor
-  directly, not through the view, since an add's block changes the height of the text."
+  Its marks follow each change of the text until [[set-suggestions]] gives new ones."
   (.define StateField
            #js {:create  (fn [^js state] (shown [] (.-doc state)))
                 :update  (fn [value ^js tr]
@@ -584,8 +540,8 @@
 
 (defn replace-match
   "The transaction that replaces the selected match of `q` and selects the next, or `nil`.
-  When the selection of `editor-state` is not a match, it selects the next match instead,
-  see [[next-match]]. The match becomes `replacement`, see [[replacement-for]]."
+  The match becomes `replacement`. When the selection of `editor-state` is not a match, it
+  selects the next match instead."
   [^js editor-state q replacement]
   (let [re      (:pattern (search/pattern q))
         ^js sel (.. editor-state -selection -main)
@@ -604,8 +560,7 @@
 
 (defn replace-all
   "The transaction that replaces every match of `q` in `editor-state` with `replacement`, or `nil`.
-  It is `nil` when there are no matches. All the replacements are one change, so one undo
-  takes them back."
+  All the replacements are one change, so one undo takes them back."
   [^js editor-state q replacement]
   (let [re (:pattern (search/pattern q))
         ms (matches-of editor-state q)]
@@ -651,12 +606,7 @@
 
 (def extensions
   "The extensions every editor state gets, whatever its language.
-  These are line numbers, soft wrapping of long lines, the undo history, several
-  selections drawn by CodeMirror, CodeMirror's bracket matching, the find bar's query and
-  its marks (see [[match-highlighter]]),
-  completion (see [[complete]]), [[highlighting]] and [[theme]].
-  CodeMirror's bracket matching replaces clojure-mode's, which crashes on current
-  CodeMirror versions."
+  It uses CodeMirror's bracket matching, since clojure-mode's crashes on current CodeMirror."
   #js [(lineNumbers)
        (.-lineWrapping EditorView)
        (history)
@@ -671,19 +621,14 @@
        theme])
 
 (defn- standard-editing
-  "The extensions of a language that is not Clojure, from `language`, its own extension.
-  They are `language` with [[plain-layer]] and CodeMirror's close brackets."
+  "The extensions of a language that is not Clojure, from `language`, its own extension."
   [language]
   #js [plain-layer language (closeBrackets)])
 
 (def language-extensions
   "The extensions of each language, see [[bare-edit.model/language-of]].
-  Clojure gets [[text-layer]], clojure-mode's syntax, close brackets and selection
-  history. Nothing reformats while typing; a structural command tidies the lines it
-  changed, see [[edit]]. Markdown gets its syntax, which continues a list on Enter, and
-  CodeMirror's close brackets, as HTML, CSS, JSON and JavaScript do. HTML colours its
-  `<style>` and `<script>` blocks as CSS and JavaScript, and JavaScript allows JSX. Plain
-  text gets the keys alone."
+  Nothing reformats while typing. A structural command tidies the lines it changed, see
+  [[edit]]."
   {:clojure    #js [text-layer
                     (cm-clj/syntax)
                     comment-tokens
@@ -722,15 +667,12 @@
   (.toString (.-doc editor-state)))
 
 (def ^:private same-text-answers
-  "The last answer of [[same-text?]] for each editor state, as `#js [text answer]`.
-  A state is a value, so the answer for it and a text never changes. The map lets go of a
-  state once nothing else holds it."
+  "The last answer of [[same-text?]] for each editor state, as `#js [text answer]`."
   (js/WeakMap.))
 
 (defn same-text?
   "Whether the document of `editor-state` is the string `text`.
-  The lengths are compared first, so a text of another length costs nothing, and the answer
-  is kept per state, so asking again about a state that did not change costs nothing."
+  The answer is kept per state, so asking again costs nothing."
   [^js editor-state text]
   (let [kept (.get same-text-answers editor-state)]
     (if (and kept (identical? (aget kept 0) text))
@@ -764,7 +706,6 @@
     (form-between state (.-from r) (.-to r))))
 
 (defn- children
-  "The child nodes of the syntax node `node`, in order."
   [^js node]
   (take-while some? (iterate #(.-nextSibling ^js %) (.-firstChild node))))
 
@@ -774,8 +715,7 @@
   #{"(" ")" "Operator" "LineComment" "Discard"})
 
 (defn- rich-comment?
-  "Whether the syntax node `node` of `state` is a rich comment.
-  A rich comment is a list whose operator is the symbol `comment`."
+  "Whether the syntax node `node` of `state` is a list whose operator is `comment`."
   [^js state ^js node]
   (let [^js operator (second (children node))]
     (and (= "List" (.-name node))
@@ -801,9 +741,8 @@
 
 (defn top-level-form-at
   "The top-level form at the cursor in `state`, as `{:code :line}`, or `nil` between forms.
-  In a rich comment, `(comment ...)`, it is the form inside it that holds the cursor, so its
-  forms are evaluated one by one, and `nil` between them. On the `comment` symbol or the
-  brackets it is the whole comment."
+  In a rich comment it is the form inside that holds the cursor, and on the `comment`
+  symbol or the brackets the whole comment."
   [^js state]
   (when-let [^js node (eval-region/top-level-node state)]
     (let [pos (.. state -selection -main -head)]
@@ -829,10 +768,7 @@
 
 (defn forms
   "The ranges of the top-level forms of `state`, as `[[from to] ...]`, in order.
-  They are the nodes right under the root of its syntax tree, the forms that
-  [[top-form-range]] finds, so the form at a place can be found from these ranges and the
-  text alone. A file in a language without forms, such as Markdown, gives its top-level
-  blocks."
+  A file in a language without forms, such as Markdown, gives its top-level blocks."
   [^js state]
   (loop [^js node (.. (syntaxTree state) -topNode -firstChild)
          acc []]
@@ -853,8 +789,7 @@
 
 (defn replaced
   "Returns `editor-state` with its text replaced by `new-text`, as one undoable change.
-  Only the part that differs is replaced, so the cursor stays where the text around it is
-  unchanged. Undo goes back to the text from before, so a reload from disk can be undone."
+  Only the part that differs is replaced, so the cursor stays where the text around it is."
   [^js editor-state new-text]
   (let [old (text editor-state)]
     (if (= old new-text)
@@ -894,8 +829,7 @@
 
 (defn- reindent
   "The transaction that reindents the selection, or the form at the cursor, in `state`.
-  Without a selection it reindents the top-level form at the cursor, and returns `nil`
-  when the cursor is between forms."
+  Returns `nil` without a selection when the cursor is between forms."
   [^js state]
   (let [^js main (.. state -selection -main)]
     (if (.-empty main)
@@ -917,12 +851,8 @@
 
 (def edits
   "The editor commands that change the text or the selection, by command id.
-  Each is a function from an `EditorState` to a `Transaction`, or `nil`. A transaction may
-  change nothing, when the command does not apply at the cursor. Each is pure except
-  `:kill`, which also copies the killed text to the clipboard. `:select-next-occurrence`
-  selects the word at the cursor, and then adds the next occurrence of the selection as
-  another selection. `:single-selection` keeps only the main selection, which Escape runs
-  when there are several, see [[several-selections?]]."
+  Each is a function from an `EditorState` to a `Transaction`, or `nil`. Each is pure except
+  `:kill`, which also copies the killed text to the clipboard."
   {:slurp-forward    (commands/slurp 1)
    :slurp-backward   (commands/slurp -1)
    :barf-forward     (commands/barf 1)
@@ -937,8 +867,8 @@
 
 (defn edit
   "The transaction that runs the command `id` of [[edits]] on `state`, or `nil`.
-  It is `nil` too when the command changes neither the text nor the selection. The lines
-  the command changed are tidied by clojure-mode's formatter, and no others."
+  It is `nil` too when the command changes neither the text nor the selection. Only the
+  lines it changed are reformatted."
   [^js state id]
   (when-let [^js tr (when-let [f (edits id)] (f state))]
     (when-not (and (.. tr -changes -empty)
@@ -947,7 +877,7 @@
 
 (def view-commands
   "The editor commands that need the view, by command id.
-  These are toggle comment and show completions. Each takes the `EditorView`."
+  Each takes the `EditorView`."
   {:toggle-comment   toggleComment
    :show-completions startCompletion})
 
@@ -965,12 +895,9 @@
 
 (defn mount!
   "Creates and returns the `EditorView` inside the element `parent`.
-  After each update, which may hold several transactions, it calls `on-state` with the
-  `EditorState` the first one started from and the new one, so the buffer holding the
-  first can store the second. `completer` is a function from a prefix to a Promise of
-  candidates or `nil`, which [[complete]] asks. The view uses
-  `root: document`, because CodeMirror would otherwise put its styles in the shadow root of
-  the BareDOM slot that `parent` sits in, where they do not reach it."
+  After each update it calls `on-state` with the `EditorState` it started from and the new
+  one. `completer` is a function from a prefix to a Promise of candidates or `nil`. The
+  view's root is the document, so CodeMirror's styles reach it inside BareDOM's shadow root."
   [parent on-state completer]
   (let [view (EditorView. #js {:parent parent
                                :root js/document

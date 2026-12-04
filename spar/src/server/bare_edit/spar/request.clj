@@ -1,9 +1,7 @@
 (ns bare-edit.spar.request
   "Building a request to the model from a recipe and the parts of a call, as pure functions.
-  What a call holds is data in `spar/resources/spar/`: the recipes, the reply schemas, the
-  wording of each part, and the system prompts. A recipe is found by the assistant, then
-  the role of the call. One builder makes every request. It never branches on a
-  kind or a role, so a new kind of call is a new recipe, not new code."
+  The recipes, the reply schemas, the wording of each part and the system prompts are data
+  in `spar/resources/spar/`, so a new kind of call is a new recipe, not new code."
   (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
@@ -22,9 +20,8 @@
 
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
-  `:recipes` is keyed by the assistant, then the role of the call. `:prompts` maps
-  each file a recipe's prompt is made of to its text, and each lens's prompt, see
-  [[bare-edit.spar.lenses/lenses]]."
+  `:recipes` is keyed by the assistant, then the role of the call, and `:prompts` maps
+  each prompt file to its text."
   []
   (let [recipes (edn/read-string (resource-text "recipes.edn"))]
     {:recipes recipes
@@ -40,11 +37,8 @@
 
 (defn prompt-text
   "The system prompt of a call of `recipe` with `parts`, before its markers are filled in.
-  It is made of the entries of the recipe's `:prompt`, in order, each trimmed, joined by a
-  blank line. A file name gives that file's text from `prompts`. `:ref/lens` gives the
-  prompt of the lens the `:lens` part names, see [[bare-edit.spar.lenses/lenses]].
-  `:ref/principles` gives the design principles at the stage `stage`, see
-  [[bare-edit.spar.principles/block]]."
+  It joins the entries of the recipe's `:prompt`: a file's text from `prompts`, the prompt
+  of the lens the `:lens` part names, or the design principles at the stage `stage`."
   [recipe parts stage prompts]
   (str/join "\n\n" (for [entry (:prompt recipe)]
                       (str/trim (cond (= :ref/principles entry) (principles/block stage)
@@ -53,14 +47,8 @@
 
 (defn schema
   "The reply schema named `schema-name` in `schemas`, for the call `call`.
-  `call` holds the `:kind` of document, the `:stage` of the work and the `:lens` of a
-  review of code, each when the call has one. Every reference is filled in:
-  `:ref/headings` becomes the section headings of the kind's template, `:ref/checks` its
-  readiness checks, `:ref/labels` the names a point of a review at the stage may give, see
-  [[bare-edit.spar.principles/labels]], `:ref/principles` the names of the design
-  principles, see [[bare-edit.spar.principles/names]], `:ref/whys` the names of the entries of the
-  lens, see [[bare-edit.spar.lenses/names]], and any other `:ref/name` the schema of
-  that name."
+  `call` is `{:kind :stage :lens}`, each when the call has one. Each `:ref/...` in the
+  schema is filled in from them, and any other `:ref/name` is the schema of that name."
   [schemas schema-name {:keys [kind stage lens] :as call}]
   (walk/prewalk (fn [x]
                   (cond
@@ -83,14 +71,8 @@
 
 (defn system-prompt
   "The system prompt `text` for the call `call`, its markers filled in.
-  `call` is as for [[schema]]. `{{SECTIONS}}` becomes the kind's sections, see
-  [[bare-edit.spar.documents/sections-text]], `{{CHECKS}}` its readiness checks, see
-  [[bare-edit.spar.documents/checks-text]], `{{PRACTICES}}` the practices of the stage, see
-  [[bare-edit.spar.principles/practices-text]], `{{LEVELS}}` the levels of a coding
-  chat, see [[bare-edit.spar.threads/levels-text]], `{{STEP}}` how a plan's step is
-  written, see [[bare-edit.spar.plan/example-step]], `{{STATUSES}}` the statuses a step can have,
-  and `{{ASKS}}` the entries of the lens that its prompt lists, see
-  [[bare-edit.spar.lenses/asks-text]]."
+  `call` is as for [[schema]]. Each marker, such as `{{SECTIONS}}` or `{{ASKS}}`, becomes
+  the text of the call's kind, stage or lens."
   [text {:keys [kind stage lens]}]
   (-> text
       (str/replace "{{SECTIONS}}" (documents/sections-text kind))
@@ -113,9 +95,7 @@
   (not (re-find #"\{[a-z-]+\}" template)))
 
 (defn- evaluation-values
-  "The values an evaluation `e` fills its wording with.
-  Its keywords become names, and its `:older`, `true`, `false` or `:unknown`, becomes the
-  attribute that says so, or nothing."
+  "The values an evaluation `e` fills its wording with, its keywords as names."
   [e]
   (-> e
       (update :repl #(name (or % :clj)))
@@ -126,15 +106,9 @@
                         ""))))
 
 (defn part-text
-  "The text of the part `k` with the value `v`, worded by `wording`.
-  Returns `nil` to leave the part out. A part whose wording has nothing to fill in is
-  always there. A `nil` value, and an empty list of files, leave a part out. `:result` is
-  `{:id :status}`. `:focus` holds its `:lines` as `[from to]`, worded as `3-6`, or `7` for
-  one line. `:files` and `:deps` are lists of `{:path :text}`, each worded with
-  `:file`. `:evaluations` is a list of maps, each worded with `:evaluation`, see
-  [[evaluation-values]]. `:pending` is a list of `{:id :op :section :text}`, each worded with
-  `:pending-item`, or `:no-pending` when it is empty. Any other map fills the names of its
-  wording."
+  "The text of the part `k` with the value `v`, worded by `wording`, or `nil` to leave it out.
+  A part whose wording has nothing to fill in is always there, and a `nil` value or an
+  empty list leaves a part out. A list, such as `:files`, is worded item by item."
   [wording k v]
   (let [template (get wording k)]
     (cond
@@ -180,14 +154,10 @@
 
 (defn build
   "The neutral request for a call of the assistant `assistant`, in the role `role`.
-  The recipe is the one `data` holds for that assistant and role, and `parts` are the
-  values of the call. The schema and the prompt are filled from the assistant's kind of
-  document. `provider` is the provider entry the call goes to, which the request carries
-  for its adapter, and `data` is what [[load-data]] gives. Returns `{:request :asked}`.
-  `:request` is `{:system :turns :schema :provider}`: the system prompt as a list of
-  `{:text :stable}`, the earlier turns of the recipe's `:prefix` parts followed by the
-  newest, and the reply's schema. `:asked` is the newest turn, see [[asked]], which later
-  calls send again. Returns `{:missing [...]}` when `parts` lacks a part the recipe names."
+  `parts` are the call's values, `provider` the provider entry it goes to, and `data` what
+  [[load-data]] gives. Returns `{:request :asked}`, where `:request` is
+  `{:system :turns :schema :provider}` and `:asked` the newest turn, see [[asked]], or
+  `{:missing [...]}` when `parts` lacks a part the recipe names."
   [assistant role parts provider {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)

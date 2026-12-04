@@ -1,12 +1,7 @@
 (ns bare-edit.fake-assistant
   "Runs BareEdit against a fake model API on this machine, to try BareSpar's pane.
-  Each assistant gets its own replies, see [[replies]]: talk calls get the talk
-  replies in turn, and the last one again after that, and each other role gets one reply.
-  Each is streamed line by line with a short wait, so the pane shows it arriving. No key is needed and nothing is
-  sent away. Run it with `bb fake-assistant` and an optional folder, the project. Without
-  one, it makes a temporary project with a note in it. The fake API speaks only
-  Anthropic's stream, so BareSpar uses its default provider, whatever the developer's
-  settings name, see [[settings-text]]."
+  Run it with `bb fake-assistant` and an optional project folder. No key is needed, and
+  nothing is sent away."
   (:require [bare-edit.config :as config]
             [bare-edit.server :as server]
             [bare-edit.spar.lenses :as lenses]
@@ -48,10 +43,8 @@
          (data-line {:type "message_stop"}))))
 
 (def exploration-talk
-  "The talk replies to an exploration, in turn.
-  The first is recorded from the real API and adds the idea to its section. The second
-  replaces part of the idea, and the third deletes part of it. Those two expect the first
-  to be accepted."
+  "The talk replies to an exploration, in turn: an add, then a replace and a delete.
+  The last two expect the first to be accepted."
   [(slurp "spar/test/fixtures/spar/talk.sse")
    (reply-stream {:move "challenge"
                   :text "\"My Markdown notes\" is wide. Is it all of them, or **only the parts you mark**?"
@@ -73,8 +66,7 @@
       {:principle n :state "holds" :note ""})))
 
 (def exploration-review
-  "The reply to every review of an exploration, with the readiness checks of the whole document.
-  Its two points add to the same place, so the second conflicts with the first."
+  "The reply to every review of an exploration: two points that conflict, and readiness checks."
   (reply-stream {:points [{:why "Simplicity" :point "The assumption the idea rests on is not written down."
                            :edit {:section "Assumptions" :op "add" :find ""
                                   :text "- I would mark the parts worth learning while I write."}}
@@ -131,8 +123,7 @@
                  :text "Two sections filled from the exploration."}))
 
 (def coding-talk
-  "The talk replies of the coding assistant, in turn: a question, an experiment, and an edit.
-  The last, at the Code level, replaces the body of merge-settings."
+  "The talk replies of the coding assistant, in turn: a question, an experiment, and an edit."
   [(reply-stream {:text "What should `merge-settings` do when both maps hold the same key: keep the user's value, or the default's?"
                   :experiment nil})
    (reply-stream {:text "Two example values, in EDN:\n\n- in: `{:ruler 80}` and `{:ruler 100}`\n- out: `{:ruler 100}`\n\nWhat does it do with a key the defaults do not know? This shows it."
@@ -203,8 +194,7 @@
   (reply-stream {:points [] :text "The plan holds what the chat found."}))
 
 (def replies
-  "The replies by assistant, then by role.
-  Each assistant has a list of talk replies, and one reply for each other role of its recipes."
+  "The replies by assistant, then by role: a list of talk replies, and one for each other role."
   {:exploration {:talk exploration-talk :review exploration-review :exit-check exploration-exit-check}
    :spec        {:talk spec-talk :review spec-review :exit-check spec-exit-check
                  :skeleton spec-skeleton}
@@ -214,11 +204,7 @@
                  :what-next coding-what-next}})
 
 (defn- call-of
-  "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`.
-  After the design principles, which open every prompt, a recipe's prompt starts with its
-  assistant's own file, whose first line is in the request's system prompt. A review of
-  code starts with a lens's file instead, so its recipe is told by the rest of its files,
-  whole in the system prompt."
+  "Which call the request body `body` is, as `[assistant role]`, by the recipes of `data`."
   [data body]
   (let [system (str/join "\n" (map :text (:system (json/parse-string body true))))
         first-line #(first (str/split-lines (get-in data [:prompts %])))
@@ -234,9 +220,7 @@
 
 (defn- reply-of
   "The reply stream from `by-assistant` for a call of the `assistant` and `role`, or `nil`.
-  It is `nil` when `by-assistant` has no reply for them. A talk call gets the next talk
-  reply of its assistant, counted in the atom `calls`, and the last one again after the
-  last."
+  A talk call gets the next talk reply, counted in the atom `calls`, and then the last again."
   [by-assistant calls [assistant role]]
   (if (= :talk role)
     (when-let [talk (seq (get-in by-assistant [assistant :talk]))]
@@ -244,11 +228,8 @@
     (get-in by-assistant [assistant role])))
 
 (defn- fake-api
-  "Starts the fake API, which answers each call with a reply of `by-assistant`.
-  The reply is the one for the call's assistant and role. `by-assistant` is shaped like
-  [[replies]], see [[reply-of]]. A call with no reply gets an error at once that names it,
-  which the pane shows. Returns `[url stop]`: the address of its messages API and the
-  function that stops it."
+  "Starts the fake API, which answers each call with a reply of `by-assistant`, see [[replies]].
+  A call with no reply gets an error that names it. Returns `[url stop]`."
   [by-assistant]
   (let [calls (atom {})
         data (request/load-data)
@@ -287,18 +268,14 @@
 
 (defn settings-text
   "The settings the fake editor starts with: the settings file's text `text` without BareSpar's.
-  The look and the file list stay the developer's. BareSpar's settings, under `:spar` or
-  the old `:assistant`, are left out, so it uses its default provider, Anthropic's, the
-  only one the fake API speaks. Text that is not a map of settings gives none, and the
-  editor uses its defaults."
+  Text that is not a map of settings gives none."
   [text]
   (let [data (try (edn/read-string (or text "")) (catch Exception _ nil))]
     (if (map? data) (pr-str (dissoc data :spar :assistant)) "")))
 
 (defn -main
   "Starts the fake API and BareEdit on the project `folder`, prints the URL, and waits.
-  BareEdit reads a temporary settings file, see [[settings-text]], so Open settings edits
-  that file, not the developer's. It stops once the last browser tab on it has closed."
+  BareEdit reads a temporary settings file, and stops once its last browser tab has closed."
   [& [folder]]
   (let [[url stop-api] (fake-api replies)
         settings-file (str (fs/path (fs/create-temp-dir {:prefix "bareedit-fake-settings-"}) "config.edn"))
