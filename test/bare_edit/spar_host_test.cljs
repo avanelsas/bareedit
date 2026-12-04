@@ -1,7 +1,14 @@
 (ns bare-edit.spar-host-test
-  "Tests of the view of the editor that BareEdit gives BareSpar, as data."
+  "Tests of the seam between BareEdit and BareSpar, both ways, as data.
+  It covers the view of the editor that BareEdit gives BareSpar, each effect BareSpar asks
+  of the editor, run by the host, and the events BareEdit hands BareSpar: its replies,
+  the server's events, evaluations, edits and renames. A session is made by the editor's
+  own events. Each test checks the smallest fact that shows the crossing worked, since
+  BareSpar's own rules are tested as values of its step."
   (:require [bare-edit.editor :as editor]
+            [bare-edit.protocol :as p]
             [bare-edit.spar-host :as host]
+            [bare-edit.spar.talk :as talk]
             [bare-edit.steps :as steps]
             [clojure.test :refer [deftest is testing]]))
 
@@ -120,5 +127,110 @@
   (testing "the focus goes to the pane"
     (is (= [[:focus-assistant]] (:fx (did state [:focus]))))))
 
+(deftest effects-that-send-run-and-toast
+  (testing "a request goes out without the keys BareSpar keeps for its reply, which wait with it"
+    (let [r (did state [:send :read {:paths ["notes.md"]} {:reply-as :spar/what-next}])
+          [[_ req]] (:fx r)]
+      (is (= {:op :read :paths ["notes.md"]} (dissoc req :id)))
+      (is (= :spar/what-next (get-in r [:state :pending (:id req) :reply-as])))))
+  (testing "a run is an evaluation in the results, with the hash of the text it ran on and its experiment"
+    (let [r (did state [:run {:path "src/a.clj" :ns "scratch" :code "(+ 1 2)" :limits {:length 50} :timeout 1000
+                              :text-hash 42 :experiment 3}])]
+      (is (= [:eval] (sent r)))
+      (is (= {:kind :eval :path "src/a.clj" :form "(+ 1 2)" :text-hash 42 :experiment 3}
+             (select-keys (first (filter :experiment (get-in r [:state :results]))) [:kind :path :form :text-hash :experiment])))))
+  (testing "a toast is the editor's"
+    (is (= [[:toast :info "Hi."]] (:fx (did state [:toast :info "Hi."]))))))
+
 (deftest an-effect-the-host-does-not-know
   (is (thrown-with-msg? js/Error #"not known" (did state [:goto 3]))))
+
+;; ── What BareEdit hands BareSpar ───────────────────────────────────────
+
+(defn- run
+  "The result of running `events` in order through BareEdit's steps, from the state `s`.
+  The returned effects are those of the last event."
+  [s & events]
+  (reduce (fn [r e] (steps/advance (assoc r :fx []) e)) (steps/result s) events))
+
+(defn- request
+  "The latest request for the operation `op` among the effects of the result `r`."
+  [r op]
+  (last (filter #(= op (:op %)) (keep #(when (= :send (first %)) (second %)) (:fx r)))))
+
+(defn- message
+  "The `:message` event that carries `msg`, as the server sends it."
+  [msg]
+  [:message (p/encode msg)])
+
+(defn- answer
+  "The `:message` event that answers the request `req` with `status` and `extra`."
+  [req status extra]
+  (message (p/reply (:id req) status extra)))
+
+(def ^:private spar-settings
+  "BareSpar's settings as the server sends them, with one provider that has a key."
+  {:provider "p" :providers {"p" {:name "p" :adapter :anthropic :url "https://api.example.com/v1" :model "m"}}
+   :never-send [] :has-key true})
+
+(def ^:private connected
+  "A connected state with BareSpar's settings in, whose project holds a note and `src/a.clj`."
+  (:state (run (assoc steps/initial-state :spar {:settings spar-settings} :paths ["notes/idea.md" "src/a.clj"]) [:connected])))
+
+(defn- session
+  "BareSpar's session in the result `r`."
+  [r]
+  (get-in r [:state :spar :session]))
+
+(defn- started
+  "An exploration started through the editor, with its document made and saved."
+  []
+  (let [r (run connected [:command {:id :spar/start-exploration}] [:answer :start])]
+    (run (:state r) (answer (request r :save) :ok {:version "v1"}))))
+
+(defn- coding
+  "A coding session started through the editor on `src/a.clj`, opened and loaded."
+  []
+  (let [r (run connected [:open-file "src/a.clj"])]
+    (run (:state r) (answer (request r :read) :ok {:files {"src/a.clj" {:text "(defn f [x]\n  (inc x))\n" :version "v1"}}})
+         [:command {:id :spar/start-coding}])))
+
+(deftest a-reply-with-the-keys-barespar-kept
+  (let [r (run (:state (coding)) [:command {:id :spar/what-next :label "What next"}])
+        req (request r :read)]
+    (is (nil? (:reply-as req)))
+    (testing "the reply comes back to BareSpar, which reads it as what it asked for"
+      (is (= :no-plan (:kind (last (:notes (session (run (:state r) (answer req :ok {:files {}})))))))))))
+
+(deftest a-call-and-its-events
+  (let [r (run (:state (started)) [:spar/send "Hi"])
+        req (request r :spar/call)]
+    (testing "a server event for the call reaches BareSpar"
+      (is (= "So" (get-in (session (run (:state r) (message (p/event :spar/text {:call (:call req) :text "So"}))))
+                          [:scratch (:call req) :text]))))
+    (testing "its reply ends the call"
+      (is (nil? (talk/running (session (run (:state r) (answer req :ok {:value {:move "ask" :text "Who?"} :asked {:role :user :texts []}
+                                                                        :answered {:role :assistant :text ""} :usage {}
+                                                                        :stop-reason :end :sent {}})))))))
+    (testing "a dropped connection ends it too"
+      (is (nil? (talk/running (session (run (:state r) [:disconnected]))))))))
+
+(deftest an-evaluation-reaches-barespar
+  (let [r (run (:state (coding)) [:command {:id :eval-top-form}])
+        r2 (run (:state r) (answer (request r :eval) :error {:out "" :err "ClassCastException" :message "It threw."}))]
+    (is (= :offer-send (:kind (last (:notes (session r2))))))))
+
+(deftest what-changes-in-the-editor
+  (let [r (started)
+        s (:state r)
+        id (host/tab-of s "docs/exploration.md")
+        old (get-in s [:buffers id :state])]
+    (testing "an edit in the editor is the developer's"
+      (is (= :developer (:by (last (:changes (session (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]))))))))
+    (testing "a change read from disk is the disk's"
+      (let [r2 (run s [:focus])
+            r3 (run (:state r2) (answer (request r2 :read) :ok {:files {"docs/exploration.md" {:text (str (editor/text old) "Disk.\n") :version "v2"}}}))]
+        (is (= :disk (:by (last (:changes (session r3))))))))
+    (testing "a rename of the document takes the session with it"
+      (let [r2 (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])]
+        (is (= "docs/idea-talk.md" (:path (session (run (:state r2) (answer (request r2 :rename) :ok {:version "v1"}))))))))))
