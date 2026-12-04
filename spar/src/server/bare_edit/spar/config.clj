@@ -1,8 +1,8 @@
 (ns bare-edit.spar.config
   "BareSpar's settings: their rules, as data, and what follows from the file once checked.
-  BareEdit reads the settings file, asks [[source]] which key to read and by which rules,
-  and checks that part with its own checker, and [[settings]] makes BareSpar's settings
-  from the checked value. BareSpar's own problems hold `:owner :spar`."
+  BareEdit reads the settings file and checks its `:spar` part by [[rules]], with its own
+  checker, and [[settings]] makes BareSpar's settings from the checked value. BareSpar's
+  own problems hold `:owner :spar`."
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.protocol :as sp]
             [clojure.string :as str]
@@ -81,37 +81,9 @@
    :never-send {:valid? #(and (vector? %) (every? name? %))
                 :must   "a vector of file name patterns, such as [\".env\" \"*.pem\"]"}})
 
-(def ^:private old-keys
-  "The keys BareSpar's settings held before provider entries, all for Anthropic.
-  They are read, as the entry `\"anthropic\"`, only under the old name `:assistant`."
-  #{:model :key-env :effort :talk-limit :cache-ttl :prices})
-
-(def ^:private old-rules
-  "The rules of the `:assistant` map: those of `:spar`, and the old keys."
-  (let [anthropic (:anthropic adapters/by-name)]
-    (merge rules
-           {:model      model-rule
-            :key-env    key-env-rule
-            :effort     (get-in anthropic [:option-rules :effort])
-            :talk-limit talk-limit-rule
-            :cache-ttl  (get-in anthropic [:option-rules :cache-ttl])
-            :prices     (prices-rule (:usage-kinds anthropic))})))
-
-(defn source
-  "Which part of the settings file `file`, its top map, holds BareSpar's settings.
-  Returns `{:key :rules :leave-out :problems}`. The key is `:spar`, or the old
-  `:assistant` when the file has only that, with a problem that asks to rename it."
-  [file]
-  (cond
-    (contains? file :spar)
-    {:key :spar :rules rules :leave-out (if (contains? file :assistant) [:assistant] [])
-     :problems (if (contains? file :assistant) [{:owner :spar :problem :old-name-ignored}] [])}
-
-    (contains? file :assistant)
-    {:key :assistant :rules old-rules :leave-out [] :problems [{:owner :spar :problem :old-name}]}
-
-    :else
-    {:key :spar :rules rules :leave-out [] :problems []}))
+(def retired
+  "Keys of the settings file that are no longer read, each with the problem that says so."
+  {:assistant {:owner :spar :problem :old-name}})
 
 (defn- over
   "The provider entry `entry` laid over the entry `base` of the same name.
@@ -129,69 +101,48 @@
          {:name name}))
 
 (defn- providers
-  "The checked provider entries `entries`, each laid over its default, under the key `k`.
+  "The checked provider entries `entries`, each laid over its default.
   Returns `{:value :problems}`. An entry with no adapter, model or address once
   [[resolved]] is left out, with a problem."
-  [entries k]
+  [entries]
   (reduce (fn [acc [name entry]]
             (let [merged (over (get-in sp/default-settings [:providers name]) entry)
                   whole (resolved name merged)]
               (if (and (adapter-of name entry) (:model whole) (:url whole))
                 (assoc-in acc [:value name] merged)
-                (update acc :problems conj {:owner :spar :problem :incomplete :path [k :providers name]}))))
+                (update acc :problems conj {:owner :spar :problem :incomplete :path [:spar :providers name]}))))
           {:value (:providers sp/default-settings) :problems []}
           (sort-by key entries)))
 
-(defn- old-entry
-  "The entry that the old keys `old` of BareSpar's settings stand for."
-  [old]
-  (cond-> (select-keys old [:model :key-env :talk-limit :prices])
-    (some #(contains? old %) [:effort :cache-ttl]) (assoc :options (select-keys old [:effort :cache-ttl]))))
-
 (defn settings
-  "BareSpar's settings from `checked`, the map under the key `k` of the file as checked.
+  "BareSpar's settings from `checked`, the `:spar` map of the file as checked.
   Returns `{:value :problems}`, where the value is `{:provider :providers :never-send}`
   with every entry [[resolved]]."
-  [checked k]
-  (let [old (select-keys checked old-keys)
-        providers? (contains? checked :providers)
-        {:keys [value problems]} (if providers?
-                                   (providers (:providers checked) k)
-                                   {:value (update (:providers sp/default-settings) "anthropic" over (old-entry old))
-                                    :problems []})
+  [checked]
+  (let [{:keys [value problems]} (providers (:providers checked))
         provider (get checked :provider (:provider sp/default-settings))
         known? (contains? value provider)]
     {:value    {:provider   (if known? provider (:provider sp/default-settings))
                 :providers  (into {} (for [[name entry] value] [name (resolved name entry)]))
                 :never-send (get checked :never-send (:never-send sp/default-settings))}
      :problems (cond-> problems
-                 (and (seq old) providers?)
-                 (into (for [o (sort (keys old))] {:owner :spar :problem :old-key :path [k o]}))
-
-                 (and (seq old) (not providers?))
-                 (conj {:owner :spar :problem :old-shape :keys (vec (sort (keys old)))})
-
                  (not known?)
-                 (conj {:problem :invalid :path [k :provider] :value provider
+                 (conj {:problem :invalid :path [:spar :provider] :value provider
                         :must "the name of an entry of :providers, such as \"anthropic\""}))}))
 
 (def defaults
   "BareSpar's settings when the settings file gives none."
-  (:value (settings {} :spar)))
+  (:value (settings {})))
 
 (defn problem-text
   "The sentence that tells the user about BareSpar's `problem`, one with `:owner :spar`."
-  [{:keys [problem path keys]}]
+  [{:keys [problem path]}]
   (case problem
-    :old-name         (str "Read :assistant in config.edn as :spar, BareSpar's settings. "
-                           "Rename the key to :spar, as the settings file shows.")
-    :old-name-ignored "Ignored :assistant in config.edn: :spar is read instead."
-    :incomplete       (str "Ignored the provider " (pr-str (last path)) " in config.edn: it needs :adapter and :model, "
-                           "and :url when its adapter has none.")
-    :old-shape        (str "Read " (str/join ", " keys) " under :assistant in config.edn as the provider \"anthropic\". "
-                           "Move them into :providers, as the settings file shows.")
-    :old-key          (str "Ignored " (last path) " under " (first path)
-                           " in config.edn: with :providers, it belongs in a provider entry.")))
+    :old-name   (str "Ignored :assistant in config.edn. BareSpar's settings are under :spar now: "
+                     "rename the key, and move keys such as :model and :effort into a provider entry, "
+                     "as the settings file shows.")
+    :incomplete (str "Ignored the provider " (pr-str (last path)) " in config.edn: it needs :adapter and :model, "
+                     "and :url when its adapter has none.")))
 
 (defn same-entry?
   "Whether the provider entry `a` is the entry `b`, as a call carries it, numbers by value."
