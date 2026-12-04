@@ -267,11 +267,14 @@
         root)))
 
 (defn settings-text
-  "The settings the fake editor starts with: the settings file's text `text` without BareSpar's.
-  Text that is not a map of settings gives none."
-  [text]
+  "The settings the fake editor starts with, from the settings file's text `text`.
+  It keeps the file's settings except BareSpar's, and gives BareSpar the entry
+  `\"anthropic\"` at the fake API at `url`. Text that is not a map of settings gives only
+  that entry."
+  [text url]
   (let [data (try (edn/read-string (or text "")) (catch Exception _ nil))]
-    (if (map? data) (pr-str (dissoc data :spar :assistant)) "")))
+    (pr-str (assoc (if (map? data) (dissoc data :spar :assistant) {})
+                   :spar {:providers {"anthropic" {:url url}}}))))
 
 (defn -main
   "Starts the fake API and BareEdit on the project `folder`, prints the URL, and waits.
@@ -279,10 +282,9 @@
   [& [folder]]
   (let [[url stop-api] (fake-api replies)
         settings-file (str (fs/path (fs/create-temp-dir {:prefix "bareedit-fake-settings-"}) "config.edn"))
-        _ (spit settings-file (settings-text (config/read-file config/default-file)))
+        _ (spit settings-file (settings-text (config/read-file config/default-file) url))
         {:keys [url stopping stop]} (server/start! {:root (project folder)
                                                     :config-file settings-file
-                                                    :assistant-url url
                                                     :getenv {"ANTHROPIC_API_KEY" "fake"}})]
     (println "BareEdit with a fake model API:")
     (println url)

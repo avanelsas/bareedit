@@ -9,8 +9,7 @@
   - `:event!`, a function of an event's kind and its keys, which sends it to the page
   - `:resolve`, a function from a project path to its file, or `nil` outside the project
   - `:paths`, a function that lists the project's files
-  - `:getenv`, a function from an environment variable's name to its value
-  - `:api-url`, for tests, an address that replaces every provider's API, or `nil`"
+  - `:getenv`, a function from an environment variable's name to its value"
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.config :as config]
@@ -62,7 +61,7 @@
   "Starts the call `call` from the page in `ctx` with the request `built`, in `spar`'s state.
   The request `id` gets the reply. It is sent with the API key `key` and streamed as
   `stream`, and it is among the running calls, by `call`, until it ends."
-  [spar {:keys [page reply! event! api-url]} id call built key stream]
+  [spar {:keys [page reply! event!]} id call built key stream]
   (let [stop (promise)
         k [page call]
         {:keys [request asked]} built
@@ -71,7 +70,7 @@
     (swap! (:calls spar) assoc k #((deref stop)))
     (deliver stop (transport/start!
                    {:adapter  adapter
-                    :url      (or api-url (get-in request [:provider :url]))
+                    :url      (get-in request [:provider :url])
                     :key      key
                     :body     body
                     :schema   (:schema request)
