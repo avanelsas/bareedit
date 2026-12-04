@@ -13,6 +13,12 @@ the command's options and the keys may still change.
   plan asks for a path that ends with `.md`, and says the file must be Markdown for any
   other.
 
+### Removed
+
+- **`:assistant` is no longer read as BareSpar's settings.** A settings file that still
+  has it gets a warning to rename the key to `:spar`, and its old keys, such as `:model`
+  and `:effort`, go into a provider entry under `:providers`.
+
 ## [0.7.0] - 2026-12-02
 
 The assistants are BareSpar now, with their own folder, settings key and name, and they can

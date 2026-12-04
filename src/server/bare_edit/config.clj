@@ -26,8 +26,8 @@
                  (repeat {:valid? css-value? :must "a CSS colour, such as \"#c678dd\""}))})
 
 (def rules
-  "What the file may hold of the editor's own settings, as nested rules keyed like the file.
-  See [[check-map]] for the kinds of rule."
+  "What the file may hold, as nested rules keyed like the file.
+  `:spar` holds [[bare-edit.spar.config/rules]]. See [[check-map]] for the kinds of rule."
   {:theme {:keys {:preset      {:valid? presets
                                 :must   (str "one of " (str/join ", " (map pr-str (sort presets))))}
                   :ui-font-size (let [{:keys [min max]} p/ui-font-sizes]
@@ -45,7 +45,8 @@
    :files {:keys {:show {:valid? vector?
                          :must   "a vector of folders, such as [\"drafts\" \"./notes\"]"
                          :each   {:valid? #(some? (folders/rule %))
-                                  :must   "a folder in the project, such as \"drafts\" or \"./notes\""}}}}})
+                                  :must   "a folder in the project, such as \"drafts\" or \"./notes\""}}}}
+   :spar  {:keys spar/rules}})
 
 (def default-file
   "Where the file is: `~/.config/bareedit/config.edn`."
@@ -111,14 +112,15 @@
       (= ::unreadable data) (defaults [{:problem :not-edn}])
       (nil? data)           (defaults [])
       (not (map? data))     (defaults [{:problem :not-a-map}])
-      :else                 (let [{k :key spar-rules :rules :keys [leave-out] chosen :problems} (spar/source data)
-                                  {:keys [value problems]} (check-map (assoc rules k {:keys spar-rules})
-                                                                      (apply dissoc data leave-out) [])
-                                  settings (spar/settings (get value k {}) k)]
+      :else                 (let [retired (filter #(contains? data %) (keys spar/retired))
+                                  {:keys [value problems]} (check-map rules (apply dissoc data retired) [])
+                                  settings (spar/settings (get value :spar {}))]
                               {:config   (merge p/default-config (:theme value))
                                :files    (merge p/default-files (:files value))
                                :spar     (:value settings)
-                               :problems (-> chosen (into problems) (into (:problems settings)))}))))
+                               :problems (-> (mapv spar/retired retired)
+                                             (into problems)
+                                             (into (:problems settings)))}))))
 
 (defn- path-text
   "The keys of `path` as the file writes them, separated by spaces, with strings in quotes."

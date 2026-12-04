@@ -119,51 +119,21 @@
         (is (= [[:invalid [:spar :providers "anthropic" :options :effort]]] (map (juxt :problem :path) problems)))))))
 
 (deftest the-old-name
-  (testing ":assistant is read as :spar, with a problem that asks to rename it"
-    (let [{:keys [spar problems]} (config/check "{:assistant {:provider \"anthropic\" :never-send [\".env\"]}}")]
-      (is (= [".env"] (:never-send spar)))
+  (testing ":assistant is not read, and a problem asks to rename it"
+    (let [{:keys [spar problems]} (config/check "{:assistant {:never-send [\".env\"] :model \"x\"}}")]
+      (is (= (:never-send sp/default-settings) (:never-send spar)))
+      (is (= {"anthropic" anthropic} (:providers spar)))
       (is (= [{:owner :spar :problem :old-name}] problems))))
-  (testing "with :spar there too, :spar is read and :assistant is ignored"
+  (testing "with :spar there too, :spar is read, with the same problem"
     (let [{:keys [spar problems]} (config/check "{:spar {:never-send [\"a\"]} :assistant {:never-send [\"b\"]}}")]
       (is (= ["a"] (:never-send spar)))
-      (is (= [{:owner :spar :problem :old-name-ignored}] problems))))
-  (testing "the problems of the old name are in its own words"
-    (is (= ["Read :assistant in config.edn as :spar, BareSpar's settings. Rename the key to :spar, as the settings file shows."
-            "Ignored :assistant in config.edn: :spar is read instead."]
-           (map config/problem-text [{:owner :spar :problem :old-name} {:owner :spar :problem :old-name-ignored}])))))
-
-(deftest the-old-shape
-  (testing "the old keys, under :assistant, are read as the entry anthropic, and a problem says so"
-    (let [{:keys [spar problems]}
-          (config/check (str "{:assistant {:model \"claude-sonnet-5-5\" :effort \"medium\" :talk-limit 50000"
-                             " :cache-ttl \"5m\" :key-env \"MY_KEY\""
-                             " :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}"))
-          entry (get-in spar [:providers "anthropic"])]
-      (is (= {:model "claude-sonnet-5-5" :talk-limit 50000 :key-env "MY_KEY" :options {:effort "medium" :cache-ttl "5m"}}
-             (select-keys entry [:model :talk-limit :key-env :options])))
-      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (:prices entry)))))
-      (is (= [{:owner :spar :problem :old-name}
-              {:owner :spar :problem :old-shape :keys [:cache-ttl :effort :key-env :model :prices :talk-limit]}]
-             problems))))
-  (testing "with :providers, the old keys are not read, and each is a problem"
-    (let [{:keys [spar problems]} (config/check "{:assistant {:providers {} :model \"x\"}}")]
-      (is (= anthropic (get-in spar [:providers "anthropic"])))
-      (is (= [[:old-name nil] [:old-key [:assistant :model]]] (map (juxt :problem :path) problems)))))
-  (testing "under :spar, the old keys are not read: they are unknown keys"
+      (is (= [{:owner :spar :problem :old-name}] problems))))
+  (testing "an old key under :spar is an unknown key"
     (let [{:keys [spar problems]} (config/check "{:spar {:model \"x\"}}")]
       (is (= anthropic (get-in spar [:providers "anthropic"])))
       (is (= [[:unknown-key [:spar :model]]] (map (juxt :problem :path) problems))))))
 
 (deftest wrong-values-fall-back
-  (testing "a wrong old value, under :assistant, is left out"
-    (let [{:keys [spar problems]}
-          (config/check (str "{:assistant {:effort \"huge\" :talk-limit 10 :cache-ttl \"2h\""
-                             " :key-env \"sk-ant-x y\" :prices {\"m\" {:input -1}} :modle 1}}"))]
-      (is (= {"anthropic" anthropic} (:providers spar)))
-      (is (= [[:old-name nil]
-              [:invalid [:assistant :cache-ttl]] [:invalid [:assistant :effort]] [:invalid [:assistant :key-env]]
-              [:unknown-key [:assistant :modle]] [:invalid [:assistant :prices]] [:invalid [:assistant :talk-limit]]]
-             (map (juxt :problem :path) problems)))))
   (testing "an entry's options and prices are checked by the rules of its adapter"
     (let [{:keys [problems]}
           (config/check (str "{:spar {:providers {\"x\" {:adapter :anthropic :model \"m\""
@@ -199,10 +169,9 @@
   (are [problem text] (= text (config/problem-text problem))
     {:owner :spar :problem :incomplete :path [:spar :providers "a"]}
     "Ignored the provider \"a\" in config.edn: it needs :adapter and :model, and :url when its adapter has none."
-    {:owner :spar :problem :old-shape :keys [:effort :model]}
-    "Read :effort, :model under :assistant in config.edn as the provider \"anthropic\". Move them into :providers, as the settings file shows."
-    {:owner :spar :problem :old-key :path [:assistant :model]}
-    "Ignored :model under :assistant in config.edn: with :providers, it belongs in a provider entry."
+    {:owner :spar :problem :old-name}
+    (str "Ignored :assistant in config.edn. BareSpar's settings are under :spar now: rename the key, "
+         "and move keys such as :model and :effort into a provider entry, as the settings file shows.")
     {:problem :unknown-key :path [:spar :providers "x" :options :tone]}
     "Ignored the unknown key :tone under :spar :providers \"x\" :options in config.edn."))
 
