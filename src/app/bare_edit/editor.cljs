@@ -625,6 +625,10 @@
   [language]
   #js [plain-layer language (closeBrackets)])
 
+(def ^:private spelling
+  "Lets the browser check the spelling of the text."
+  (.of (.-contentAttributes EditorView) #js {:spellcheck "true"}))
+
 (def language-extensions
   "The extensions of each language, see [[bare-edit.model/language-of]].
   Nothing reformats while typing. A structural command tidies the lines it changed, see
@@ -634,12 +638,12 @@
                     comment-tokens
                     (close-brackets/extension)
                     (sel-history/extension)]
-   :markdown   (standard-editing (markdown))
+   :markdown   #js [(standard-editing (markdown)) spelling]
    :html       (standard-editing (html))
    :css        (standard-editing (css))
    :json       (standard-editing (json))
    :javascript (standard-editing (javascript #js {:jsx true}))
-   :text       #js [plain-layer]})
+   :text       #js [plain-layer spelling]})
 
 (def ^:private language-slot
   "The `Compartment` that holds a state's [[language-extensions]], so they can be swapped."
