@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Spelling check in Markdown and text files.** The browser underlines words it does not
+  know, and a right click shows its suggestions. Code files are not checked.
+
 ## [0.9.0] - 2026-12-04
 
 BareSpar's coding chat can send the callers of the code you ask about, and each Clojure
