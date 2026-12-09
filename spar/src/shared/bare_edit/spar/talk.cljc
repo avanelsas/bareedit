@@ -7,7 +7,9 @@
     `:read/op` is `:read`, `:forget`, or `:callers` with no path
   - `:talk`, the turns, `{:t :turn/role :turn/call :turn/text}`, with `:turn/move` for the
     assistant, and `:turn/scope` for the developer in a session about code
-  - `:notes`, `{:t :kind}` and the values the kind names
+  - `:notes`, `{:t :kind}` and the values the kind names, with plain keys: a note is a
+    message to the developer, and its keys are the arguments of its sentence in
+    [[bare-edit.spar.notes/text]], as an event's are
   - `:calls`, `{:t :call/id :call/recipe :call/version :call/document :call/files :call/from
     :call/provider}`, where `:call/from` is the first talk call whose turns it sent, and the
     keys its kind adds, such as a review's `:call/scope`
