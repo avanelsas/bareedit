@@ -272,7 +272,7 @@
         req (d/request-of c :spar/call)
         a (d/session c)]
     (testing "a thread starts about the function, at Direction, and a note says so"
-      (is (= "merge-settings" (get-in a [:threads 0 :scope :name])))
+      (is (= "merge-settings" (get-in a [:threads 0 :thread/scope :name])))
       (is (some #(= {:kind :new-thread :name "merge-settings" :path s/settings-path} (dissoc % :t)) (:notes a))))
     (testing "the call sends the form with its lines, the level, and the file as the view holds it"
       (is (= [:coding :talk] [(:assistant req) (:recipe req)]))
@@ -297,7 +297,7 @@
         (is (= :shape (threads/level a 1)))))
     (testing "a question about another function starts a new thread, at Direction"
       (let [c2 (d/run (d/at c "(slurp path)") [:spar/send "And this one?"])]
-        (is (= "load-settings" (:name (:scope (threads/current (d/session c2))))))
+        (is (= "load-settings" (:name (:thread/scope (threads/current (d/session c2))))))
         (is (= "Direction" (get-in (d/request-of c2 :spar/call) [:parts :level])))))
     (testing "new starts a new thread in the same place"
       (let [a (d/session (d/run c [:spar/send "new"]))]

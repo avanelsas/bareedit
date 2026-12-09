@@ -76,7 +76,7 @@
         a (d/session c)
         req (d/request-of c :spar/call)]
     (testing "a thread starts on the point, at Direction, and asks the model for help with it"
-      (is (= 1 (:point (threads/current a))))
+      (is (= 1 (:thread/point (threads/current a))))
       (is (= "Direction" (get-in req [:parts :level])))
       (is (= "merge-settings" (get-in req [:parts :focus :name])))
       (is (= "Help me with point 1: Two things in one." (get-in req [:parts :text]))))
@@ -84,7 +84,7 @@
       (is (= {:name "merge-settings" :path s/settings-path} (:call/scope-of (first (:calls a)))))))
   (testing "with the cursor in another function, the thread is still about the point's code"
     (let [c (d/run (d/at (s/reviewed) "(slurp path)") [:spar/send "advice 1"])]
-      (is (= "merge-settings" (:name (:scope (threads/current (d/session c))))))
+      (is (= "merge-settings" (:name (:thread/scope (threads/current (d/session c))))))
       (is (= "(merge defaults user)" (get-in (d/request-of c :spar/call) [:parts :focus :text])))))
   (testing "an unknown point, or one whose file is closed, is a note"
     (is (= {:kind :not-answered :id 9 :reason :unknown} (d/last-note (d/run (s/reviewed) [:spar/send "advice 9"]))))

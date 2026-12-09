@@ -1,7 +1,9 @@
 (ns bare-edit.spar.threads
   "The threads of a coding session and their levels, as pure functions of the session.
   A thread is a run of chat turns about one scope, at a level from Direction to Code. It
-  is known by the file and the var its scope defines, or by its range when it names none."
+  is known by the file and the var its scope defines, or by its range when it names none.
+  A thread is `{:t :thread/id :thread/scope}`, with `:thread/point` when it was started for
+  advice on a point, and a change of its level is `{:t :level/thread :level/to}`."
   (:require [clojure.string :as str]))
 
 (def levels
@@ -47,8 +49,13 @@
 (defn level
   "The level of the thread `thread-id` in the session `a`: its latest change, or `:direction`."
   [a thread-id]
-  (or (:level (last (filter #(= thread-id (:thread %)) (:levels a))))
+  (or (:level/to (last (filter #(= thread-id (:level/thread %)) (:levels a))))
       :direction))
+
+(defn current-level
+  "The level of the current thread of the session `a`, or `:direction` when there is none."
+  [a]
+  (level a (:thread/id (current a))))
 
 (defn same?
   "Whether the scope `scope` is about what the scope `thread-scope` is about.

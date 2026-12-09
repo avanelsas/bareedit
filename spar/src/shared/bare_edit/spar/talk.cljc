@@ -23,6 +23,7 @@
     principles are as the model gave them
   - `:runs`, `{:t :run/suggestion :run/ns :run/path :run/repl :run/thread}`, an experiment
     that runs, and `:evaluations`, see [[evaluation]]
+  - `:threads` and `:levels`, see [[bare-edit.spar.threads]]
 
   The running call, the cut, the files read, the usage and the latest review are computed,
   never stored."
