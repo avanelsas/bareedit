@@ -111,6 +111,19 @@
       (is (= :rejected (:decision/answer (talk/decision-of twice 1))))
       (is (= 2 (count (:decisions twice)))))))
 
+(deftest an-evaluation
+  (let [long (apply str (repeat (inc talk/result-limit) "x"))
+        e {:repl :clj :path "a.clj" :text-hash 7 :form "(f)" :status :ok :value long :out "" :extra 1}
+        fact (talk/evaluation e 2 :sent)]
+    (testing "the editor's evaluation becomes a fact of the thread, from its source"
+      (is (= {:evaluation/repl :clj :evaluation/path "a.clj" :evaluation/text-hash 7
+              :evaluation/form "(f)" :evaluation/status :ok :evaluation/out ""
+              :evaluation/thread 2 :evaluation/source :sent}
+             (dissoc fact :evaluation/value))))
+    (testing "its value is cut, and keys it does not keep are left out"
+      (is (= (talk/cut long) (:evaluation/value fact)))
+      (is (not (contains? fact :evaluation/err))))))
+
 (deftest suggestions-of-a-move
   (testing "the suggestions of a call's move, and the id of the next suggestion"
     (is (= [2] (talk/move-suggestions session 3)))

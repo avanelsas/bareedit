@@ -36,13 +36,14 @@
   "The run of the session `a` that the evaluation `e` is the result of, or `nil`."
   [a e]
   (when-let [id (:experiment e)]
-    (some #(when (= id (:suggestion %)) %) (:runs a))))
+    (some #(when (= id (:run/suggestion %)) %) (:runs a))))
 
 (defn runs-going
   "The runs of the session `a` whose result has not come back."
   [a]
-  (let [stopped (set (keep #(when (= :experiment (:source %)) (:suggestion %)) (:evaluations a)))]
-    (remove #(stopped (:suggestion %)) (:runs a))))
+  (let [stopped (set (keep #(when (= :experiment (:evaluation/source %)) (:evaluation/suggestion %))
+                           (:evaluations a)))]
+    (remove #(stopped (:run/suggestion %)) (:runs a))))
 
 (defn evaluation-ended
   "Returns the session `a` after the evaluation `e`, or `nil`, ended.
@@ -54,20 +55,10 @@
     (cond
       run
       (-> a
-          (add-fact :evaluations {:id        (inc (count (:evaluations a)))
-                                  :thread    (:thread run)
-                                  :source    :experiment
-                                  :suggestion (:suggestion run)
-                                  :repl      (:repl e)
-                                  :path      (:path run)
-                                  :text-hash (:text-hash e)
-                                  :form      (:form e)
-                                  :status    (:status e)
-                                  :value     (some-> (:value e) talk/cut)
-                                  :out       (some-> (:out e) talk/cut)
-                                  :err       (some-> (:err e) talk/cut)
-                                  :message   (:message e)})
-          (add-fact :notes {:kind :experiment-ran :id (:suggestion run) :status (:status e)}))
+          (add-fact :evaluations (assoc (talk/evaluation e (:run/thread run) :experiment)
+                                        :evaluation/suggestion (:run/suggestion run)
+                                        :evaluation/path (:run/path run)))
+          (add-fact :notes {:kind :experiment-ran :id (:run/suggestion run) :status (:status e)}))
 
       (and (assistants/levels? (:kind a)) (= :error (:status e)) (not (:experiment e)))
       (add-fact a :notes {:kind :offer-send})

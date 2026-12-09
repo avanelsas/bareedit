@@ -456,7 +456,7 @@
       (is (= {:op :spar/scratch-ns :path s/settings-path :text s/code :experiment id :repl :clj} req)))
     (testing "with the tab closed before the reply, the run keeps its REPL, so exit can remove it"
       (let [closed (d/run (assoc-in c3 [:view :open] {}) (d/reply-to req :ok scratch))]
-        (is (= :clj (:repl (last (:runs (d/session closed))))))))
+        (is (= :clj (:run/repl (last (:runs (d/session closed))))))))
     (let [c4 (d/run c3 (d/reply-to req :ok scratch))
           [[_ run-args]] (d/effects-of c4 :run)]
       (testing "the reply makes the namespace with a plain request, then runs the experiment in it as a run, with limits and a timeout"
@@ -464,12 +464,12 @@
         (is (= {:path s/settings-path :ns "bareedit.scratch.app.settings" :code "(merge-settings {:ruler 100} {})"
                 :limits {:length 50 :level 6} :timeout 30000 :experiment id}
                (dissoc run-args :text-hash)))
-        (is (= {:suggestion id :ns "bareedit.scratch.app.settings" :repl :clj}
-               (select-keys (last (:runs (d/session c4))) [:suggestion :ns :repl]))))))
+        (is (= {:run/suggestion id :run/ns "bareedit.scratch.app.settings" :run/repl :clj}
+               (select-keys (last (:runs (d/session c4))) [:run/suggestion :run/ns :run/repl]))))))
   (let [c (ran s/settings-path)]
     (testing "its result is an evaluation of the thread, sent with the next call"
-      (is (= {:source :experiment :status :ok :value "{:ruler 100}"}
-             (select-keys (last (:evaluations (d/session c))) [:source :status :value])))
+      (is (= {:evaluation/source :experiment :evaluation/status :ok :evaluation/value "{:ruler 100}"}
+             (select-keys (last (:evaluations (d/session c))) [:evaluation/source :evaluation/status :evaluation/value])))
       (is (= :experiment-ran (:kind (d/last-note c))))
       (is (= "{:ruler 100}" (:value (first (get-in (d/request-of (d/run c [:spar/send "So?"]) :spar/call)
                                                    [:parts :evaluations]))))))
@@ -481,7 +481,7 @@
            (:code (d/request-of (d/run (first (running s/settings-path)) exit-coding) :eval)))))
   (testing "the ClojureScript REPL keeps it, as it cannot remove one"
     (let [c (ran "src/app/settings.cljs")]
-      (is (= :cljs (:repl (last (:runs (d/session c))))))
+      (is (= :cljs (:run/repl (last (:runs (d/session c))))))
       (is (empty? (d/requests c)))
       (is (empty? (d/requests (d/run c exit-coding)))))))
 
@@ -505,8 +505,10 @@
     (let [c2 (d/run (assoc-in c [:view :last-evaluation] failed) [:spar/send "send"])
           e (first (:evaluations (d/session c2)))]
       (testing "send makes the latest evaluation one of the thread, and says what went"
-        (is (= {:thread 1 :source :sent :repl :clj :path s/settings-path :status :error}
-               (select-keys e [:thread :source :repl :path :status])))
+        (is (= {:evaluation/thread 1 :evaluation/source :sent :evaluation/repl :clj
+                :evaluation/path s/settings-path :evaluation/status :error}
+               (select-keys e [:evaluation/thread :evaluation/source :evaluation/repl :evaluation/path
+                               :evaluation/status])))
         (is (= :sent-result (:kind (d/last-note c2)))))
       (let [sent-with (fn [c] (first (get-in (d/request-of (d/run c [:spar/send "Why?"]) :spar/call) [:parts :evaluations])))]
         (testing "the thread's next call sends it, as older once its file changed, and as unknown with the file closed"
