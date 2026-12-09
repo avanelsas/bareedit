@@ -10,14 +10,10 @@
             [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
+            [clojure.set :as set]
             [clojure.string :as str]))
 
 ;; ── The rows of the transcript ─────────────────────────────────────────
-
-(defn- move-suggestions
-  "The ids of the suggestions that the move of the call `call-id` made in the session `a`."
-  [a call-id]
-  (vec (for [s (:suggestions a) :when (and (= call-id (:call s)) (= :move (:source s)))] (:id s))))
 
 (defn- cut-row
   "The row of the cut line in the session `a`, or `nil` when every turn is still sent."
@@ -61,12 +57,12 @@
                 (if (= :developer role)
                   {:row :said :t t :text text}
                   {:row :reply :t (get-in calls-by-id [call :t] t) :order 1 :call call :move move :text text
-                   :suggestions (move-suggestions a call) :stopped? (boolean (stopped? call))
+                   :suggestions (talk/move-suggestions a call) :stopped? (boolean (stopped? call))
                    :via (via-text (calls-by-id call) (talk/reply-of a call))}))
               (when (and running (= :talk (:call/recipe running)))
                 (let [{:keys [move text follows?]} (get-in a [:scratch (:call/id running)])]
                   [{:row :reply :t (:t running) :order 1 :call (:call/id running) :move move :text (or text "")
-                    :suggestions (move-suggestions a (:call/id running))
+                    :suggestions (talk/move-suggestions a (:call/id running))
                     :streaming? true :follows? (boolean follows?) :via (via-text running nil)}]))
               (for [call (:calls a)
                     :when (talk/points? (:call/recipe call))
@@ -151,7 +147,7 @@
   "The line of the suggestion `s` in the session `a`, with its change under it.
   Long text is folded unless `unfolded?`. An experiment shows what it finds out, and its
   code only in the [[experiment-dialog]]."
-  [a {:keys [id op section file find text why] :as s} unfolded?]
+  [a {:suggestion/keys [id op section path find text why principle] :as s} unfolded?]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
         [new new-cut?] (when (#{:add :replace} op) (folded-text "new" text unfolded?))]
@@ -159,8 +155,8 @@
      [:div {:class "suggestion-head"}
       [:span {:class "id" :title "Show it in the document" :on-click [:spar/goto id]}
        (str "#" id)]
-      [:span (str (op-words op) " " (or section file))]
-      (when-let [p (:principle s)] [:span {:class "principle"} p])
+      [:span (str (op-words op) " " (or section path))]
+      (when principle [:span {:class "principle"} principle])
       [:span {:class "fill"}]
       [:span {:class "answer"} (get answer-words [op status]
                                     (if (= :pending status) "(yes/no)" (status-words status)))]]
@@ -184,11 +180,11 @@
   The experiment is a suggestion of the session in BareSpar's value `spar`. `answer` is
   the event its choice is added to: `:run`, or `:cancel`, also on Escape or a click outside."
   [spar id answer]
-  (let [{:keys [file text why warnings]} (talk/suggestion (:session spar) id)]
+  (let [{:suggestion/keys [path text why warnings]} (talk/suggestion (:session spar) id)]
     [:x-modal {:open true :label (str "Run experiment #" id) :size "xl" :on-x-modal-dismiss (conj answer :cancel)}
      [:div {:slot "header"} (str "Run experiment #" id)]
      [:p why]
-     [:p (str "It runs in a scratch namespace made from " file ", its own in Clojure. "
+     [:p (str "It runs in a scratch namespace made from " path ", its own in Clojure. "
               "Read it before you run it.")]
      [:x-code {:language "clojure" :line-numbers true :wrap true :code (str text)}]
      (when (seq warnings)
@@ -258,7 +254,7 @@
   `unfolded` are the pane's open folds, and `highlight` colours the points' text."
   [a unfolded highlight {:keys [ids checks principles running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
-        by-id (into {} (map (juxt :id identity)) (:suggestions a))
+        by-id (into {} (map (juxt :suggestion/id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
     [:div {:class "points"}
      [:div {:class "points-head"} [:span title] [:span {:class "fill"}]
@@ -266,8 +262,8 @@
      (for [id ids
            :let [s (by-id id)]]
        [:div {:class "point"}
-        [:div {:class "move"} (str/upper-case (str (:why s)))]
-        (markdown-view highlight :div "text" (str (:point s)))
+        [:div {:class "move"} (str/upper-case (str (:suggestion/why s)))]
+        (markdown-view highlight :div "text" (str (:suggestion/point s)))
         (suggestion-view a s (contains? unfolded id))])
      (cond
        running? (waiting-view (:recipe r))
@@ -367,6 +363,10 @@
            {:key "ArrowUp" :empty? true :event [:spar/recall]}]
     (talk/running a) (conj {:key "Escape" :event [:spar/stop]})))
 
+(def ^:private awaited-keys
+  "The keys of the suggestion the pane waits for an answer to, each with its key there."
+  {:suggestion/id :id :suggestion/op :op :suggestion/section :section :suggestion/path :file})
+
 (defn awaiting
   "What the session `a` waits for the developer to answer, or `nil`.
   In this order: `{:kind :exit :count n}`, the question at exit, `{:kind :suggestion :id
@@ -377,13 +377,13 @@
         pending (talk/pending a)
         points-call (talk/latest-points a)
         open-points (when (and points-call (talk/reply-of a (:call/id points-call)))
-                      (for [{s :suggestion} pending :when (= (:call/id points-call) (:call s))] (:id s)))]
+                      (for [{s :suggestion} pending :when (= (:call/id points-call) (:suggestion/call s))] (:suggestion/id s)))]
     (cond
       exit-question?     {:kind :exit :count (count pending)}
-      latest             (merge {:kind :suggestion}
-                                (select-keys (talk/suggestion a latest)
-                                             [:id :op :section :file]))
-      (seq open-points)  {:kind (if (every? #(= :point (:op (talk/suggestion a %)))
+      latest             (let [s (talk/suggestion a latest)]
+                           (assoc (set/rename-keys (select-keys s (keys awaited-keys)) awaited-keys)
+                                  :kind :suggestion))
+      (seq open-points)  {:kind (if (every? #(= :point (:suggestion/op (talk/suggestion a %)))
                                            open-points)
                                    :code-points
                                    :points)

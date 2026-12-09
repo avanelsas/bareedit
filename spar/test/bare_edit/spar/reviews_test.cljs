@@ -22,12 +22,12 @@
           a (d/session c2)
           sugg (last (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
-        (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :source :why :point) sugg)))
+        (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :suggestion/source :suggestion/why :suggestion/point) sugg)))
         (is (= {:call (:call req) :checks [{:check "The problem is stable" :holds false}]}
                (select-keys (talk/latest-review a) [:call :checks])))
-        (is (= [(:id sugg)] (talk/points-of a (:call req)))))
+        (is (= [(:suggestion/id sugg)] (talk/points-of a (:call req)))))
       (testing "yes all accepts the review's pending points"
-        (is (= {:kind :accepted :ids [(:id sugg)]} (d/last-note (d/run c2 [:spar/send "yes all"]))))))))
+        (is (= {:kind :accepted :ids [(:suggestion/id sugg)]} (d/last-note (d/run c2 [:spar/send "yes all"]))))))))
 
 (deftest a-review-of-the-changes
   (let [c (d/run (s/accepted) (s/command :spar/review-document))
@@ -53,8 +53,8 @@
       (is (= "merge-settings" (get-in req [:parts :focus :name])))
       (is (= {:kind :reviewing :lens :principles :name "merge-settings" :path s/settings-path} (d/last-note c))))
     (testing "its points are places in the code, with no edit"
-      (is (= [:point :point] (map :op points)))
-      (is (= "(merge defaults user)" (apply subs s/code (:at (first points))))))))
+      (is (= [:point :point] (map :suggestion/op points)))
+      (is (= "(merge defaults user)" (apply subs s/code (:suggestion/at (first points))))))))
 
 (deftest lenses-and-scopes
   (let [review (fn [typed] (d/request-of (d/run (s/coding) [:spar/send typed]) :spar/call))]
@@ -145,8 +145,8 @@
                                     :text "Two."}))
           [p1 p2] (:suggestions (d/session c2))]
       (testing "each point is placed in the file it names, open or not"
-        (is (= [s/settings-path other-path] [(:file p1) (:file p2)]))
-        (is (= "(inc x)" (apply subs other (:at p2)))))
+        (is (= [s/settings-path other-path] [(:suggestion/path p1) (:suggestion/path p2)]))
+        (is (= "(inc x)" (apply subs other (:suggestion/at p2)))))
       (testing "a file that opens later is followed from what the review saw"
         (let [text (str ";; new\n" other)
               [m] (session/marks (d/session (d/opened c2 other-path text)) other-path)]
@@ -167,5 +167,6 @@
           [old new] (:suggestions a)
           marks (session/marks a other-path)]
       (is (= [:stale :pending] (map #(:status (talk/suggestion-status a %)) [old new])))
+      (is (= {:by :disk} (talk/why-not-pending (talk/suggestion-status a old))))
       (is (= 1 (count marks)))
       (is (= "(inc x)" (subs newer (:from (first marks)) (:to (first marks))))))))

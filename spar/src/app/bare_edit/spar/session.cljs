@@ -9,7 +9,8 @@
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
-            [bare-edit.spar.talk :as talk]))
+            [bare-edit.spar.talk :as talk]
+            [clojure.set :as set]))
 
 (defn start
   "A new session of the assistant `kind`, on the document `path` whose text is `text` now.
@@ -78,7 +79,7 @@
   The session follows its document. Open suggestions in renamed code stay with the old
   name, and a note says so."
   [a from to]
-  (let [open (seq (filter #(= from (:file (:suggestion %))) (talk/pending a)))]
+  (let [open (seq (filter #(= from (:suggestion/path (:suggestion %))) (talk/pending a)))]
     (cond-> a
       (= from (:path a)) (assoc :path to)
       open               (add-fact :notes {:kind :renamed-away :from from :to to}))))
@@ -98,7 +99,7 @@
             (let [now (text-in a open file)]
               (if (or (nil? now) (contains? (:seen a) file))
                 a
-                (let [text-of (fn [sugg] (get-in (talk/call-of a (:call sugg)) [:call/code file]))
+                (let [text-of (fn [sugg] (get-in (talk/call-of a (:suggestion/call sugg)) [:call/code file]))
                       ;; by when the points arrived: a closed file's disk edits change no version
                       base (text-of (last (sort-by :t suggs)))
                       edit (when base (anchors/edit-between base now))
@@ -106,12 +107,13 @@
                       a (cond-> (assoc-in a [:seen file] now)
                           edit (add-fact :changes {:change/path file :change/version version :change/by :disk
                                                    :change/edits [edit]}))]
-                  (reduce (fn [a sugg] (add-fact a :lost {:suggestion (:id sugg) :version version}))
+                  (reduce (fn [a sugg] (add-fact a :lost {:lost/suggestion (:suggestion/id sugg) :lost/version version}))
                           a
                           (filter #(not= base (text-of %)) suggs))))))
           a
-          (group-by :file (filter #(and (string? (:file %)) (not (contains? (:seen a) (:file %))))
-                                  (:suggestions a)))))
+          (group-by :suggestion/path (filter #(let [path (:suggestion/path %)]
+                                                (and (string? path) (not (contains? (:seen a) path))))
+                                             (:suggestions a)))))
 
 (defn observed
   "Returns the session `a` with the latest edit to each file it watches as a change.
@@ -142,6 +144,10 @@
         (update :scratch dissoc (:call/id call)))
     a))
 
+(def ^:private marked-keys
+  "The keys of a suggestion that its mark in a file shows, each with its key there."
+  {:suggestion/id :id :suggestion/op :op :suggestion/text :text})
+
 (defn marks
   "What the file `path` shows of each open suggestion of the session `a`, as data.
   `path` is a project path or `:document`. Each mark is `{:id :op :text :status :from :to}`
@@ -150,14 +156,15 @@
   experiments show nothing."
   [a path]
   (vec (for [sugg (:suggestions a)
-             :when (and (= path (:file sugg)) (not= :run (:op sugg)))
+             :when (and (= path (:suggestion/path sugg)) (not= :run (:suggestion/op sugg)))
              :let [st (talk/suggestion-status a sugg)
                    status (:status st)]
              :when (and (#{:pending :conflicting :stale} status) (not (:lost st)))
              :let [[from to] (if (= :stale status)
                                (let [p (anchors/point-now sugg (talk/changes-of a path))] [p p])
                                (:range (talk/anchor-of a sugg)))]]
-         (cond-> (assoc (select-keys sugg [:id :op :text]) :status status :from from :to to)
+         (cond-> (assoc (set/rename-keys (select-keys sugg (keys marked-keys)) marked-keys)
+                        :status status :from from :to to)
            (not= :pending status)
-           (assoc :why (notes/text (merge {:kind :not-answered :id (:id sugg) :reason status}
-                                          (select-keys st [:by :with]))))))))
+           (assoc :why (notes/text (merge {:kind :not-answered :id (:suggestion/id sugg) :reason status}
+                                          (talk/why-not-pending st))))))))

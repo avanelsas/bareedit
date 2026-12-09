@@ -184,18 +184,17 @@
         (#(reduce remove-scratch % (session/runs-going a)))
         end)))
 
-(defn- move-suggestion
-  "The id of the suggestion that the move of the call `call-id` made in the session `a`, or `nil`."
-  [a call-id]
-  (:id (first (filter #(and (= call-id (:call %)) (= :move (:source %))) (:suggestions a)))))
-
 ;; ── Talk ───────────────────────────────────────────────────────────────
+
+(def ^:private sent-keys
+  "The keys of a suggestion that a call sends to the model, each with its key there."
+  {:suggestion/id :id :suggestion/op :op :suggestion/section :section :suggestion/text :text})
 
 (defn- pending-part
   "The pending suggestions of the session `a`, short, as a call sends them."
   [a]
-  (vec (for [{:keys [suggestion]} (talk/pending a)]
-         (select-keys suggestion [:id :op :section :text]))))
+  (vec (for [{s :suggestion} (talk/pending a)]
+         (set/rename-keys (select-keys s (keys sent-keys)) sent-keys))))
 
 (defn- provider-now
   "The provider entry that calls go to now, from BareSpar's value `spar`, or `nil`."
@@ -592,7 +591,7 @@
   [{spar :spar v :view :as r} id]
   (let [a (:session spar)
         sugg (talk/suggestion a id)
-        file (:file sugg)
+        file (:suggestion/path sugg)
         open (get-in v [:open file])
         [from to] (or (:range (talk/anchor-of a sugg))
                       (some-> (anchors/point-now sugg (talk/changes-of a file)) (#(vector % %))))]
@@ -609,7 +608,7 @@
             ;; the selection shows the point, and the scope says what the thread is about
             (effect [:select file from to])
             (new-thread scope {:point id})
-            (say (str "Help me with point " id ": " (:point sugg)) scope))))))
+            (say (str "Help me with point " id ": " (:suggestion/point sugg)) scope))))))
 
 (defn- refusal
   "Why a command of the session cannot run now, in BareSpar's value `spar`, as a sentence, or `nil`.
@@ -749,26 +748,35 @@
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 
+(def ^:private suggested-keys
+  "The keys of an edit as the model suggests it, each with its key in the suggestion fact."
+  {:section :suggestion/section :find :suggestion/find :text :suggestion/text
+   :principle :suggestion/principle :why :suggestion/why :point :suggestion/point})
+
 (defn- add-suggestion
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
-  `extra` holds more keys, a point's `:why` and `:point`. It is placed against what the
-  call sent. One that cannot be placed is kept without `:at`, and a note says why."
-  [{spar :spar :as r} call value extra]
+  `value` is `{:op :section :find :text :principle :path}`, and a point's has `:why` and
+  `:point`. It is placed against what the call sent. One that cannot be placed is kept
+  without `:suggestion/at`, and a note says why."
+  [{spar :spar :as r} call value]
   (let [code (:call/code call)
         path (when code (or (:path value) (first (keys code))))
         text (get code path)
-        sugg (assoc (merge (select-keys value [:section :find :text]) (when-let [p (:principle value)] {:principle p}) extra)
-                    :id (inc (count (:suggestions (:session spar))))
-                    :call (:call/id call) :source (get-in talk/roles [(:call/recipe call) :source]) :op (keyword (:op value))
-                    :file (if code path :document)
-                    :version (:call/version call))
+        given (into {} (remove (comp nil? val)) (select-keys value (keys suggested-keys)))
+        sugg (assoc (set/rename-keys given suggested-keys)
+                    :suggestion/id (talk/next-suggestion-id (:session spar))
+                    :suggestion/call (:call/id call)
+                    :suggestion/source (get-in talk/roles [(:call/recipe call) :source])
+                    :suggestion/op (keyword (:op value))
+                    :suggestion/path (if code path :document)
+                    :suggestion/version (:call/version call))
         placed (cond
                  (and (nil? code) (:call/document call)) (anchors/place (:call/document call) sugg)
                  (some-> (:call/level call) (not= :code)) {:problem {:reason :not-at-code :count 0}}
                  (nil? text)  {:problem {:reason :no-file :count 0}}
                  :else        (anchors/place-in text (or (:call/range call) [0 (count text)]) sugg))]
-    (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
-      (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find])
+    (cond-> (add r :suggestions (assoc sugg :suggestion/at (:at placed)))
+      (:problem placed) (note :unplaced (merge (select-keys value [:section :find])
                                                         (when code {:path path})
                                                         (:problem placed))))))
 
@@ -819,11 +827,11 @@
       (note r :experiment-defines {:name defined :level (:call/level call)})
 
       :else
-      (add r :suggestions {:id (inc (count (:suggestions (:session spar))))
-                           :call (:call/id call) :source :move :op :run
-                           :file (:call/scope-path call) :text (str code) :why why
-                           :warnings (warnings code)
-                           :version (:call/version call)}))))
+      (add r :suggestions {:suggestion/id (talk/next-suggestion-id (:session spar))
+                           :suggestion/call (:call/id call) :suggestion/source :move :suggestion/op :run
+                           :suggestion/path (:call/scope-path call) :suggestion/text (str code)
+                           :suggestion/why why :suggestion/warnings (warnings code)
+                           :suggestion/version (:call/version call)}))))
 
 (defn- on-call
   "Returns the result `r` after `f` ran with the session's call that `event` names, if any."
@@ -849,14 +857,15 @@
 (defmethod on-event :spar/suggestion [r event]
   (on-call r event #(if (contains? (:suggestion event) :code)
                       (add-experiment %1 %2 (:suggestion event))
-                      (add-suggestion %1 %2 (:suggestion event) nil))))
+                      (add-suggestion %1 %2 (:suggestion event)))))
 
 (defn- add-point
   "Returns the result `r` with `point`, a suggestion of the call `call`.
   A document's point is `{:why :point :edit}`, and one of code `{:why :point :find}`, with
   `:path` for a review of changes."
   [r call {:keys [edit find path] :as point}]
-  (add-suggestion r call (or edit {:op "point" :find find :text "" :path path}) (select-keys point [:why :point])))
+  (add-suggestion r call (merge (or edit {:op "point" :find find :text "" :path path})
+                               (select-keys point [:why :point]))))
 
 (defmethod on-event :spar/point [r event]
   (on-call r event #(add-point %1 %2 (:point event))))
@@ -878,16 +887,16 @@
   (let [id (:call/id call)
         proposed (or (:suggestion value) (:experiment value))
         r (cond-> r
-            (and proposed (nil? (move-suggestion (:session (:spar r)) id)))
+            (and proposed (empty? (talk/move-suggestions (:session (:spar r)) id)))
             (#(if (contains? proposed :code)
                 (add-experiment % call proposed)
-                (add-suggestion % call proposed nil))))
+                (add-suggestion % call proposed))))
         a (:session (:spar r))
         sc (get-in a [:scratch id])]
     (add r :talk {:role :assistant :call id
                   :move (some-> (or (:move value) (:move sc)) keyword)
                   :text (or (:text value) (:text sc) "")
-                  :suggestion (move-suggestion a id)})))
+                  :suggestion (first (talk/move-suggestions a id))})))
 
 (defn- reviewed
   "Returns the result `r` after the review call `call` ended with `value`.
@@ -975,7 +984,7 @@
       (#{:accepted :rejected} reason)       {:id id :reason reason}
       (= :pending reason)                   nil
       (= :rejected verdict)                 nil
-      :else                                 (merge {:id id :reason reason} (select-keys st [:by :with])))))
+      :else                                 (merge {:id id :reason reason} (talk/why-not-pending st)))))
 
 (def experiment-limits
   "How much of an experiment's value is printed, and how long it may run, in milliseconds."
@@ -985,24 +994,25 @@
   "Returns the result `r` with the experiment `sugg` accepted, and run.
   It runs in its file's scratch namespace. Without the file in a tab, a note says so."
   [{spar :spar v :view :as r} sugg]
-  (let [file (:file sugg)
+  (let [id (:suggestion/id sugg)
+        file (:suggestion/path sugg)
         text (get-in v [:open file :text])
         version (talk/version (:session spar))]
     (if-not text
       (note r :closed {:path file :for :run})
       (-> r
-          (add :decisions {:suggestion (:id sugg) :decision :accepted :version version})
-          (note :running-experiment {:id (:id sugg)})
-          (send :spar/scratch-ns {:path file :text text :experiment (:id sugg)
+          (add :decisions (talk/decision id :accepted version))
+          (note :running-experiment {:id id})
+          (send :spar/scratch-ns {:path file :text text :experiment id
                                   :repl (get-in v [:open file :repl])})))))
 
 (defn- confirm-experiment
   "Returns the result `r` with a question that shows the code of the experiment `sugg`.
   It runs only on `:run`, see [[run-experiment]]. Without its file in a tab, a note says so."
   [{v :view :as r} sugg]
-  (if (get-in v [:open (:file sugg)])
-    (effect r [:ask {:kind :spar/experiment :experiment (:id sugg)}])
-    (note r :closed {:path (:file sugg) :for :run})))
+  (if (get-in v [:open (:suggestion/path sugg)])
+    (effect r [:ask {:kind :spar/experiment :experiment (:suggestion/id sugg)}])
+    (note r :closed {:path (:suggestion/path sugg) :for :run})))
 
 (defmethod answer :spar/experiment [{spar :spar :as r} {:keys [experiment]} choice]
   (let [a (:session spar)
@@ -1026,11 +1036,11 @@
         (-> r
             ;; the scratch namespace first, then the experiment in it, in the same session
             (send :eval {:path path :ns nil :line 1 :code form})
-            (effect [:run {:path path :ns ns :code (:text sugg)
+            (effect [:run {:path path :ns ns :code (:suggestion/text sugg)
                            :limits (select-keys experiment-limits [:length :level])
                            :timeout (:timeout experiment-limits)
-                           :text-hash text-hash :experiment (:id sugg)}])
-            (add :runs {:suggestion (:id sugg) :ns ns :path path :repl (:repl req)
+                           :text-hash text-hash :experiment (:suggestion/id sugg)}])
+            (add :runs {:suggestion (:suggestion/id sugg) :ns ns :path path :repl (:repl req)
                         :thread (:id (threads/current a))}))))))
 
 (defn- accept-in
@@ -1049,7 +1059,7 @@
                 (with-written-text path text)
                 (change-session assoc-in [:seen file] text)
                 (add :changes {:change/path file :change/version version :change/by ids :change/edits edits}))]
-      (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
+      (cond-> (reduce #(add %1 :decisions (talk/decision %2 :accepted version)) r ids)
         (seq ids)     (note :accepted {:ids ids})
         (seq skipped) (note :skipped {:ids skipped})))
     (note r :closed {:path (if (= :document file) (:path (:session spar)) file) :for :accept})))
@@ -1060,7 +1070,7 @@
   [r ready]
   (reduce (fn [r [path in-file]] (accept-in r path in-file))
           r
-          (sort-by (comp str key) (group-by (comp :file :suggestion) ready))))
+          (sort-by (comp str key) (group-by (comp :suggestion/path :suggestion) ready))))
 
 (defn- reject
   "Returns the result `r` with the suggestions `ids` rejected, and a note.
@@ -1068,9 +1078,9 @@
   [{spar :spar :as r} ids]
   (let [a (:session spar)
         version (talk/version a)
-        point? (set (keep #(when (= :point (:op %)) (:id %)) (:suggestions a)))
+        point? (set (keep #(when (= :point (:suggestion/op %)) (:suggestion/id %)) (:suggestions a)))
         {points true edits false} (group-by (comp boolean point?) ids)]
-    (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :rejected :version version}) r ids)
+    (cond-> (reduce #(add %1 :decisions (talk/decision %2 :rejected version)) r ids)
       (seq edits)  (note :rejected {:ids (vec edits)})
       (seq points) (note :dismissed {:ids (vec points)}))))
 
@@ -1082,9 +1092,9 @@
     :latest  (if-let [call (talk/latest-points a)] (talk/points-of a (:call/id call)) :no-review)
     :stale   (let [stale (for [s (:suggestions a)
                                :when (= :stale (:status (talk/suggestion-status a s)))]
-                           (:id s))]
+                           (:suggestion/id s))]
                (if (seq stale) (vec stale) :none-stale))
-    :pending (mapv (comp :id :suggestion) (talk/pending a))
+    :pending (mapv (comp :suggestion/id :suggestion) (talk/pending a))
     ids))
 
 (defn- answered
@@ -1100,10 +1110,10 @@
       (let [checked (for [id ids
                           :let [sugg (talk/suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
-                      {:id id :suggestion sugg :status st :why (why-not id st (:op sugg) answer)})
+                      {:id id :suggestion sugg :status st :why (why-not id st (:suggestion/op sugg) answer)})
             ok (remove :why checked)
             accepted (if (= :accepted answer) ok [])
-            {runs true edits false} (group-by #(= :run (:op (:suggestion %))) accepted)]
+            {runs true edits false} (group-by #(= :run (:suggestion/op (:suggestion %))) accepted)]
         {:refused (vec (keep :why checked))
          :rejected (if (= :rejected answer) (mapv :id ok) [])
          :edits (vec (for [{:keys [suggestion status]} edits] {:suggestion suggestion :range (:range status)}))
@@ -1174,7 +1184,7 @@
       :more    (level-step r :more)
       :less    (level-step r :less)
       :new     (new-thread r (scope-now v))
-      :pending (note r :pending {:ids (mapv (comp :id :suggestion) (talk/pending a))})
+      :pending (note r :pending {:ids (mapv (comp :suggestion/id :suggestion) (talk/pending a))})
       :files   (note r :files {:paths reading})
       :callers (-> r (add :reads {:op :callers}) (note :callers-next {}))
       :request (if-let [call (:call (:last-sent a))]
@@ -1258,7 +1268,7 @@
   ;; where its start is now, also for a stale suggestion, as its chip in the file
   (let [a (:session spar)
         sugg (talk/suggestion a id)
-        path (:file sugg)
+        path (:suggestion/path sugg)
         from (some-> sugg (anchors/point-now (talk/changes-of a path)))
         text (session/text-in a (:open v) path)]
     (cond
@@ -1266,5 +1276,5 @@
       (= :document path) (effect r [:open (:path a) (when (and from text) (line-of text from))])
       (and from text)    (effect r [:open path (line-of text from)])
       ;; a file in no tab: its line in the text the suggestion's call saw, where it still is
-      :else              (let [seen (get-in (talk/call-of a (:call sugg)) [:call/code path])]
+      :else              (let [seen (get-in (talk/call-of a (:suggestion/call sugg)) [:call/code path])]
                            (effect r [:open path (if (and seen from) (line-of seen from) 1)])))))

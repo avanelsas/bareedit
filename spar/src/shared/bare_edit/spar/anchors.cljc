@@ -1,6 +1,6 @@
 (ns bare-edit.spar.anchors
   "Where the assistant's suggestions sit in a text, as pure functions of values.
-  A suggestion is placed once, against the text the model saw, as `:at`, and where it is
+  A suggestion is placed once, against the text the model saw, as `:suggestion/at`, and where it is
   now is computed from the changes since. A change is
   `{:change/path :change/version :change/by :change/edits}`: the path of the file it changed,
   or `:document` for the session's document, the version it makes, who made it, `:developer`,
@@ -39,10 +39,11 @@
   (count (re-find #"\n*$" s)))
 
 (defn place-in
-  "Where the suggestion `s`, with `:op` and `:find`, goes in the range `region` of `text`.
-  Returns `{:at [from to]}`, the code `:find` names, or the end of `region` for an add with
-  no `:find`, or `{:problem {:reason :not-found :count n}}` unless `:find` occurs once."
-  [text region {:keys [op find]}]
+  "Where the suggestion `s` goes in the range `region` of `text`, by its op and find.
+  Returns `{:at [from to]}`, the code that `:suggestion/find` names, or the end of `region`
+  for an add with no find, or `{:problem {:reason :not-found :count n}}` unless the find
+  occurs once."
+  [text region {:suggestion/keys [op find]}]
   (let [[from to] region]
    (if (and (= op :add) (str/blank? find))
     {:at [to to]}
@@ -53,11 +54,12 @@
         {:problem {:reason :not-found :count (count hits)}})))))
 
 (defn place
-  "Where the suggestion `s`, with `:section`, `:op` and `:find`, goes in `doc`.
-  Returns `{:at [from to]}`, the text `:find` names, or the end of the section's text for
-  an add with no `:find`. Returns `{:problem {:reason :count}}` when it cannot be placed:
-  `:no-section`, or `:not-found` with how often `:find` occurs in the section."
-  [doc {:keys [section op find]}]
+  "Where the suggestion `s` goes in `doc`, by its section, op and find.
+  Returns `{:at [from to]}`, the text that `:suggestion/find` names in `:suggestion/section`,
+  or the end of the section's text for an add with no find. Returns
+  `{:problem {:reason :count}}` when it cannot be placed: `:no-section`, or `:not-found` with
+  how often the find occurs in the section."
+  [doc {:suggestion/keys [section op find]}]
   (if-let [[from to] (section-range doc section)]
     (let [body (subs doc from to)]
       (if (and (= op :add) (str/blank? find))
@@ -138,13 +140,13 @@
 (defn changes-after
   "The changes of `changes` with a version after the suggestion `s` was made."
   [s changes]
-  (filter #(> (:change/version %) (:version s)) changes))
+  (filter #(> (:change/version %) (:suggestion/version s)) changes))
 
 (defn anchor-now
   "Where the suggestion `s` is now, after the session's `changes`.
   Returns `{:range r}`, `{:touched change}` for the first change that touched it, or
-  `{:unplaced true}` when `s` has no `:at`."
-  [{:keys [at] :as s} changes]
+  `{:unplaced true}` when `s` has no `:suggestion/at`."
+  [{:suggestion/keys [at] :as s} changes]
   (if (nil? at)
     {:unplaced true}
     (follow-changes {:range at} (changes-after s changes))))
@@ -162,9 +164,9 @@
       :else      (+ p delta))))
 
 (defn point-now
-  "Where the start of the suggestion `s` is now, after `changes`, or `nil` without `:at`.
+  "Where the start of the suggestion `s` is now, after `changes`, or `nil` without `:suggestion/at`.
   Unlike [[anchor-now]], it goes on through a change that touched it."
-  [{:keys [at version]} changes]
+  [{:suggestion/keys [at version]} changes]
   (when at
     (reduce (fn [p c] (point-after p (:change/edits c)))
             (first at)
@@ -185,24 +187,25 @@
   `now` is not needed with a `decision`. `earlier` are the suggestions its call made before
   it. A `:point` conflicts with nothing."
   [s decision now earlier]
-  (let [edit? #(not= :point (:op %))
-        clash (when (and (:at s) (edit? s))
-                (first (filter #(and (:at %) (edit? %) (overlap? (:at %) (:at s))) earlier)))]
+  (let [at :suggestion/at
+        edit? #(not= :point (:suggestion/op %))
+        clash (when (and (at s) (edit? s))
+                (first (filter #(and (at %) (edit? %) (overlap? (at %) (at s))) earlier)))]
     (cond
-      decision        {:status (:decision decision)}
+      decision        {:status (:decision/answer decision)}
       (:unplaced now) {:status :unplaced}
-      (:touched now)  {:status :stale :by (:change/by (:touched now)) :version (:change/version (:touched now))}
-      clash           {:status :conflicting :with (:id clash)}
+      (:touched now)  {:status :stale :change (:touched now)}
+      clash           {:status :conflicting :with (:suggestion/id clash)}
       :else           {:status :pending :range (:range now)})))
 
 (defn status
   "What the suggestion `s` is now, as a map with `:status` and its reason.
-  `decision` is the latest `{:decision}` on it, or `nil`, `changes` all the session's
+  `decision` is the latest decision on it, or `nil`, `changes` all the session's
   changes, and `earlier` the suggestions its call made before it. In this order:
 
   - `{:status :accepted}` or `{:status :rejected}` when there is a decision
-  - `{:status :unplaced}` when it has no `:at`
-  - `{:status :stale :by :version}` when a change touched it, naming that change
+  - `{:status :unplaced}` when it has no `:suggestion/at`
+  - `{:status :stale :change c}` when a change touched it, with that change
   - `{:status :conflicting :with id}` when it overlaps an earlier suggestion of its call
   - `{:status :pending :range r}` otherwise, with where it is now"
   [s decision changes earlier]
@@ -248,7 +251,7 @@
   An addition is joined as the `language` of `doc` writes it, Markdown by default."
   ([doc s r] (edit-for doc s r :markdown))
   ([doc s r language]
-   (let [{:keys [op text find]} s
+   (let [{:suggestion/keys [op text find]} s
          [from to] r]
      (case op
        :replace [from to text]
@@ -265,10 +268,10 @@
         step (fn [acc {:keys [suggestion range]}]
                (let [[_ last-to] (:last acc)]
                  (if (and last-to (< (first range) last-to))
-                   (update acc :skipped conj (:id suggestion))
+                   (update acc :skipped conj (:suggestion/id suggestion))
                    (-> acc
                        (update :edits conj (edit-for doc suggestion range language))
-                       (update :ids conj (:id suggestion))
+                       (update :ids conj (:suggestion/id suggestion))
                        (assoc :last range)))))]
     (dissoc (reduce step {:edits [] :ids [] :skipped []} ordered) :last))))
 
