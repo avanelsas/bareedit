@@ -7,6 +7,10 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-09
+
+Start can continue any Markdown file as an exploration, a spec or a plan.
+
 ### Changed
 
 - **Any Markdown file can be continued as an exploration, a spec or a plan.** When the open
@@ -275,7 +279,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.2
 [0.9.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.1
 [0.9.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.0
 [0.8.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.8.0
