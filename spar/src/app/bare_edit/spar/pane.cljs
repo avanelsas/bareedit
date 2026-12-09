@@ -67,17 +67,17 @@
               (for [call (:calls a)
                     :when (talk/points? (:call/recipe call))
                     :let [reply (talk/reply-of a (:call/id call))
-                          review (first (filter #(= (:call/id call) (:call %)) (:reviews a)))
+                          review (talk/review-of a (:call/id call))
                           whole (when (not= :changes (:call/scope call)) review)]
                     :when (not (:reply/error reply))]
                 {:row :points :t (:t call) :order 1 :call (:call/id call) :recipe (:call/recipe call)
                  :scope (:call/scope call) :files (:call/files call) :lens (:call/lens call)
                  :about (let [so (:call/scope-of call)]
                           (if (:changes so) "changes since the last commit" (threads/about-text so)))
-                 :since (count (filter #(< (get-in calls-by-id [(:call %) :t]) (:t call)) (:reviews a)))
+                 :since (count (filter #(< (get-in calls-by-id [(:review/call %) :t]) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:call/id call))
-                 :checks (when whole (documents/readiness (assistants/document (:kind a)) (:checks whole)))
-                 :principles (when whole (principles/scorecard (:principles whole)))
+                 :checks (when whole (documents/readiness (assistants/document (:kind a)) (:review/checks whole)))
+                 :principles (when whole (principles/scorecard (:review/principles whole)))
                  :running? (nil? reply) :stopped? (boolean (:reply/stopped reply)) :via (via-text call reply)
                  :latest? (= (:call/id call) (:call/id (talk/latest-points a)))})
               (for [n (:notes a)]

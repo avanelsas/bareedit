@@ -652,7 +652,7 @@
   (let [a (:session spar)
         latest (talk/latest-review a)
         scope (if latest scope :whole)
-        base (some->> latest :call (talk/call-of a) :call/document)
+        base (some->> latest :review/call (talk/call-of a) :call/document)
         doc (session/text-in a (:open v) :document)
         changes (when (and (= :changes scope) doc)
                   (diff/text base doc))]
@@ -902,10 +902,9 @@
   "Returns the result `r` after the review call `call` ended with `value`.
   Its points become suggestions, and the review a fact."
   [r call value]
-  (let [r (with-points r call value)
-        a (:session (:spar r))]
-    (add r :reviews {:id (inc (count (:reviews a))) :call (:call/id call)
-                     :checks (vec (:checks value)) :principles (vec (:principles value))})))
+  (add (with-points r call value)
+       :reviews {:review/call (:call/id call) :review/checks (vec (:checks value))
+                 :review/principles (vec (:principles value))}))
 
 (defmethod completed :review [r call value _stopped?]
   (reviewed r call value))
