@@ -3,8 +3,8 @@
   A session is one map of facts, each added once, never changed, and holding `:t`, its
   place in the session. A session starts as [[empty-session]]. Its lists:
 
-  - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :op :path}`, where `:op`
-    is `:read`, `:forget`, or `:callers` with no path
+  - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :read/op :read/path}`, where
+    `:read/op` is `:read`, `:forget`, or `:callers` with no path
   - `:talk`, `{:t :role :call :text}`, with `:move` and `:suggestion` for the assistant
   - `:notes`, `{:t :kind}` and the values the kind names
   - `:calls`, `{:t :call/id :call/recipe :call/version :call/document :call/files :call/from
@@ -102,9 +102,9 @@
       call)))
 
 (defn files-now
-  "The paths the model reads now, from the `read` and `forget` facts in `reads`, by latest read."
+  "The paths the model reads now, from the `:read` and `:forget` facts in `reads`, by latest read."
   [reads]
-  (reduce (fn [paths {:keys [op path]}]
+  (reduce (fn [paths {:read/keys [op path]}]
             (cond-> (filterv #(not= path %) paths)
               (= op :read) (conj path)))
           []
@@ -114,7 +114,7 @@
   "Whether `callers` was typed in `session` since its last talk call."
   [session]
   (let [since (or (:t (last (filter #(= :talk (:call/recipe %)) (:calls session)))) -1)]
-    (boolean (some #(and (= :callers (:op %)) (> (:t %) since)) (:reads session)))))
+    (boolean (some #(and (= :callers (:read/op %)) (> (:t %) since)) (:reads session)))))
 
 (defn latest-review
   "The latest review in `session`, or `nil`."

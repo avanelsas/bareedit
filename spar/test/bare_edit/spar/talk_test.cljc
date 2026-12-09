@@ -28,7 +28,8 @@
 (def ^:private session
   "A session of three talk calls, the last with a suggestion that is still pending."
   {:changes []
-   :reads [{:t 1 :op :read :path "a.md"} {:t 2 :op :read :path "b.md"} {:t 3 :op :forget :path "a.md"}]
+   :reads [{:t 1 :read/op :read :read/path "a.md"} {:t 2 :read/op :read :read/path "b.md"}
+           {:t 3 :read/op :forget :read/path "a.md"}]
    :talk [{:t 10 :role :developer :call 1 :text "Hi"}
           {:t 11 :role :assistant :call 1 :move :restate :text "So ..." :suggestion nil}
           {:t 20 :role :developer :call 2 :text "Yes"}
@@ -86,7 +87,7 @@
       (is (= 16 (:input (talk/usage unfit))))))
   (testing "the files read now follow read and forget, in the order of their latest read"
     (is (= ["b.md"] (talk/files-now (:reads session))))
-    (is (= ["b.md" "a.md"] (talk/files-now (conj (:reads session) {:t 4 :op :read :path "a.md"}))))))
+    (is (= ["b.md" "a.md"] (talk/files-now (conj (:reads session) {:t 4 :read/op :read :read/path "a.md"}))))))
 
 (deftest the-moment
   (testing "a bare yes answers the suggestion of the latest reply while it is pending"
