@@ -23,8 +23,10 @@
           sugg (last (:suggestions a))]
       (testing "each point is a suggestion of the review, and the review is a fact"
         (is (= [:review "Decomplecting" "Two goals in one."] ((juxt :suggestion/source :suggestion/why :suggestion/point) sugg)))
-        (is (= {:call (:call req) :checks [{:check "The problem is stable" :holds false}]}
-               (select-keys (talk/latest-review a) [:call :checks])))
+        (is (= {:review/call (:call req) :review/principles []
+                :review/checks [{:check "The problem is stable" :holds false}]}
+               (dissoc (talk/latest-review a) :t)))
+        (is (= (talk/latest-review a) (talk/review-of a (:call req))))
         (is (= [(:suggestion/id sugg)] (talk/points-of a (:call req)))))
       (testing "yes all accepts the review's pending points"
         (is (= {:kind :accepted :ids [(:suggestion/id sugg)]} (d/last-note (d/run c2 [:spar/send "yes all"]))))))))

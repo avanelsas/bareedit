@@ -19,7 +19,8 @@
     `:suggestion/at` when it could not be placed
   - `:decisions`, `{:t :decision/suggestion :decision/answer :decision/version}`, and `:lost`,
     `{:t :lost/suggestion :lost/version}` for a suggestion whose file changed on disk
-  - `:reviews`, `{:t :id :call :checks :principles}`
+  - `:reviews`, `{:t :review/call :review/checks :review/principles}`, where the checks and
+    principles are as the model gave them
 
   The running call, the cut, the files read, the usage and the latest review are computed,
   never stored."
@@ -119,6 +120,11 @@
   "The latest review in `session`, or `nil`."
   [session]
   (last (:reviews session)))
+
+(defn review-of
+  "The review that the call `call-id` made in `session`, or `nil`."
+  [session call-id]
+  (first (filter #(= call-id (:review/call %)) (:reviews session))))
 
 (defn points-of
   "The ids of the suggestions that the call `call-id` made in `session`, in order."
