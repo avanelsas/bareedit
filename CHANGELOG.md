@@ -7,6 +7,10 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-09
+
+Markdown and text files get the browser's spelling check.
+
 ### Added
 
 - **Spelling check in Markdown and text files.** The browser underlines words it does not
@@ -265,7 +269,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.1
 [0.9.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.0
 [0.8.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.8.0
 [0.7.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.7.0
