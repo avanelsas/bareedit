@@ -7,7 +7,7 @@ A small, local, browser-based editor for Clojure and ClojureScript. A Babashka s
 - The browser state is one atom, changed only by `bare-edit.app/dispatch!`. Every event is a vector, and `bare-edit.steps/step` is a pure function from `{:state :fx}` and an event to a new `{:state :fx}`. Effects are data, run after the state is stored.
 - The page is a pure function of the state and a `dispatch` function (`bare-edit.page`).
 - The protocol between browser and server is data in `bare-edit.protocol`, shared by both sides.
-- Prefer data over functions over macros, values over places. Keep pure logic testable without a browser.
+- Keep pure logic testable without a browser.
 - The keys of a domain entity are qualified with the entity's short name, such as `:query/text` and `:match/text` in `bare-edit.search`. Then the text of a query cannot be taken for the text of a match. Plumbing keeps plain keys: the state, events, effects and the protocol envelope. Values such as `:ok` stay plain, and so do keys that a user writes in the settings or that a library sets. New code qualifies the keys of any entity it adds. An entity that still has plain keys is changed on purpose, one entity per change, never in passing.
 
 ## Checks
