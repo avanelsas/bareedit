@@ -84,7 +84,7 @@
             c3 (d/run c2 (d/event (:call req) :spar/point {:point point})
                       (d/ended req {:points [point] :text "One section."}))
             c4 (d/run c3 [:spar/send "yes all"])]
-        (is (= :skeleton (:source (last (:suggestions (d/session c3))))))
+        (is (= :skeleton (:suggestion/source (last (:suggestions (d/session c3))))))
         (is (d/includes? c4 "docs/spec.md" "## Purpose\n\nCards from marks.\n")))))
   (testing "from nothing, it starts empty, in the spec's own words, and sends nothing"
     (let [c (d/run s/nothing-open (s/command :spar/start-spec {:start :spec}))
@@ -136,7 +136,7 @@
                     (d/ended req {:points [check] :text "One thing."}))]
       (testing "a point found asks before the session closes"
         (is (= :exit-question (:kind (d/last-note c2))))
-        (is (= :exit-check (:source (last (:suggestions (d/session c2)))))))
+        (is (= :exit-check (:suggestion/source (last (:suggestions (d/session c2)))))))
       (testing "yes all answers the exit check's points, the latest block of points"
         (is (= :accepted (:kind (d/last-note (d/run c2 [:spar/send "yes all"]))))))
       (testing "discard rejects what is pending and closes"
@@ -203,7 +203,7 @@
     (testing "a suggestion that cannot be placed is kept, with a note that says why"
       (let [c3 (d/talked (s/started) "Hi" {:move "ask" :text "?" :suggestion {:section "The problem" :op "replace"
                                                                             :find "nowhere" :text "x"}})]
-        (is (nil? (:at (first (:suggestions (d/session c3))))))
+        (is (nil? (:suggestion/at (first (:suggestions (d/session c3))))))
         (is (= {:kind :unplaced :section "The problem" :find "nowhere" :reason :not-found :count 0}
                (d/last-note c3)))))))
 
@@ -326,8 +326,9 @@
       (is (some? (:call/code (last (:calls (d/session c))))))
       (is (nil? (:call/code (last (:calls (d/session (d/run (s/coding) [:spar/send "How?"]))))))))
     (testing "the edit is a suggestion in the file, placed within the form asked about, and nothing is written"
-      (is (= {:file s/settings-path :op :replace} (select-keys sugg [:file :op])))
-      (is (= "(merge defaults user)" (apply subs s/code (:at sugg))))
+      (is (= {:suggestion/path s/settings-path :suggestion/op :replace}
+             (select-keys sugg [:suggestion/path :suggestion/op])))
+      (is (= "(merge defaults user)" (apply subs s/code (:suggestion/at sugg))))
       (is (= s/code (d/text-of c s/settings-path))))
     (testing "yes applies it, as a change of that file, and the next call says so"
       (let [c2 (d/run c [:spar/send "yes"])]
@@ -358,7 +359,7 @@
       (is (= (d/text-of c2 "docs/exploration.md") (get-in a [:seen :document]))))
     (testing "the change and the decision are facts, and a note says so"
       (is (= [1] (:change/by (last (:changes a)))))
-      (is (= :accepted (:decision (talk/decision-of a 1))))
+      (is (= :accepted (:decision/answer (talk/decision-of a 1))))
       (is (= {:kind :accepted :ids [1]} (d/last-note c2))))
     (testing "a bare yes goes to the model too, with the document as the edit made it"
       (let [req (d/request-of c2 :spar/call)]
@@ -367,7 +368,7 @@
         (is (= (d/text-of c2 "docs/exploration.md") (get-in req [:parts :document])))))
     (testing "a bare yes while a reply runs answers the latest reply that ended, and does not wait"
       (let [c3 (d/run c [:spar/send "Go on"] [:spar/send "yes"])]
-        (is (= :accepted (:decision (talk/decision-of (d/session c3) 1))))
+        (is (= :accepted (:decision/answer (talk/decision-of (d/session c3) 1))))
         (is (nil? (:queued (d/session c3))))))))
 
 (deftest several-in-one-file-are-one-edit
@@ -379,7 +380,7 @@
 
 (deftest no-rejects
   (let [c (d/run (s/suggested) [:spar/send "no 1"])]
-    (is (= :rejected (:decision (talk/decision-of (d/session c) 1))))
+    (is (= :rejected (:decision/answer (talk/decision-of (d/session c) 1))))
     (is (= {:kind :rejected :ids [1]} (d/last-note c)))
     (is (empty? (d/effects-of c :edit)))))
 
@@ -401,7 +402,7 @@
   ([] (proposed s/settings-path))
   ([path]
    (let [c (d/talked (s/coding path) "Show me." experiment)]
-     [c (:id (last (:suggestions (d/session c))))])))
+     [c (:suggestion/id (last (:suggestions (d/session c))))])))
 
 (def ^:private scratch
   "The server's reply with the scratch namespace of `src/app/settings`."
@@ -426,8 +427,10 @@
         c2 (d/run c [:spar/send (str "yes " id)])
         question (second (first (d/effects-of c2 :ask)))]
     (testing "it is a suggestion to run, about its file"
-      (is (= {:op :run :file s/settings-path :text "(merge-settings {:ruler 100} {})"}
-             (select-keys (last (:suggestions (d/session c))) [:op :file :text]))))
+      (is (= {:suggestion/op :run :suggestion/path s/settings-path
+              :suggestion/text "(merge-settings {:ruler 100} {})"}
+             (select-keys (last (:suggestions (d/session c)))
+                          [:suggestion/op :suggestion/path :suggestion/text]))))
     (testing "yes asks, and nothing runs yet"
       (is (= {:kind :spar/experiment :experiment id} question))
       (is (nil? (d/request-of c2 :spar/scratch-ns))))

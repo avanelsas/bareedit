@@ -38,11 +38,14 @@
    :notes []
    :calls [(call 1 1) (call 2 1) (call 3 1)]
    :replies [(reply 1 1000) (reply 2 2000) (reply 3 3000)]
-   :suggestions [{:t 22 :id 1 :call 2 :source :move :section "Assumptions" :op :add :find ""
-                  :text "- x" :version 0 :at [60 60]}
-                 {:t 32 :id 2 :call 3 :source :move :section "Assumptions" :op :replace
-                  :find "good questions" :text "marked parts" :version 0 :at [45 59]}]
-   :decisions [{:t 25 :suggestion 1 :decision :accepted :version 0}]
+   :suggestions [{:t 22 :suggestion/id 1 :suggestion/call 2 :suggestion/source :move
+                  :suggestion/section "Assumptions" :suggestion/op :add :suggestion/find ""
+                  :suggestion/text "- x" :suggestion/version 0 :suggestion/at [60 60]}
+                 {:t 32 :suggestion/id 2 :suggestion/call 3 :suggestion/source :move
+                  :suggestion/section "Assumptions" :suggestion/op :replace
+                  :suggestion/find "good questions" :suggestion/text "marked parts"
+                  :suggestion/version 0 :suggestion/at [45 59]}]
+   :decisions [{:t 25 :decision/suggestion 1 :decision/answer :accepted :decision/version 0}]
    :reviews []})
 
 (deftest computed
@@ -89,7 +92,8 @@
   (testing "a bare yes answers the suggestion of the latest reply while it is pending"
     (is (= {:latest 2 :exit-question? false} (talk/input-context session))))
   (testing "once it is answered, or when the latest reply made none, there is none"
-    (is (nil? (talk/latest-pending (update session :decisions conj {:t 40 :suggestion 2 :decision :rejected}))))
+    (is (nil? (talk/latest-pending (update session :decisions conj
+                                                {:t 40 :decision/suggestion 2 :decision/answer :rejected}))))
     (is (nil? (talk/latest-pending (assoc-in session [:talk 5 :suggestion] nil)))))
   (testing "the exit question is the moment only while it is the latest thing in the pane"
     (let [asked (update session :notes conj {:t 40 :text "3 pending" :kind :exit-question})]
@@ -102,17 +106,29 @@
 
 (deftest decisions
   (testing "the latest decision on a suggestion counts, and earlier ones stay as facts"
-    (let [twice (update session :decisions conj {:t 40 :suggestion 1 :decision :rejected :version 0})]
-      (is (= :rejected (:decision (talk/decision-of twice 1))))
+    (let [twice (update session :decisions conj (assoc (talk/decision 1 :rejected 0) :t 40))]
+      (is (= :rejected (:decision/answer (talk/decision-of twice 1))))
       (is (= 2 (count (:decisions twice)))))))
+
+(deftest suggestions-of-a-move
+  (testing "the suggestions of a call's move, and the id of the next suggestion"
+    (is (= [2] (talk/move-suggestions session 3)))
+    (is (= [] (talk/move-suggestions session 9)))
+    (is (= 3 (talk/next-suggestion-id session)))))
 
 (deftest conflicts
   (testing "a point that overlaps an earlier point of the same call conflicts, before its review ends"
-    (let [p1 {:t 60 :id 7 :call 9 :source :review :op :replace :find "a" :text "b" :version 0 :at [10 20]}
-          p2 {:t 61 :id 8 :call 9 :source :review :op :replace :find "c" :text "d" :version 0 :at [15 25]}
-          p3 {:t 62 :id 9 :call 10 :source :review :op :replace :find "c" :text "d" :version 0 :at [15 25]}
+    (let [point (fn [t id call at]
+                  {:t t :suggestion/id id :suggestion/call call :suggestion/source :review
+                   :suggestion/op :replace :suggestion/find "c" :suggestion/text "d"
+                   :suggestion/version 0 :suggestion/at at})
+          p1 (point 60 7 9 [10 20])
+          p2 (point 61 8 9 [15 25])
+          p3 (point 62 9 10 [15 25])
           s (update session :suggestions into [p1 p2 p3])]
       (is (= {:status :conflicting :with 7} (talk/suggestion-status s p2)))
+      (is (= {:with 7} (talk/why-not-pending (talk/suggestion-status s p2))))
+      (is (= {} (talk/why-not-pending (talk/suggestion-status s p1))))
       (is (= :pending (:status (talk/suggestion-status s p1))))
       (is (= :pending (:status (talk/suggestion-status s p3)))))))
 
@@ -209,15 +225,20 @@
   (testing "with a suggestion pending, the exit asks, and counts the new ones"
     (let [checked (-> session
                       (update :calls conj (assoc (call 4 1) :call/recipe :exit-check))
-                      (update :suggestions conj {:t 50 :id 3 :call 4 :source :exit-check :section "Assumptions"
-                                                 :op :add :find "" :text "- y" :version 0 :at [60 60]}))]
+                      (update :suggestions conj {:t 50 :suggestion/id 3 :suggestion/call 4
+                                                 :suggestion/source :exit-check
+                                                 :suggestion/section "Assumptions" :suggestion/op :add
+                                                 :suggestion/find "" :suggestion/text "- y"
+                                                 :suggestion/version 0 :suggestion/at [60 60]}))]
       (is (= {:pending 1 :new 0} (talk/exit-outcome session)))
       (is (= {:pending 2 :new 1} (talk/exit-outcome checked)))))
   (testing "with nothing pending, the session can close"
-    (is (= :close (talk/exit-outcome (update session :decisions conj {:t 40 :suggestion 2 :decision :rejected}))))))
+    (is (= :close (talk/exit-outcome (update session :decisions conj
+                                                               {:t 40 :decision/suggestion 2
+                                                                :decision/answer :rejected}))))))
 
 (deftest following-only-the-new-changes
-  (let [s {:id 1 :at [10 20] :version 0}
+  (let [s {:suggestion/id 1 :suggestion/at [10 20] :suggestion/version 0}
         edit (fn [v e] {:change/version v :change/by :developer :change/edits [e]})
         steps [(edit 1 [0 0 "ab"]) (edit 2 [30 31 ""]) (edit 3 [15 15 "x"]) (edit 4 [0 0 "c"])]
         sessions (reductions (fn [sess c] (update sess :changes conj c))

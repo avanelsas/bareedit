@@ -17,8 +17,10 @@
                        :reply/stop-reason :end}]
             :talk [{:t 2 :role :assistant :call 1 :move :ask :text "x" :suggestion n-sugg}]
             :suggestions (vec (for [i (range n-sugg)]
-                                {:t (+ 3 i) :id (inc i) :call 1 :source :move :section "A" :file :document :op :replace
-                                 :find "x" :text "y" :version 0 :at [(* i 100) (+ 5 (* i 100))]}))
+                                {:t (+ 3 i) :suggestion/id (inc i) :suggestion/call 1 :suggestion/source :move
+                                 :suggestion/section "A" :suggestion/path :document :suggestion/op :replace
+                                 :suggestion/find "x" :suggestion/text "y" :suggestion/version 0
+                                 :suggestion/at [(* i 100) (+ 5 (* i 100))]}))
             :changes (vec (for [v (range 1 (inc n-changes))]
                             {:t (+ 100 v) :change/path :document :change/version v :change/by :developer
                              :change/edits [[(+ doc-length v) (+ doc-length v) "x"]]}))})))

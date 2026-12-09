@@ -13,8 +13,13 @@
   - `:replies`, `{:t :reply/call :reply/asked :reply/answered :reply/model :reply/usage
     :reply/stop-reason :reply/stopped}`, with `:reply/problem` when it could not be used, or
     `{:t :reply/call :reply/error}` for a failed call
-  - `:suggestions`, `:decisions`, `{:t :suggestion :decision :version}`, and `:reviews`,
-    `{:t :id :call :checks :principles}`
+  - `:suggestions`, `{:t :suggestion/id :suggestion/call :suggestion/source :suggestion/op
+    :suggestion/path :suggestion/version :suggestion/at}`, with the keys of what was suggested,
+    such as `:suggestion/section`, `:suggestion/find` and `:suggestion/text`, and no
+    `:suggestion/at` when it could not be placed
+  - `:decisions`, `{:t :decision/suggestion :decision/answer :decision/version}`, and `:lost`,
+    `{:t :lost/suggestion :lost/version}` for a suggestion whose file changed on disk
+  - `:reviews`, `{:t :id :call :checks :principles}`
 
   The running call, the cut, the files read, the usage and the latest review are computed,
   never stored."
@@ -118,7 +123,7 @@
 (defn points-of
   "The ids of the suggestions that the call `call-id` made in `session`, in order."
   [session call-id]
-  (vec (for [s (:suggestions session) :when (= call-id (:call s))] (:id s))))
+  (vec (for [s (:suggestions session) :when (= call-id (:suggestion/call s))] (:suggestion/id s))))
 
 (def roles
   "What each role of a call is, by role.
@@ -152,10 +157,27 @@
 
 ;; ── Suggestions ────────────────────────────────────────────────────────
 
+(defn next-suggestion-id
+  "The id of the next suggestion in `session`, one after the number made so far."
+  [session]
+  (inc (count (:suggestions session))))
+
+(defn move-suggestions
+  "The ids of the suggestions that the move of the call `call-id` made in `session`, in order."
+  [session call-id]
+  (vec (for [s (:suggestions session)
+             :when (and (= call-id (:suggestion/call s)) (= :move (:suggestion/source s)))]
+         (:suggestion/id s))))
+
+(defn decision
+  "The decision `answer`, `:accepted` or `:rejected`, on the suggestion `id`, at the `version`."
+  [id answer version]
+  {:decision/suggestion id :decision/answer answer :decision/version version})
+
 (defn decision-of
   "The latest decision on the suggestion with the id `id` in `session`, or `nil`."
   [session id]
-  (last (filter #(= id (:suggestion %)) (:decisions session))))
+  (last (filter #(= id (:decision/suggestion %)) (:decisions session))))
 
 (def ^:private anchors-seen
   "The last anchor found for each suggestion, as `[n last-change answer]`.
@@ -166,12 +188,12 @@
   "Where the suggestion `s` is in its file now, in `session`.
   It is what [[bare-edit.spar.anchors/anchor-now]] gives, following only new changes."
   [session s]
-  (let [changes (changes-of session (:file s))
+  (let [changes (changes-of session (:suggestion/path s))
         n (count changes)
         [seen-n seen-last answer] (.get ^java.util.Map anchors-seen s)
         known? (and seen-n (pos? seen-n) (<= seen-n n) (identical? seen-last (nth changes (dec seen-n))))
         answer (cond
-                 (nil? (:at s)) {:unplaced true}
+                 (nil? (:suggestion/at s)) {:unplaced true}
                  known?         (anchors/follow-changes answer (anchors/changes-after s (subvec changes seen-n)))
                  :else          (anchors/anchor-now s changes))]
     (when (pos? n)
@@ -181,14 +203,17 @@
 
 (defn suggestion-status
   "The status of the suggestion `s` in `session`, see [[bare-edit.spar.anchors/status-at]].
-  A suggestion in `:lost` is stale, and an experiment is pending until it is answered."
+  A suggestion in `:lost` is `{:status :stale :lost l}`, with its lost fact, and an experiment
+  is pending until it is answered."
   [session s]
-  (let [earlier (filter #(and (= (:call s) (:call %)) (< (:t %) (:t s))) (:suggestions session))
-        decision (decision-of session (:id s))
-        lost (first (filter #(= (:id s) (:suggestion %)) (:lost session)))]
+  (let [id (:suggestion/id s)
+        earlier (filter #(and (= (:suggestion/call s) (:suggestion/call %)) (< (:t %) (:t s)))
+                        (:suggestions session))
+        decision (decision-of session id)
+        lost (first (filter #(= id (:lost/suggestion %)) (:lost session)))]
     (cond
-      (= :run (:op s))      (if decision {:status (:decision decision)} {:status :pending})
-      (and lost (not decision)) {:status :stale :by :disk :version (:version lost) :lost true}
+      (= :run (:suggestion/op s)) (if decision {:status (:decision/answer decision)} {:status :pending})
+      (and lost (not decision)) {:status :stale :lost lost}
       :else                 (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
 
 (defn pending
@@ -207,7 +232,7 @@
 (defn suggestion
   "The suggestion with the id `id` in `session`, or `nil`."
   [session id]
-  (first (filter #(= id (:id %)) (:suggestions session))))
+  (first (filter #(= id (:suggestion/id %)) (:suggestions session))))
 
 (defn- latest-suggestion
   "The suggestion made by the latest reply in `session`, or `nil` when it made none."
@@ -219,7 +244,7 @@
   [session]
   (when-let [s (latest-suggestion session)]
     (when (= :pending (:status (suggestion-status session s)))
-      (:id s))))
+      (:suggestion/id s))))
 
 (defn- latest-fact
   "The fact in `session` with the highest `:t`, among those the pane shows."
@@ -237,7 +262,21 @@
   "What became of the suggestion of the latest reply in `session`, as `{:id :status}`, or `nil`."
   [session]
   (when-let [s (latest-suggestion session)]
-    {:id (:id s) :status (:status (suggestion-status session s))}))
+    {:id (:suggestion/id s) :status (:status (suggestion-status session s))}))
+
+(defn- stale-by
+  "Who made the stale status `st` stale: its change's `:change/by`, or `:disk` when lost."
+  [st]
+  (if (:lost st) :disk (:change/by (:change st))))
+
+(defn why-not-pending
+  "The keys that say why the status `st` is not pending, as a `:not-answered` note takes them.
+  They are `{:by}` when it is stale, `{:with}` when it conflicts, and none otherwise."
+  [st]
+  (case (:status st)
+    :stale       {:by (stale-by st)}
+    :conflicting (select-keys st [:with])
+    {}))
 
 ;; ── The talk sent to the model ─────────────────────────────────────────
 
@@ -365,9 +404,10 @@
   `n` suggestions are pending, `k` of them from the latest exit check."
   [session]
   (let [ps (map :suggestion (pending session))
-        checks (filter #(= :exit-check (:source %)) (:suggestions session))
-        latest (when (seq checks) (apply max (map :call checks)))]
+        exit-check? #(= :exit-check (:suggestion/source %))
+        checks (filter exit-check? (:suggestions session))
+        latest (when (seq checks) (apply max (map :suggestion/call checks)))]
     (if (empty? ps)
       :close
       {:pending (count ps)
-       :new (count (filter #(and (= :exit-check (:source %)) (= latest (:call %))) ps))})))
+       :new (count (filter #(and (exit-check? %) (= latest (:suggestion/call %))) ps))})))

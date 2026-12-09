@@ -105,9 +105,11 @@
                                                    :next {:step 2 :why "It is all that is left."}
                                                    :text "Step 1 looks done."})
           sugg (last (:suggestions (d/session c)))]
-      (is (= {:file plan-path :op :replace :find "- **1. Merge settings** (doing)" :text "- **1. Merge settings** (done)"
-              :point "Its test covers it."}
-             (select-keys sugg [:file :op :find :text :point])))
+      (is (= {:suggestion/path plan-path :suggestion/op :replace
+              :suggestion/find "- **1. Merge settings** (doing)"
+              :suggestion/text "- **1. Merge settings** (done)" :suggestion/point "Its test covers it."}
+             (select-keys sugg [:suggestion/path :suggestion/op :suggestion/find :suggestion/text
+                                :suggestion/point])))
       (is (= {:kind :what-next :next {:number 2 :name "Load settings" :why "It is all that is left."} :text "Step 1 looks done."}
              (d/last-note c)))))
   (testing "a step the plan does not let it propose is not, and the note says why"

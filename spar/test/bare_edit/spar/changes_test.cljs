@@ -60,7 +60,7 @@
     (testing "a note says the open suggestions stay with the old name"
       (is (= {:kind :renamed-away :from s/settings-path :to "src/app/config.clj"} (d/last-note c))))
     (testing "they can still be rejected"
-      (is (= :rejected (:decision (talk/decision-of (d/session (d/run c [:spar/send "no 1"])) 1)))))))
+      (is (= :rejected (:decision/answer (talk/decision-of (d/session (d/run c [:spar/send "no 1"])) 1)))))))
 
 ;; ── Answers that need a review ─────────────────────────────────────────
 
@@ -71,7 +71,7 @@
     (testing "no all dismisses the points"
       (let [c2 (d/run c [:spar/send "no all"])]
         (is (= {:kind :dismissed :ids [1 2]} (d/last-note c2)))
-        (is (= [:rejected :rejected] (map #(:decision (talk/decision-of (d/session c2) %)) [1 2])))))))
+        (is (= [:rejected :rejected] (map #(:decision/answer (talk/decision-of (d/session c2) %)) [1 2])))))))
 
 (deftest a-point-that-overlaps-another
   (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"}) (s/command :spar/review-document))
@@ -82,7 +82,7 @@
         c2 (s/with-points c (d/request-of c :spar/call) [a b])
         [pa pb] (take-last 2 (:suggestions (d/session c2)))]
     (testing "it conflicts with the earlier point of its review"
-      (is (= {:status :conflicting :with (:id pa)} (talk/suggestion-status (d/session c2) pb))))
+      (is (= {:status :conflicting :with (:suggestion/id pa)} (talk/suggestion-status (d/session c2) pb))))
     (testing "and yes cannot accept it"
-      (is (= {:kind :not-answered :id (:id pb) :reason :conflicting :with (:id pa)}
-             (d/last-note (d/run c2 [:spar/send (str "yes " (:id pb))])))))))
+      (is (= {:kind :not-answered :id (:suggestion/id pb) :reason :conflicting :with (:suggestion/id pa)}
+             (d/last-note (d/run c2 [:spar/send (str "yes " (:suggestion/id pb))])))))))

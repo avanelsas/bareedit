@@ -32,24 +32,24 @@
 
 (deftest placing
   (are [s want] (= want (anchors/place doc s))
-    {:section "Assumptions" :op :replace :find "good questions"}
+    {:suggestion/section "Assumptions" :suggestion/op :replace :suggestion/find "good questions"}
     {:at [(at "good questions") (+ (at "good questions") 14)]}
 
-    {:section "Assumptions" :op :add :find "I review."}
+    {:suggestion/section "Assumptions" :suggestion/op :add :suggestion/find "I review."}
     {:at [(at "I review.") (+ (at "I review.") 9)]}
 
-    {:section "Assumptions" :op :add :find ""}
+    {:suggestion/section "Assumptions" :suggestion/op :add :suggestion/find ""}
     {:at [(+ (at "I review.") 9) (+ (at "I review.") 9)]}
 
-    {:section "Unknowns" :op :add :find ""}
+    {:suggestion/section "Unknowns" :suggestion/op :add :suggestion/find ""}
     {:at [(dec (count doc)) (dec (count doc))]})
   (testing "text that is missing from the section, or occurs twice, is not placed"
     (is (= {:problem {:reason :not-found :count 0}}
-           (anchors/place doc {:section "Assumptions" :op :replace :find "Notes never"})))
+           (anchors/place doc {:suggestion/section "Assumptions" :suggestion/op :replace :suggestion/find "Notes never"})))
     (is (= {:problem {:reason :not-found :count 2}}
-           (anchors/place doc {:section "Assumptions" :op :delete :find "- "})))
+           (anchors/place doc {:suggestion/section "Assumptions" :suggestion/op :delete :suggestion/find "- "})))
     (is (= {:problem {:reason :no-section :count 0}}
-           (anchors/place doc {:section "Tensions" :op :add :find ""})))))
+           (anchors/place doc {:suggestion/section "Tensions" :suggestion/op :add :suggestion/find ""})))))
 
 (deftest following
   (let [r [10 20]]
@@ -70,7 +70,7 @@
     (is (:touched (anchors/follow [10 10] {:change/edits [[8 12 ""]]})))))
 
 (deftest anchors-now
-  (let [s {:id 1 :version 2 :at [10 20]}
+  (let [s {:suggestion/id 1 :suggestion/version 2 :suggestion/at [10 20]}
         changes [{:change/version 1 :change/by :developer :change/edits [[0 0 "zzz"]]}
                  {:change/version 2 :change/by :developer :change/edits [[0 0 "zzz"]]}
                  {:change/version 3 :change/by :developer :change/edits [[0 0 "a"]]}
@@ -82,28 +82,29 @@
                                                                                :change/by :developer
                                                                                :change/edits [[12 13 ""]]})))))))
     (testing "a suggestion with no place stays unplaced"
-      (is (= {:unplaced true} (anchors/anchor-now {:version 0 :at nil} changes))))))
+      (is (= {:unplaced true} (anchors/anchor-now {:suggestion/version 0 :suggestion/at nil} changes))))))
 
 (deftest statuses
-  (let [s {:id 3 :version 0 :at [10 20]}
+  (let [s {:suggestion/id 3 :suggestion/version 0 :suggestion/at [10 20]}
         touch [{:change/version 1 :change/by [9] :change/edits [[12 13 ""]]}]]
     (are [decision changes earlier want] (= want (anchors/status s decision changes earlier))
-      {:decision :accepted} touch [] {:status :accepted}
-      {:decision :rejected} []    [] {:status :rejected}
-      nil                   touch [] {:status :stale :by [9] :version 1}
-      nil                   []    [{:id 2 :at [15 25]}] {:status :conflicting :with 2}
-      nil                   []    [{:id 2 :at [20 25]}] {:status :pending :range [10 20]})
-    (is (= {:status :unplaced} (anchors/status (assoc s :at nil) nil [] [])))))
+      {:decision/answer :accepted} touch [] {:status :accepted}
+      {:decision/answer :rejected} []    [] {:status :rejected}
+      nil                          touch [] {:status :stale :change (first touch)}
+      nil                          []    [{:suggestion/id 2 :suggestion/at [15 25]}] {:status :conflicting :with 2}
+      nil                          []    [{:suggestion/id 2 :suggestion/at [20 25]}] {:status :pending :range [10 20]})
+    (is (= {:status :unplaced} (anchors/status (assoc s :suggestion/at nil) nil [] [])))))
 
 (deftest accepting
-  (let [replace {:id 1 :op :replace :text "Only marked parts hold good questions."}
-        add     {:id 2 :op :add :text "- Cards get reviewed."}
-        delete  {:id 3 :op :delete}
+  (let [replace {:suggestion/id 1 :suggestion/op :replace
+                 :suggestion/text "Only marked parts hold good questions."}
+        add     {:suggestion/id 2 :suggestion/op :add :suggestion/text "- Cards get reviewed."}
+        delete  {:suggestion/id 3 :suggestion/op :delete}
         r1 [(at "My notes") (+ (at "My notes") 29)]
         r2 [(+ (at "I review.") 9) (+ (at "I review.") 9)]
         r3 [(at "Notes never") (+ (at "Notes never") 25)]]
     (testing "one edit per kind"
-      (is (= [(first r1) (second r1) (:text replace)] (anchors/edit-for doc replace r1)))
+      (is (= [(first r1) (second r1) (:suggestion/text replace)] (anchors/edit-for doc replace r1)))
       (is (= [(second r2) (second r2) "\n- Cards get reviewed."] (anchors/edit-for doc add r2)))
       (is (= [(first r3) (second r3) ""] (anchors/edit-for doc delete r3))))
     (testing "several, in document order, as one change"
@@ -119,7 +120,7 @@
     (testing "one that overlaps an earlier one is skipped"
       (is (= {:edits [(anchors/edit-for doc replace r1)] :ids [1] :skipped [4]}
              (anchors/edits-for doc [{:suggestion replace :range r1}
-                                 {:suggestion {:id 4 :op :delete} :range [(+ 5 (first r1)) (second r1)]}]))))))
+                                 {:suggestion {:suggestion/id 4 :suggestion/op :delete} :range [(+ 5 (first r1)) (second r1)]}]))))))
 
 (deftest the-edit-between-two-texts
   (are [old new edit] (= edit (anchors/edit-between old new))
@@ -138,7 +139,7 @@
   (let [accept (fn [d s]
                  (let [{:keys [at]} (anchors/place d s)]
                    (apply-edits d [(anchors/edit-for d s at)])))
-        add (fn [section text] {:op :add :section section :find "" :text text})]
+        add (fn [section text] {:suggestion/op :add :suggestion/section section :suggestion/find "" :suggestion/text text})]
     (are [d s result] (= result (accept d s))
       ;; an empty section, followed by a heading
       "## A\n\n## B\n"            (add "A" "Idea.")           "## A\n\nIdea.\n\n## B\n"
@@ -151,11 +152,11 @@
       ;; the last section, at the end of the document
       "## A\n\nOne.\n"            (add "A" "Two.")            "## A\n\nOne.\n\nTwo.\n"
       ;; after an item in the middle of a list
-      "## A\n\n- a\n- c\n"       {:op :add :section "A" :find "- a" :text "- b"}
+      "## A\n\n- a\n- c\n"       {:suggestion/op :add :suggestion/section "A" :suggestion/find "- a" :suggestion/text "- b"}
       "## A\n\n- a\n- b\n- c\n")))
 
 (deftest the-point-of-a-stale-suggestion
-  (let [s {:at [10 20] :version 0}]
+  (let [s {:suggestion/at [10 20] :suggestion/version 0}]
     (are [changes p] (= p (anchors/point-now s changes))
       []                                                    10
       [{:change/version 1 :change/edits [[0 0 "abc"]]}]     13
@@ -163,19 +164,19 @@
       [{:change/version 1 :change/edits [[5 12 "x"]]}]      6
       [{:change/version 1 :change/edits [[0 2 ""]]}
        {:change/version 2 :change/edits [[30 31 ""]]}]      8)
-    (is (nil? (anchors/point-now {:at nil :version 0} [])))))
+    (is (nil? (anchors/point-now {:suggestion/at nil :suggestion/version 0} [])))))
 
 (deftest placing-and-accepting-code
   (let [code "(defn f\n  [x]\n  (inc x))\n\n(defn g [y] (inc y))\n"
         f [0 23]]
     (testing "an edit is placed within the form asked about, not elsewhere in the file"
-      (is (= {:at [16 23]} (anchors/place-in code f {:op :replace :find "(inc x)"})))
-      (is (= {:problem {:reason :not-found :count 0}} (anchors/place-in code f {:op :replace :find "(inc y)"}))))
+      (is (= {:at [16 23]} (anchors/place-in code f {:suggestion/op :replace :suggestion/find "(inc x)"})))
+      (is (= {:problem {:reason :not-found :count 0}} (anchors/place-in code f {:suggestion/op :replace :suggestion/find "(inc y)"}))))
     (testing "an addition with no find goes after the form, as a form of its own"
-      (is (= {:at [23 23]} (anchors/place-in code f {:op :add :find ""})))
-      (is (= [23 23 "\n\n(defn h [])"] (anchors/edit-for code {:op :add :find "" :text "(defn h [])"} [23 23] :clojure))))
+      (is (= {:at [23 23]} (anchors/place-in code f {:suggestion/op :add :suggestion/find ""})))
+      (is (= [23 23 "\n\n(defn h [])"] (anchors/edit-for code {:suggestion/op :add :suggestion/find "" :suggestion/text "(defn h [])"} [23 23] :clojure))))
     (testing "an addition after code inside the form goes on the next line"
-      (is (= [12 12 "\n  ;; why"] (anchors/edit-for code {:op :add :find "[x]" :text "  ;; why"} [9 12] :clojure))))))
+      (is (= [12 12 "\n  ;; why"] (anchors/edit-for code {:suggestion/op :add :suggestion/find "[x]" :suggestion/text "  ;; why"} [9 12] :clojure))))))
 
 
 (deftest making-edits-in-a-text
