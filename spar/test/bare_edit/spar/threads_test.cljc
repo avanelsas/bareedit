@@ -34,9 +34,12 @@
       (is (not (threads/same? save (dissoc save :name)))))))
 
 (deftest the-level-of-a-thread
-  (let [a {:threads [{:id 1} {:id 2}]
-           :levels  [{:thread 1 :level :data} {:thread 1 :level :shape} {:thread 2 :level :data}]}]
+  (let [a {:threads [{:thread/id 1} {:thread/id 2}]
+           :levels  [{:level/thread 1 :level/to :data} {:level/thread 1 :level/to :shape}
+                     {:level/thread 2 :level/to :data}]}]
     (is (= :shape (threads/level a 1)))
     (is (= :data (threads/level a 2)))
     (is (= :direction (threads/level a 3)))
-    (is (= 2 (:id (threads/current a))))))
+    (is (= 2 (:thread/id (threads/current a))))
+    (is (= :data (threads/current-level a)))
+    (is (= :direction (threads/current-level {:threads [] :levels []})))))

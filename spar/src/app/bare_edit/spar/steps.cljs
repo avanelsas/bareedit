@@ -282,12 +282,12 @@
 
 (defn- new-thread
   "Returns the result `r` with a new thread about `scope`, at Direction, and a note.
-  `extra` holds more keys of the thread, such as the `:point` it gives advice on."
+  `extra` holds more keys of the thread, such as the `:thread/point` it gives advice on."
   ([r scope] (new-thread r scope nil))
   ([r scope extra]
    (let [id (inc (count (:threads (:session (:spar r)))))]
      (-> r
-         (add :threads (merge extra {:id id :scope scope}))
+         (add :threads (merge extra {:thread/id id :thread/scope scope}))
          (note :new-thread (select-keys scope [:name :path]))))))
 
 (defn- with-thread
@@ -295,7 +295,7 @@
   The current thread goes on when `scope` is `nil` or about the same thing."
   [r scope]
   (let [t (threads/current (:session (:spar r)))]
-    (if (and t (or (nil? scope) (threads/same? (:scope t) scope)))
+    (if (and t (or (nil? scope) (threads/same? (:thread/scope t) scope)))
       r
       (new-thread r scope))))
 
@@ -346,12 +346,12 @@
   [[bare-edit.spar.talk/callers-asked?]]. See [[evaluation-parts]] and [[coding-reads]]."
   [v text scope {:keys [a from files provider]}]
   (let [thread (threads/current a)
-        level (threads/level-info (threads/level a (:id thread)))]
+        level (threads/level-info (threads/current-level a))]
     (merge {:talk        (vec (talk/earlier-turns a (request-of :talk from provider) identity))
             :result      (talk/last-result a)
             :text        text
             :level       (:title level)
-            :evaluations (evaluation-parts v a (:id thread))
+            :evaluations (evaluation-parts v a (:thread/id thread))
             :focus  (some-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
            (when (talk/callers-asked? a) {:requested #{:callers}})
            (coding-reads v scope files))))
@@ -364,12 +364,13 @@
   (if (assistants/levels? (:kind (:session spar)))
     (let [a (:session spar)
           code (get-in v [:open (:path scope) :text])
-          code? (= :code (threads/level a (:id (threads/current a))))]
+          level (threads/current-level a)
+          code? (= :code level)]
       (-> r
           (cond-> code? (change-session session/watching (:path scope) code))
           (call-model :talk #(coding-parts v text scope %)
                       (cond-> {:call/scope-path (:path scope)
-                               :call/level      (threads/level a (:id (threads/current a)))}
+                               :call/level      level}
                         (and code? code) (assoc :call/code  {(:path scope) code}
                                                  :call/range [(:from scope) (:to scope)])))))
     (call-model r :talk #(talk-parts text %) nil)))
@@ -578,7 +579,7 @@
   (if-let [entry (:last-evaluation v)]
     (let [r (if (threads/current (:session spar)) r (new-thread r (scope-now v)))
           a (:session (:spar r))
-          fact (talk/evaluation entry (:id (threads/current a)) :sent)]
+          fact (talk/evaluation entry (:thread/id (threads/current a)) :sent)]
       (-> r
           (add :evaluations fact)
           (note :sent-result (select-keys (evaluation-sent fact) [:form :status :value :err :message]))))
@@ -607,7 +608,7 @@
         (-> r
             ;; the selection shows the point, and the scope says what the thread is about
             (effect [:select file from to])
-            (new-thread scope {:point id})
+            (new-thread scope {:thread/point id})
             (say (str "Help me with point " id ": " (:suggestion/point sugg)) scope))))))
 
 (defn- refusal
@@ -1040,7 +1041,7 @@
                            :timeout (:timeout experiment-limits)
                            :text-hash text-hash :experiment (:suggestion/id sugg)}])
             (add :runs {:run/suggestion (:suggestion/id sugg) :run/ns ns :run/path path
-                        :run/repl (:repl req) :run/thread (:id (threads/current a))}))))))
+                        :run/repl (:repl req) :run/thread (:thread/id (threads/current a))}))))))
 
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
@@ -1152,10 +1153,10 @@
             (new-thread r (scope-now (:view r))))
         a (:session (:spar r))
         thread (threads/current a)
-        level (threads/level a (:id thread))]
+        level (threads/current-level a)]
     (if-let [to (threads/moved level step)]
       (-> r
-          (add :levels {:thread (:id thread) :level to})
+          (add :levels {:level/thread (:thread/id thread) :level/to to})
           (note :level {:level to}))
       (note r :level-end {:level level}))))
 
@@ -1259,7 +1260,7 @@
 
 (defmethod step :spar/document [{spar :spar :as r} _]
   (let [a (:session spar)]
-    (if-let [path (or (:path a) (some-> (threads/current a) :scope :path))]
+    (if-let [path (or (:path a) (some-> (threads/current a) :thread/scope :path))]
       (effect r [:open path nil])
       r)))
 

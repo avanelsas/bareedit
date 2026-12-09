@@ -475,8 +475,8 @@
      [:span {:class "title"}
       (str (get-in assistants/assistants [(:kind a) :title])
            (when (assistants/levels? (:kind a))
-             (str " · " (:title (threads/level-info (threads/level a (:id (threads/current a))))))))]
-     (when-let [path (or (:path a) (:path (:scope (threads/current a))))]
+             (str " · " (:title (threads/level-info (threads/current-level a))))))]
+     (when-let [path (or (:path a) (:path (:thread/scope (threads/current a))))]
        [:span {:class "path" :title "Show the file" :on-click [:spar/document]}
         path])
      (when-let [call (talk/running a)]
