@@ -271,6 +271,11 @@
      :name (threads/defined-name form)
      :lines [(line-of doc from) (line-of doc to)]}))
 
+(defn- buffer-text
+  "The text of the file `path` open in the view `v`, or `nil` when it is not open."
+  [v path]
+  (get-in v [:open path :text]))
+
 (defn- scope-now
   "What a question asked now is about, from the open tab in the view `v`, or `nil`.
   It is the selection, or else the top-level form at the cursor, or else the cursor's place."
@@ -303,7 +308,7 @@
   "The text of each file of `paths` that is open in the view `v`, by path."
   [v paths]
   (into {} (for [path (set (remove nil? paths))
-                 :let [text (get-in v [:open path :text])]
+                 :let [text (buffer-text v path)]
                  :when text]
              [path text])))
 
@@ -324,7 +329,7 @@
   [v a thread-id]
   (vec (for [{:evaluation/keys [path text-hash thread] :as e} (:evaluations a)
              :when (= thread-id thread)
-             :let [now (some-> (get-in v [:open path :text]) hash)]]
+             :let [now (some-> (buffer-text v path) hash)]]
          (assoc (evaluation-sent e)
                 :older (cond (nil? now) :unknown
                              (= now text-hash) false
@@ -363,7 +368,7 @@
   [{spar :spar v :view :as r} text scope]
   (if (assistants/levels? (:kind (:session spar)))
     (let [a (:session spar)
-          code (get-in v [:open (:path scope) :text])
+          code (buffer-text v (:path scope))
           level (threads/current-level a)
           code? (= :code level)]
       (-> r
@@ -417,11 +422,22 @@
     (when (and path (documents/of-kind? kind text))
       [path text])))
 
+(defn- continue-document
+  "Returns the result `r` with the assistant `assistant` continuing the document `path`.
+  `text` is the document's text now. The words that continue go to the model as the first turn."
+  [r assistant path text]
+  (-> r
+      (begin assistant path text)
+      (note :continuing {:path path})
+      (say continue-words)
+      to-pane))
+
 (defn- start
   "Returns the result `r` with the assistant `assistant` started, from the open tab.
   A document of its kind in the open tab is continued at once. Otherwise the path of a
   new document is asked for, with `:starts-from` or `:passed-over` when the open tab holds
-  one. With a session open, a toast says so."
+  one. A Markdown file passed over may still be continued, as the answer `:continue`.
+  With a session open, a toast says so."
   [{spar :spar v :view :as r} assistant]
   (if-let [open (:session spar)]
     (toast r :info (assistants/open-text (:kind open)))
@@ -435,11 +451,7 @@
 
         :else
         (if-let [[path text] (open-document v document)]
-        (-> r
-            (begin assistant path text)
-            (note :continuing {:path path})
-            (say continue-words)
-            to-pane)
+          (continue-document r assistant path text)
         (let [[from] (when-let [from-kind (get-in documents/kinds [document :starts-from])]
                        (open-document v from-kind))
               passed-over (when-not from (:path (open-markdown v)))]
@@ -482,8 +494,11 @@
       (assoc-in [:view :open path] {:language language :repl nil})
       (with-written-text path text)))
 
-(defmethod answer :spar/new-document [r {:keys [assistant path language starts-from]} choice]
+(defmethod answer :spar/new-document [r {:keys [assistant path language starts-from passed-over]} choice]
   (case choice
+    :continue (if-let [text (buffer-text (:view r) passed-over)]
+                (continue-document r assistant passed-over text)
+                (toast r :info (documents/closed-text passed-over)))
     :start  (let [document (assistants/document assistant)
                   text (documents/markdown document)]
               (-> r
@@ -499,7 +514,7 @@
   "The whole file in the open tab of the view `v`, as a scope, or `nil` without one."
   [v]
   (let [path (:path (:active v))]
-    (when-let [text (get-in v [:open path :text])]
+    (when-let [text (buffer-text v path)]
       {:path path :from 0 :to (count text) :text text :name nil
        :lines [1 (line-of text (count text))]})))
 
@@ -510,7 +525,7 @@
   [{spar :spar v :view :as r} scope word]
   (let [lens (if word (lenses/by-word word) (lenses/lens lenses/default-lens))
         scope (if (= :file scope) (file-scope v) (scope-now v))
-        code (get-in v [:open (:path scope) :text])]
+        code (buffer-text v (:path scope))]
     (cond
       (nil? lens)
       (note r :unknown-lens {:word word :words (vec (lenses/words))})
@@ -560,7 +575,7 @@
       ;; the changed files as the developer sees them: an open buffer over the disk
       (let [texts (merge texts (open-buffers v paths))
             k (:lens req)
-            watch (fn [a] (reduce (fn [a p] (session/watching a p (get-in v [:open p :text]))) a paths))]
+            watch (fn [a] (reduce (fn [a p] (session/watching a p (buffer-text v p))) a paths))]
         (-> r
             (change-session watch)
             (note :reviewing {:lens k :changes (count paths)})
@@ -697,7 +712,7 @@
       (empty? (plan/steps plan-text)) (note r :no-steps {:path plan})
       :else
       (-> r
-          (change-session session/watching plan (get-in v [:open plan :text]))
+          (change-session session/watching plan (buffer-text v plan))
           (note :checking-plan {:path plan})
           (call-model :what-next
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
@@ -995,7 +1010,7 @@
   [{spar :spar v :view :as r} sugg]
   (let [id (:suggestion/id sugg)
         file (:suggestion/path sugg)
-        text (get-in v [:open file :text])
+        text (buffer-text v file)
         version (talk/version (:session spar))]
     (if-not text
       (note r :closed {:path file :for :run})
@@ -1031,7 +1046,7 @@
       (or (nil? a) (nil? sugg)) r
       (not= :ok status)         (note r :problem {:message message})
       :else
-      (let [text-hash (some-> (get-in v [:open path :text]) hash)]
+      (let [text-hash (some-> (buffer-text v path) hash)]
         (-> r
             ;; the scratch namespace first, then the experiment in it, in the same session
             (send :eval {:path path :ns nil :line 1 :code form})

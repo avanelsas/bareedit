@@ -321,8 +321,16 @@
     (let [labels #(set (map :label (page/palette-items (assoc % :palette {:kind :commands :query ""}))))]
       (is (contains? (labels steps/initial-state) "Start exploration assistant"))
       (is (not (contains? (labels (assoc steps/initial-state :read-only? true)) "Start exploration assistant")))))
-  (testing "the new-document dialog says why the open document was not continued"
+  (testing "the new-document dialog says why the open document was not continued, and offers to continue it"
     (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md"
-                                                    :language :markdown :passed-over "notes/idea.md"}])]
-      (is (re-find #"notes/idea\.md is not a spec\. Its sections differ, so a new one starts\."
-                   (text (first (elements (page/page s (fn [_])) :x-modal))))))))
+                                                    :language :markdown :passed-over "notes/idea.md"}])
+          modal (text (first (elements (page/page s (fn [_])) :x-modal)))]
+      (is (re-find #"notes/idea\.md does not have the sections of a spec\. Continue it as a spec, or start a new one\." modal))
+      (is (re-find #"Continue idea\.md" modal))
+      (is (re-find #"Start new" modal))))
+  (testing "with no document passed over, the dialog offers only to start"
+    (let [s (assoc steps/initial-state :questions [{:kind :spar/new-document :assistant :spec :path "docs/spec.md"
+                                                    :language :markdown}])
+          modal (text (first (elements (page/page s (fn [_])) :x-modal)))]
+      (is (not (re-find #"Continue" modal)))
+      (is (re-find #"Start" modal)))))

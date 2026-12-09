@@ -69,6 +69,29 @@
           again (d/run ended s/start-exploration)]
       (is (= [:continuing] (d/notes again))))))
 
+(deftest continuing-a-document-of-any-form
+  (doseq [[kind start] [[:exploration s/start-exploration]
+                        [:spec (s/command :spar/start-spec {:start :spec})]
+                        [:plan (s/command :spar/start-plan {:start :plan})]]]
+    (let [text "# Notes\n\n## Ideas\n\nCards from notes.\n"
+          c (d/context (d/view {:open {"notes/idea.md" text} :active ["notes/idea.md" 0]}))
+          asked-c (d/run c start)
+          c2 (d/run asked-c [:spar/answered (asked asked-c) :continue])]
+      (testing (str "a Markdown file without the sections of " (name kind) " is continued when asked, as it is")
+        (is (= "notes/idea.md" (:passed-over (asked asked-c))))
+        (is (= {:kind kind :path "notes/idea.md"} (select-keys (d/session c2) [:kind :path])))
+        (is (empty? (d/effects-of c2 :create-document)))
+        (is (= {:kind :continuing :path "notes/idea.md"} (d/last-note c2)))
+        (is (= steps/continue-words (get-in (d/request-of c2 :spar/call) [:parts :text]))))))
+  (testing "a file closed before Continue is answered is not continued, and a toast says so"
+    (let [c (d/context (d/view {:open {"notes/idea.md" "# Notes\n"} :active ["notes/idea.md" 0]}))
+          asked-c (d/run c s/start-exploration)
+          closed (assoc-in asked-c [:view :open] {})
+          c2 (d/run closed [:spar/answered (asked asked-c) :continue])]
+      (is (nil? (d/session c2)))
+      (is (= [[:toast :info "notes/idea.md is no longer open, so it was not continued."]]
+             (d/effects-of c2 :toast))))))
+
 (deftest a-spec-starts-from-an-exploration
   (let [c (d/context (d/view {:open {"docs/exploration.md" template} :active ["docs/exploration.md" 0]}))
         asked-c (d/run c (s/command :spar/start-spec {:start :spec}))

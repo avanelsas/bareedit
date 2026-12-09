@@ -19,25 +19,26 @@
   [:x-button {:variant variant :on-click on-click} label])
 
 (defn- path-dialog
-  "The dialog that asks for a path, titled `title`, whose button `label` answers `choice`.
-  It shows the path of `question` and its `problem`, if any, and a `note` above the path when
-  given. Typing calls `dispatch` with `[:question-path text]`."
-  ([title label choice question problem dispatch]
-   (path-dialog title label choice question problem dispatch nil))
-  ([title label choice {:keys [path]} problem dispatch note]
-   (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
-     [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
-      [:div {:slot "header"} title]
-      (when note [:p note])
-      [:x-form-field {:label "Path in the project" :value path :error (or problem "")
-                      :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
-                      :on-keydown (fn [^js e]
-                                    (when (= "Enter" (.-key e))
-                                      (.preventDefault e)
-                                      (dispatch [:answer choice])))}]
-      [:div {:slot "footer" :class "actions"}
-       (button "secondary" "Cancel" (answer :cancel))
-       [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]])))
+  "The dialog that asks for the path of `question`, showing its `problem`, if any.
+  `options` is a map of the dialog's `:title`, and the `:label` of its main button with the
+  `:choice` it answers. It may hold a `:note` above the path, and an `:other` button as
+  `{:label :choice}`, before the main one. Typing calls `dispatch` with `[:question-path text]`."
+  [{:keys [path]} problem dispatch {:keys [title label choice note other]}]
+  (let [answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
+    [:x-modal {:open true :label title :size "sm" :on-x-modal-dismiss (answer :cancel)}
+     [:div {:slot "header"} title]
+     (when note [:p note])
+     [:x-form-field {:label "Path in the project" :value path :error (or problem "")
+                     :on-x-form-field-input (fn [^js e] (dispatch [:question-path (.. e -detail -value)]))
+                     :on-keydown (fn [^js e]
+                                   (when (= "Enter" (.-key e))
+                                     (.preventDefault e)
+                                     (dispatch [:answer choice])))}]
+     [:div {:slot "footer" :class "actions"}
+      (button "secondary" "Cancel" (answer :cancel))
+      (when other
+        (button "secondary" (:label other) (answer (:choice other))))
+      [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]]))
 
 (defn question-view
   "The dialog for the first open question in the state `s`, or `nil` when there is none.
@@ -67,15 +68,24 @@
         (button "primary" "Save" (answer :save))]]
 
       :new-file
-      (path-dialog "New file" "Create" :create question (steps/question-problem s question) dispatch)
+      (path-dialog question (steps/question-problem s question) dispatch
+                   {:title "New file" :label "Create" :choice :create})
 
       :rename
-      (path-dialog (str "Rename " file) "Rename" :rename question (steps/question-problem s question) dispatch)
+      (path-dialog question (steps/question-problem s question) dispatch
+                   {:title (str "Rename " file) :label "Rename" :choice :rename})
 
       :spar/new-document
-      (path-dialog (assistants/start-title (:assistant question)) "Start" :start question
-                   (steps/question-problem s question) dispatch
-                   (some->> (:passed-over question) (documents/passed-over-text (assistants/document (:assistant question)))))
+      (let [passed-over (:passed-over question)]
+        (path-dialog question (steps/question-problem s question) dispatch
+                     (cond-> {:title  (assistants/start-title (:assistant question))
+                              :label  "Start"
+                              :choice :start}
+                       passed-over (assoc :label "Start new"
+                                          :note  (documents/passed-over-text (assistants/document (:assistant question))
+                                                                             passed-over)
+                                          :other {:label  (str "Continue " (model/file-name passed-over))
+                                                  :choice :continue}))))
 
       :spar/experiment
       (pane/experiment-dialog (:spar s) (:experiment question) [:answer])

@@ -30,9 +30,12 @@
       (is (str/includes? text "What would make it fail?")))))
 
 (deftest the-words-of-a-kind
-  (testing "a Markdown file Start did not continue is named, with why"
-    (is (= "notes/idea.md is not a spec. Its sections differ, so a new one starts."
-           (documents/passed-over-text :spec "notes/idea.md")))))
+  (testing "a Markdown file Start did not continue at once is named, with why and what can be done"
+    (is (= "notes/idea.md does not have the sections of a spec. Continue it as a spec, or start a new one."
+           (documents/passed-over-text :spec "notes/idea.md"))))
+  (testing "a file closed before it was continued is named, with why"
+    (is (= "notes/idea.md is no longer open, so it was not continued."
+           (documents/closed-text "notes/idea.md")))))
 
 (deftest telling-a-kind-by-its-headings
   (is (documents/of-kind? :exploration (documents/markdown :exploration)))
