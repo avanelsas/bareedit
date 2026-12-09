@@ -4,6 +4,7 @@
   sends unasked is `{:event ...}`. Messages travel as EDN text."
   (:require [bare-edit.search :as search]
             [bare-edit.spar.protocol :as sp]
+            [clojure.string :as str]
             #?(:clj [clojure.edn :as edn]
                :cljs [cljs.reader :as edn])))
 
@@ -60,7 +61,8 @@
    :boolean  {:valid? boolean?
               :words "true or false" :example true}
    :query    {:valid? search/query?
-              :words "a query (a map of :text, :case, :regexp and :word)" :example search/blank-query}
+              :words (str "a query (a map of " (str/join ", " (keys search/blank-query)) ")")
+              :example search/blank-query}
    :keyword  {:valid? keyword?
               :words "a keyword" :example :talk}
    :map      {:valid? map?

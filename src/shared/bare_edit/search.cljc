@@ -1,6 +1,8 @@
 (ns bare-edit.search
   "Finding text, as pure functions that the editor, the server and the demo share.
-  A query is `{:text :case :regexp :word}`. Each line is searched on its own."
+  A query is `{:query/text :query/match-case? :query/regexp? :query/whole-word?}`, and a match is
+  `{:match/path :match/line :match/text}`. A reply gives a match `:match/excerpt` in place of
+  its whole line. Each line is searched on its own."
   (:require [clojure.string :as str]))
 
 (def max-matches
@@ -21,25 +23,32 @@
 
 (def blank-query
   "The query with no text and every option off."
-  {:text "" :case false :regexp false :word false})
+  {:query/text "" :query/match-case? false :query/regexp? false :query/whole-word? false})
 
 (defn query?
   "Whether `q` is a query: a map with the keys of [[blank-query]], text and three booleans."
   [q]
-  (and (map? q) (string? (:text q)) (every? #(boolean? (get q %)) [:case :regexp :word])))
+  (and (map? q)
+       (string? (:query/text q))
+       (every? #(boolean? (get q %)) (keys (dissoc blank-query :query/text)))))
+
+(defn blank?
+  "Whether the query `q` has no text, so that it finds nothing."
+  [q]
+  (empty? (:query/text q)))
 
 (defn pattern
   "The compiled pattern of the query `q`, as `{:pattern re}`, or `nil` when its text is empty.
   A regular expression that does not compile gives `{:problem sentence}`. It follows the
   rules of the platform it runs on."
-  [{:keys [text case regexp word]}]
-  (when (seq text)
-    (let [source (cond->> (if regexp text (escape text))
-                   word (#(str "\\b(?:" % ")\\b")))]
+  [{:query/keys [text match-case? regexp? whole-word?] :as q}]
+  (when-not (blank? q)
+    (let [source (cond->> (if regexp? text (escape text))
+                   whole-word? (#(str "\\b(?:" % ")\\b")))]
       (try {:pattern #?(:clj  (java.util.regex.Pattern/compile
-                               source (if case 0 (bit-or java.util.regex.Pattern/CASE_INSENSITIVE
-                                                         java.util.regex.Pattern/UNICODE_CASE)))
-                        :cljs (js/RegExp. source (if case "g" "gi")))}
+                               source (if match-case? 0 (bit-or java.util.regex.Pattern/CASE_INSENSITIVE
+                                                               java.util.regex.Pattern/UNICODE_CASE)))
+                        :cljs (js/RegExp. source (if match-case? "g" "gi")))}
            (catch #?(:clj Exception :cljs :default) _
              {:problem "The regular expression is not valid."})))))
 
@@ -65,13 +74,13 @@
 
 (defn found
   "The lines of `files`, `[path text]` pairs, where `re` matches, at most `limit` of them.
-  Returns `{:matches :more}`: `{:path :line :text}` for each matching line, and whether lines
+  Returns `{:matches :more}`: a match for each matching line, and whether lines
   past `limit` were left out. A lazy `files` is read only as far as needed."
   [re files limit]
   (let [hits (for [[path text] files
                    [i line]    (map-indexed vector (str/split-lines text))
                    :when (seq (line-ranges re line))]
-               {:path path :line (inc i) :text line})
+               {:match/path path :match/line (inc i) :match/text line})
         [kept more] (split-at limit hits)]
     {:matches (vec kept) :more (boolean (seq more))}))
 
@@ -81,12 +90,17 @@
   (let [shown (str/triml text)]
     (subs shown 0 (min max-line-length (count shown)))))
 
+(defn- reply-match
+  "The match `m` as a reply gives it, with the [[excerpt]] of its line in place of the line."
+  [m]
+  (-> m (assoc :match/excerpt (excerpt (:match/text m))) (dissoc :match/text)))
+
 (defn search
   "The reply to the query `q` over `files`, `[path text]` pairs in the order to search them.
-  It gives at most [[max-matches]] lines, each an [[excerpt]], or `{:problem sentence}`."
+  It gives at most [[max-matches]] matches, each with its `:match/excerpt`, or `{:problem sentence}`."
   [q files]
   (let [{re :pattern problem :problem} (pattern q)]
     (cond problem   {:problem problem}
           (nil? re) {:matches [] :more false}
           :else     (update (found re files max-matches) :matches
-                            (partial mapv #(update % :text excerpt))))))
+                            (partial mapv reply-match)))))

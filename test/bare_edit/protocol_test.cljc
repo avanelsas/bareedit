@@ -54,8 +54,9 @@
     (p/event :out {:text "hi"})      :event))
 
 (deftest wire-format
-  (testing "keywords, sets and :absent survive the round trip"
+  (testing "keywords, qualified keys, sets and :absent survive the round trip"
     (let [msg (p/reply 7 :ok {:files {"a.clj" {:text "(ns a)" :version :absent}}
+                              :matches [{:match/path "a.clj" :match/line 1 :match/excerpt "(ns a)"}]
                               :tags #{:x :y}})]
       (is (= msg (p/decode (p/encode msg))))))
   (testing "text that is not EDN reads as nil"
