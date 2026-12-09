@@ -1,9 +1,11 @@
 (ns bare-edit.spar.anchors
   "Where the assistant's suggestions sit in a text, as pure functions of values.
   A suggestion is placed once, against the text the model saw, as `:at`, and where it is
-  now is computed from the changes since. A change is `{:version :by :edits}`: the version
-  it makes, who made it, `:developer`, `:disk` or the ids of the suggestions it applied, and
-  its edits, `[from to inserted]` in the coordinates before it, in order, never overlapping."
+  now is computed from the changes since. A change is
+  `{:change/path :change/version :change/by :change/edits}`: the path of the file it changed,
+  or `:document` for the session's document, the version it makes, who made it, `:developer`,
+  `:disk` or the ids of the suggestions it applied, and its edits, `[from to inserted]` in the
+  coordinates before it, in order, never overlapping."
   (:require [clojure.string :as str]))
 
 ;; ── Sections and placing ───────────────────────────────────────────────
@@ -115,7 +117,7 @@
   inserted where it is."
   [r c]
   (let [[a b] r
-        edits (:edits c)]
+        edits (:change/edits c)]
     (if (some #(touches? % r) edits)
       {:touched c}
       {:range [(map-position a edits true)
@@ -136,7 +138,7 @@
 (defn changes-after
   "The changes of `changes` with a version after the suggestion `s` was made."
   [s changes]
-  (filter #(> (:version %) (:version s)) changes))
+  (filter #(> (:change/version %) (:version s)) changes))
 
 (defn anchor-now
   "Where the suggestion `s` is now, after the session's `changes`.
@@ -164,9 +166,9 @@
   Unlike [[anchor-now]], it goes on through a change that touched it."
   [{:keys [at version]} changes]
   (when at
-    (reduce (fn [p c] (point-after p (:edits c)))
+    (reduce (fn [p c] (point-after p (:change/edits c)))
             (first at)
-            (filter #(> (:version %) version) changes))))
+            (filter #(> (:change/version %) version) changes))))
 
 ;; ── Status ─────────────────────────────────────────────────────────────
 
@@ -189,7 +191,7 @@
     (cond
       decision        {:status (:decision decision)}
       (:unplaced now) {:status :unplaced}
-      (:touched now)  {:status :stale :by (:by (:touched now)) :version (:version (:touched now))}
+      (:touched now)  {:status :stale :by (:change/by (:touched now)) :version (:change/version (:touched now))}
       clash           {:status :conflicting :with (:id clash)}
       :else           {:status :pending :range (:range now)})))
 

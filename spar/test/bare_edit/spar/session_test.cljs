@@ -332,7 +332,7 @@
     (testing "yes applies it, as a change of that file, and the next call says so"
       (let [c2 (d/run c [:spar/send "yes"])]
         (is (d/includes? c2 s/settings-path "(merge-with merge defaults user)"))
-        (is (= s/settings-path (:file (last (:changes (d/session c2))))))
+        (is (= s/settings-path (:change/path (last (:changes (d/session c2))))))
         (is (= {:id 1 :status :accepted} (get-in (d/request-of c2 :spar/call) [:parts :result]))))))
   (testing "an edit whose code is not in the form asked about is not placed"
     (let [c (d/talked (s/at-code) "Again." {:text "No." :suggestion {:op "replace" :find "(slurp path)" :text "x"}})]
@@ -357,7 +357,7 @@
       (is (d/includes? c2 "docs/exploration.md" "## The idea as first stated\n\n\"Flashcards from my notes.\"\n"))
       (is (= (d/text-of c2 "docs/exploration.md") (get-in a [:seen :document]))))
     (testing "the change and the decision are facts, and a note says so"
-      (is (= [1] (:by (last (:changes a)))))
+      (is (= [1] (:change/by (last (:changes a)))))
       (is (= :accepted (:decision (talk/decision-of a 1))))
       (is (= {:kind :accepted :ids [1]} (d/last-note c2))))
     (testing "a bare yes goes to the model too, with the document as the edit made it"

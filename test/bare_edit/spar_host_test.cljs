@@ -224,11 +224,11 @@
         id (host/tab-of s "docs/exploration.md")
         old (get-in s [:buffers id :buffer/state])]
     (testing "an edit in the editor is the developer's"
-      (is (= :developer (:by (last (:changes (session (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]))))))))
+      (is (= :developer (:change/by (last (:changes (session (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]))))))))
     (testing "a change read from disk is the disk's"
       (let [r2 (run s [:focus])
             r3 (run (:state r2) (answer (request r2 :read) :ok {:files {"docs/exploration.md" {:file/text (str (editor/text old) "Disk.\n") :file/version "v2"}}}))]
-        (is (= :disk (:by (last (:changes (session r3))))))))
+        (is (= :disk (:change/by (last (:changes (session r3))))))))
     (testing "a rename of the document takes the session with it"
       (let [r2 (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])]
         (is (= "docs/idea-talk.md" (:path (session (run (:state r2) (answer (request r2 :rename) :ok {:version "v1"}))))))))))

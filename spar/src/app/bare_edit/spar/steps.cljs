@@ -1039,13 +1039,13 @@
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
           {:keys [edits ids skipped]} (anchors/edits-for before ready language)
           text (anchors/apply-edits before edits)
-          version (inc (talk/version (:session spar)))
+          version (talk/next-version (:session spar))
           path (if (= :document file) (:path (:session spar)) file)
           r (-> r
                 (effect [:edit path edits])
                 (with-written-text path text)
                 (change-session assoc-in [:seen file] text)
-                (add :changes {:file file :version version :by ids :edits edits}))]
+                (add :changes {:change/path file :change/version version :change/by ids :change/edits edits}))]
       (cond-> (reduce #(add %1 :decisions {:suggestion %2 :decision :accepted :version version}) r ids)
         (seq ids)     (note :accepted {:ids ids})
         (seq skipped) (note :skipped {:ids skipped})))

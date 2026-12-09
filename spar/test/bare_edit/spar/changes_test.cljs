@@ -27,10 +27,10 @@
         v (talk/version (d/session c))]
     (testing "an edit by the developer is a change of the document made by them, and a new version"
       (let [a (d/session (d/edited c s/document-path "Flashcards" "Flashcardz"))]
-        (is (= {:file :document :by :developer} (select-keys (last (:changes a)) [:file :by])))
+        (is (= {:change/path :document :change/by :developer} (select-keys (last (:changes a)) [:change/path :change/by])))
         (is (= (inc v) (talk/version a)))))
     (testing "an edit on disk is a change made by the disk"
-      (is (= :disk (:by (last (:changes (d/session (d/edited c s/document-path "Flashcards" "Flashcardz" :disk))))))))
+      (is (= :disk (:change/by (last (:changes (d/session (d/edited c s/document-path "Flashcards" "Flashcardz" :disk))))))))
     (testing "the same text again is no change"
       (is (= v (talk/version (d/session (d/run c [:spar/observe :developer]))))))))
 
