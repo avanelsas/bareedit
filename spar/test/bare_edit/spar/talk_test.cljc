@@ -12,16 +12,16 @@
 (defn- call
   "A talk call with the id `id` and the cut `from`, the id of the first talk call it sent."
   [id from]
-  {:t id :id id :recipe :talk :version 0 :document doc :files [] :from from
-   :provider {:name "anthropic" :model "m" :prices {"m" {:input 1.0 :output 2.0}}}})
+  {:t id :call/id id :call/recipe :talk :call/version 0 :call/document doc :call/files [] :call/from from
+   :call/provider {:name "anthropic" :model "m" :prices {"m" {:input 1.0 :output 2.0}}}})
 
 (defn- reply
   "The reply to the call `id`, with `input` tokens read from the cache."
   [id input]
-  {:t id :call id :model "m" :stop-reason :end :stopped false
-   :asked {:role :user :texts [(str "message " id)]}
-   :usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
-   :answered {:role :assistant :text (str "reply " id)
+  {:t id :reply/call id :reply/model "m" :reply/stop-reason :end :reply/stopped false
+   :reply/asked {:role :user :texts [(str "message " id)]}
+   :reply/usage {:input 4 :cache-read input :cache-write 100 :cache-write-1h 0 :output 300}
+   :reply/answered {:role :assistant :text (str "reply " id)
               :provider-data {:content [{:type "thinking" :thinking "" :signature (str "sig" id)}
                                         {:type "text" :text (str "reply " id)}]}}})
 
@@ -59,23 +59,27 @@
     (is (= 1 (talk/next-version (assoc session :changes [])))))
   (testing "no call runs while every call has a reply"
     (is (nil? (talk/running session)))
-    (is (= 4 (:id (talk/running (update session :calls conj (call 4 1)))))))
+    (is (= 4 (:call/id (talk/running (update session :calls conj (call 4 1)))))))
   (testing "a failed call ends, and is left out of the talk"
-    (let [failed (-> session (update :calls conj (call 4 1)) (update :replies conj {:t 40 :call 4 :error "busy"}))]
+    (let [failed (-> session (update :calls conj (call 4 1)) (update :replies conj {:t 40 :reply/call 4 :reply/error "busy"}))]
       (is (nil? (talk/running failed)))
-      (is (= [1 2 3] (map :id (talk/talk-calls failed))))))
+      (is (= [1 2 3] (map :call/id (talk/talk-calls failed))))))
+  (testing "a call is found by its id, and a failed reply names its call and the message"
+    (is (= (call 2 1) (talk/call-of session 2)))
+    (is (nil? (talk/call-of session 9)))
+    (is (= {:reply/call 4 :reply/error "busy"} (talk/failed-reply (call 4 1) "busy"))))
   (testing "a reply is usable when it is there, did not fail and has no problem"
     (is (talk/usable? (reply 1 1000)))
     (are [r] (not (talk/usable? r))
       nil
-      {:call 4 :error "busy"}
-      (assoc (reply 4 4000) :problem "The reply does not have the expected shape: {")))
+      {:reply/call 4 :reply/error "busy"}
+      (assoc (reply 4 4000) :reply/problem "The reply does not have the expected shape: {")))
   (testing "a reply with a problem ends its call, and is left out of the talk"
     (let [unfit (-> session
                     (update :calls conj (call 4 1))
-                    (update :replies conj (assoc (reply 4 4000) :problem "The reply does not have the expected shape: {")))]
+                    (update :replies conj (assoc (reply 4 4000) :reply/problem "The reply does not have the expected shape: {")))]
       (is (nil? (talk/running unfit)))
-      (is (= [1 2 3] (map :id (talk/talk-calls unfit))))
+      (is (= [1 2 3] (map :call/id (talk/talk-calls unfit))))
       (is (= 16 (:input (talk/usage unfit))))))
   (testing "the files read now follow read and forget, in the order of their latest read"
     (is (= ["b.md"] (talk/files-now (:reads session))))
@@ -141,7 +145,7 @@
         answers (fn [request] (take-nth 2 (rest (kept session request))))]
     (testing "every earlier call sends its asked turn and its answer, provider data included"
       (is (= 6 (count (talk/earlier-turns session {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of))))
-      (is (= [(:asked (reply 1 0)) (:answered (reply 1 0))]
+      (is (= [(:reply/asked (reply 1 0)) (:reply/answered (reply 1 0))]
              (take 2 (talk/earlier-turns session {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of))))
       (is (= [true true true] (answers {:prompt "talk" :from 1 :provider "anthropic" :model "m"}))))
     (testing "after the cut moved, the calls before it are left out and the rest lose their provider data"
@@ -152,8 +156,8 @@
       (is (every? false? (take-nth 2 (kept session {:prompt "talk" :from 1 :provider "anthropic" :model "m"})))))
     (testing "a reply that did not finish goes without its provider data, but keeps its text"
       (let [stopped (-> session
-                        (assoc-in [:replies 1 :stopped] true)
-                        (assoc-in [:replies 2 :stop-reason] :limit))
+                        (assoc-in [:replies 1 :reply/stopped] true)
+                        (assoc-in [:replies 2 :reply/stop-reason] :limit))
             turns (talk/earlier-turns stopped {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of)]
         (is (= [true false false] (map #(contains? % :provider-data) (take-nth 2 (rest turns)))))
         (is (= ["reply 1" "reply 2" "reply 3"] (map :text (take-nth 2 (rest turns)))))))
@@ -161,7 +165,7 @@
       (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "local" :model "m"})))
       (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "anthropic" :model "m2"})))
       (is (= [false true true] (map #(contains? % :provider-data)
-                                    (take-nth 2 (rest (talk/earlier-turns (update-in session [:replies 0] dissoc :model)
+                                    (take-nth 2 (rest (talk/earlier-turns (update-in session [:replies 0] dissoc :reply/model)
                                                                           {:prompt "talk" :from 1 :provider "anthropic" :model "m"}
                                                                           prompt-of)))))))
     (testing "when the cut is the new call itself there are no earlier turns"
@@ -182,28 +186,29 @@
   (testing "what a session cost adds up each reply at the prices its call carried, for the model that answered"
     (let [want (/ (* 3 (+ (* 1.0 4) (* 2.0 300))) 1e6)
           near? (fn [{:keys [dollars]}] (< (Math/abs (- want dollars)) 1e-12))
-          priced (update session :replies (fn [rs] (mapv #(assoc % :usage {:input 4 :output 300}) rs)))]
+          priced (update session :replies (fn [rs] (mapv #(assoc % :reply/usage {:input 4 :output 300}) rs)))]
       (testing "with tokens of kinds the prices lack, it is partial"
         (is (near? (talk/spent session)))
         (is (true? (:partial? (talk/spent session)))))
       (is (near? (talk/spent priced)))
       (is (false? (:partial? (talk/spent priced))))
-      (is (true? (:partial? (talk/spent (assoc-in priced [:replies 0 :model] "other")))))
+      (is (true? (:partial? (talk/spent (assoc-in priced [:replies 0 :reply/model] "other")))))
       (testing "a dated snapshot of the model asked for has its prices, another model has none"
-        (let [asked (get-in priced [:calls 0 :provider :model])
-              as (fn [m] (talk/spent (update priced :replies (fn [rs] (mapv #(assoc % :model m) rs)))))]
+        (let [asked (get-in priced [:calls 0 :call/provider :model])
+              as (fn [m] (talk/spent (update priced :replies (fn [rs] (mapv #(assoc % :reply/model m) rs)))))]
           (is (= (talk/spent priced) (as (str asked "-2025-08-07"))))
           (is (nil? (as (str asked "x-2025-08-07"))))
           (is (nil? (as (str "x-" asked)))))))
-    (is (nil? (talk/spent (update session :calls (fn [cs] (mapv #(update % :provider dissoc :prices) cs)))))))
+    (is (nil? (talk/spent (update session :calls (fn [cs] (mapv #(update % :call/provider dissoc :prices) cs)))))))
   (testing "the usage of a session sums the kinds its replies report"
     (is (= {:input 3 :output 4 :reasoning 2}
-           (talk/usage {:replies [{:usage {:input 1 :output 2}} {:usage {:input 2 :output 2 :reasoning 2}} {:call 9 :error "busy"}]})))))
+           (talk/usage {:replies [{:reply/usage {:input 1 :output 2}} {:reply/usage {:input 2 :output 2 :reasoning 2}}
+                                  {:reply/call 9 :reply/error "busy"}]})))))
 
 (deftest exit
   (testing "with a suggestion pending, the exit asks, and counts the new ones"
     (let [checked (-> session
-                      (update :calls conj (assoc (call 4 1) :recipe :exit-check))
+                      (update :calls conj (assoc (call 4 1) :call/recipe :exit-check))
                       (update :suggestions conj {:t 50 :id 3 :call 4 :source :exit-check :section "Assumptions"
                                                  :op :add :find "" :text "- y" :version 0 :at [60 60]}))]
       (is (= {:pending 1 :new 0} (talk/exit-outcome session)))

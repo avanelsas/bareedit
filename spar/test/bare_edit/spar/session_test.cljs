@@ -166,7 +166,7 @@
              (:parts req))))
     (testing "the turn and the call are facts, the call runs, and the next call's key moves on"
       (is (= {:role :developer :call (:call req) :text "I want flashcards."} (dissoc (last (:talk a)) :t)))
-      (is (= (:call req) (:id (talk/running a))))
+      (is (= (:call req) (:call/id (talk/running a))))
       (is (= (inc (:call req)) (get-in c [:spar :next-call])))))
   (testing "the files pointed to go with the call"
     (let [c (d/run (s/started) [:spar/send "read notes/idea.md"] [:spar/send "Hi"])]
@@ -236,7 +236,7 @@
     (testing "an error ends the call as a fact, with a note"
       (let [a (d/session (d/run c (d/reply-to req :error {:message "The service is busy."})))]
         (is (nil? (talk/running a)))
-        (is (= "The service is busy." (:error (last (:replies a)))))
+        (is (= "The service is busy." (:reply/error (last (:replies a)))))
         (is (= {:kind :error :message "The service is busy."} (dissoc (last (:notes a)) :t)))))
     (testing "a conflict also asks the server for the settings again"
       (is (= [:send :config {} nil]
@@ -246,14 +246,14 @@
                                              :answered {:role :assistant :text ""} :usage {:input 10 :output 5}
                                              :stop-reason :end :sent {}}))
             a (d/session c2)]
-        (is (= "Not the shape." (:problem (last (:replies a)))))
+        (is (= "Not the shape." (:reply/problem (last (:replies a)))))
         (is (= 5 (:output (talk/usage a))))
         (is (= {:kind :unusable :call (:call req) :recipe :talk} (d/last-note c2)))
         (is (= [] (get-in (d/request-of (d/run c2 [:spar/send "Again"]) :spar/call) [:parts :talk])))))
     (testing "a disconnect ends the running call as failed"
       (let [a (d/session (d/run c [:spar/disconnected]))]
         (is (nil? (talk/running a)))
-        (is (:error (last (:replies a))))))))
+        (is (:reply/error (last (:replies a))))))))
 
 (deftest stopping-a-reply
   (let [c (d/run (s/started) [:spar/send "Hi"])
@@ -322,9 +322,9 @@
   (let [c (s/written)
         sugg (last (:suggestions (d/session c)))]
     (testing "the call goes at Code, and keeps a copy of the file, which a call below Code does not"
-      (is (= :code (:level (last (:calls (d/session c))))))
-      (is (some? (:code (last (:calls (d/session c))))))
-      (is (nil? (:code (last (:calls (d/session (d/run (s/coding) [:spar/send "How?"]))))))))
+      (is (= :code (:call/level (last (:calls (d/session c))))))
+      (is (some? (:call/code (last (:calls (d/session c))))))
+      (is (nil? (:call/code (last (:calls (d/session (d/run (s/coding) [:spar/send "How?"]))))))))
     (testing "the edit is a suggestion in the file, placed within the form asked about, and nothing is written"
       (is (= {:file s/settings-path :op :replace} (select-keys sugg [:file :op])))
       (is (= "(merge defaults user)" (apply subs s/code (:at sugg))))

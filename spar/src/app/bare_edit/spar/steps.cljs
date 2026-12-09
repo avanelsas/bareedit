@@ -18,6 +18,7 @@
             [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
+            [clojure.set :as set]
             [clojure.string :as str]))
 
 (def continue-words
@@ -183,10 +184,6 @@
         (#(reduce remove-scratch % (session/runs-going a)))
         end)))
 
-(defn- call-of
-  [a id]
-  (first (filter #(= id (:id %)) (:calls a))))
-
 (defn- move-suggestion
   "The id of the suggestion that the move of the call `call-id` made in the session `a`, or `nil`."
   [a call-id]
@@ -232,7 +229,7 @@
 (defn- call-model
   "Returns the result `r` with a call of `recipe` sent, and recorded as a fact.
   `parts-of` makes its parts from `{:a :from :document :files :provider}`, and `extra` holds
-  more keys for the call, such as a review's `:scope`."
+  more keys for the call, such as a review's `:call/scope`."
   [{spar :spar v :view :as r} recipe parts-of extra]
   (let [a (:session spar)
         id (next-call spar)
@@ -243,8 +240,9 @@
         files (talk/files-now (:reads a))]
     (-> r
         (change assoc-in [:next-call] (inc id))
-        (add :calls (merge extra {:id id :recipe recipe :version (talk/version a) :document document
-                                  :files files :from from :provider provider}))
+        (add :calls (merge extra {:call/id id :call/recipe recipe :call/version (talk/version a)
+                                  :call/document document :call/files files :call/from from
+                                  :call/provider provider}))
         (send :spar/call {:call id :assistant (:kind a) :recipe recipe :provider provider
                           :parts (parts-of {:a a :from from :document document :files files
                                             :provider provider})}))))
@@ -360,10 +358,10 @@
       (-> r
           (cond-> code? (change-session session/watching (:path scope) code))
           (call-model :talk #(coding-parts v text scope %)
-                      (cond-> {:scope-path (:path scope)
-                               :level      (threads/level a (:id (threads/current a)))}
-                        (and code? code) (assoc :code  {(:path scope) code}
-                                                 :range [(:from scope) (:to scope)])))))
+                      (cond-> {:call/scope-path (:path scope)
+                               :call/level      (threads/level a (:id (threads/current a)))}
+                        (and code? code) (assoc :call/code  {(:path scope) code}
+                                                 :call/range [(:from scope) (:to scope)])))))
     (call-model r :talk #(talk-parts text %) nil)))
 
 (defn- say
@@ -520,10 +518,10 @@
                           (merge {:lens  (name (:lens lens))
                                   :focus (-> scope (select-keys [:path :lines :name :text]) (update :name #(or % "")))}
                                  (coding-reads v scope files)))
-                        {:code     {(:path scope) code}
-                         :range    [(:from scope) (:to scope)]
-                         :lens     (:lens lens)
-                         :scope-of (select-keys scope [:name :path])}))))))
+                        {:call/code     {(:path scope) code}
+                         :call/range    [(:from scope) (:to scope)]
+                         :call/lens     (:lens lens)
+                         :call/scope-of (select-keys scope [:name :path])}))))))
 
 (defn- review-changes
   "Returns the result `r` asking the server what changed since the last commit, to review it.
@@ -561,7 +559,7 @@
                            :commit-diff diff
                            :read        {:files (vec (distinct (concat paths files)))}
                            :buffers     texts})
-                        {:code texts :lens k :scope-of {:changes (count paths)}}))))))
+                        {:call/code texts :call/lens k :call/scope-of {:changes (count paths)}}))))))
 
 (defn- send-result
   "Returns the result `r` with the latest evaluation that ended sent to the assistant.
@@ -655,7 +653,7 @@
   (let [a (:session spar)
         latest (talk/latest-review a)
         scope (if latest scope :whole)
-        base (some->> latest :call (call-of a) :document)
+        base (some->> latest :call (talk/call-of a) :call/document)
         doc (session/text-in a (:open v) :document)
         changes (when (and (= :changes scope) doc)
                   (diff/text base doc))]
@@ -666,7 +664,7 @@
         (call-model r :review
                     (fn [{:keys [document files]}]
                       {:scope (name scope) :read {:files files} :document document :diff changes})
-                    {:scope scope})))))
+                    {:call/scope scope})))))
 
 (defmethod run-command :spar/review-this [r command]
   (with-session-in r coding-assistants (:label command) #(review-code % nil nil)))
@@ -703,7 +701,7 @@
           (note :checking-plan {:path plan})
           (call-model :what-next
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
-                      {:code {plan plan-text} :plan {:path plan :text plan-text}})))))
+                      {:call/code {plan plan-text} :call/plan {:path plan :text plan-text}})))))
 
 (defmethod run-command :spar/review-changes [r command]
   (with-session-in r document-assistants (:label command) #(review % :changes)))
@@ -756,19 +754,19 @@
   `extra` holds more keys, a point's `:why` and `:point`. It is placed against what the
   call sent. One that cannot be placed is kept without `:at`, and a note says why."
   [{spar :spar :as r} call value extra]
-  (let [code (:code call)
+  (let [code (:call/code call)
         path (when code (or (:path value) (first (keys code))))
         text (get code path)
         sugg (assoc (merge (select-keys value [:section :find :text]) (when-let [p (:principle value)] {:principle p}) extra)
                     :id (inc (count (:suggestions (:session spar))))
-                    :call (:id call) :source (get-in talk/roles [(:recipe call) :source]) :op (keyword (:op value))
+                    :call (:call/id call) :source (get-in talk/roles [(:call/recipe call) :source]) :op (keyword (:op value))
                     :file (if code path :document)
-                    :version (:version call))
+                    :version (:call/version call))
         placed (cond
-                 (and (nil? code) (:document call)) (anchors/place (:document call) sugg)
-                 (some-> (:level call) (not= :code)) {:problem {:reason :not-at-code :count 0}}
+                 (and (nil? code) (:call/document call)) (anchors/place (:call/document call) sugg)
+                 (some-> (:call/level call) (not= :code)) {:problem {:reason :not-at-code :count 0}}
                  (nil? text)  {:problem {:reason :no-file :count 0}}
-                 :else        (anchors/place-in text (or (:range call) [0 (count text)]) sugg))]
+                 :else        (anchors/place-in text (or (:call/range call) [0 (count text)]) sugg))]
     (cond-> (add r :suggestions (assoc sugg :at (:at placed)))
       (:problem placed) (note :unplaced (merge (select-keys sugg [:section :find])
                                                         (when code {:path path})
@@ -817,27 +815,27 @@
       secret
       (note r :experiment-never-send {:name secret :pattern pattern})
 
-      (and defined (not= :code (:level call)))
-      (note r :experiment-defines {:name defined :level (:level call)})
+      (and defined (not= :code (:call/level call)))
+      (note r :experiment-defines {:name defined :level (:call/level call)})
 
       :else
       (add r :suggestions {:id (inc (count (:suggestions (:session spar))))
-                           :call (:id call) :source :move :op :run
-                           :file (:scope-path call) :text (str code) :why why
+                           :call (:call/id call) :source :move :op :run
+                           :file (:call/scope-path call) :text (str code) :why why
                            :warnings (warnings code)
-                           :version (:version call)}))))
+                           :version (:call/version call)}))))
 
 (defn- on-call
   "Returns the result `r` after `f` ran with the session's call that `event` names, if any."
   [{spar :spar :as r} event f]
-  (if-let [call (some-> (:session spar) (call-of (:call event)))]
+  (if-let [call (some-> (:session spar) (talk/call-of (:call event)))]
     (f r call)
     r))
 
 (defn- scratch!
   "Returns the result `r` with `f` and `args` applied to the scratch of the call `call`."
   [r call f & args]
-  (change-session r #(apply update-in % [:scratch (:id call)] f args)))
+  (change-session r #(apply update-in % [:scratch (:call/id call)] f args)))
 
 (defmethod on-event :spar/move [r event]
   (on-call r event #(scratch! %1 %2 assoc :move (keyword (:move event)))))
@@ -869,15 +867,15 @@
   "Returns the result `r` with the points of `value` that did not arrive as events added.
   They are the points of the call `call` after the ones it has."
   [{spar :spar :as r} call value]
-  (let [arrived (count (talk/points-of (:session spar) (:id call)))]
+  (let [arrived (count (talk/points-of (:session spar) (:call/id call)))]
     (reduce #(add-point %1 call %2) r (drop arrived (:points value)))))
 
 (defmulti ^:private completed
   "Returns the result `r` after the call `call` ended well with `value`, by its recipe."
-  (fn [_r call _value _stopped?] (:recipe call)))
+  (fn [_r call _value _stopped?] (:call/recipe call)))
 
 (defmethod completed :talk [r call value _stopped?]
-  (let [id (:id call)
+  (let [id (:call/id call)
         proposed (or (:suggestion value) (:experiment value))
         r (cond-> r
             (and proposed (nil? (move-suggestion (:session (:spar r)) id)))
@@ -897,7 +895,7 @@
   [r call value]
   (let [r (with-points r call value)
         a (:session (:spar r))]
-    (add r :reviews {:id (inc (count (:reviews a))) :call (:id call)
+    (add r :reviews {:id (inc (count (:reviews a))) :call (:call/id call)
                      :checks (vec (:checks value)) :principles (vec (:principles value))})))
 
 (defmethod completed :review [r call value _stopped?]
@@ -907,7 +905,7 @@
   (reviewed r call value))
 
 (defmethod completed :what-next [r call {:keys [done text] :as value} _stopped?]
-  (let [{:keys [path] plan-text :text} (:plan call)
+  (let [{:keys [path] plan-text :text} (:call/plan call)
         {:keys [propose facts]} (plan/answer plan-text value)]
     (-> r
         (cond-> propose
@@ -923,15 +921,20 @@
   (cond-> (with-points r call value)
     (not stopped?) finish-exit))
 
+(def ^:private reply-keys
+  "The keys of the server's reply to a call that the reply fact keeps, each with its key there."
+  {:asked :reply/asked :answered :reply/answered :model :reply/model :usage :reply/usage
+   :stop-reason :reply/stop-reason :problem :reply/problem})
+
 (defn- ended
   "Returns the result `r` after the call `call` ended with `reply`, and did not fail.
   See [[completed]]."
   [r call {:keys [value problem stopped sent] :as reply}]
-  (let [id (:id call)]
+  (let [id (:call/id call)]
     (-> r
-        (add :replies (assoc (select-keys reply [:asked :answered :model :usage :stop-reason :problem])
-                             :call id :stopped (true? stopped)))
-        (cond-> problem (note :unusable {:call id :recipe (:recipe call)})
+        (add :replies (assoc (set/rename-keys (select-keys reply (keys reply-keys)) reply-keys)
+                             :reply/call id :reply/stopped (true? stopped)))
+        (cond-> problem (note :unusable {:call id :recipe (:call/recipe call)})
                 stopped (note :stopped))
         (completed call value (true? stopped))
         ;; an exit check may have closed the session
@@ -943,10 +946,10 @@
   A failed exit check still lets the exit go on."
   [r call message]
   (-> r
-      (add :replies {:call (:id call) :error message})
+      (add :replies (talk/failed-reply call message))
       (note :error {:message message})
-      (change-session update :scratch dissoc (:id call))
-      (cond-> (= :exit-check (:recipe call)) finish-exit)))
+      (change-session update :scratch dissoc (:call/id call))
+      (cond-> (= :exit-check (:call/recipe call)) finish-exit)))
 
 (defmethod on-reply :spar/call [r req {:keys [status message] :as reply}]
   ;; a call refused for an entry the settings no longer give reads the settings again
@@ -1076,7 +1079,7 @@
   The note says why there are none to answer."
   [a {:keys [ids which]}]
   (case which
-    :latest  (if-let [call (talk/latest-points a)] (talk/points-of a (:id call)) :no-review)
+    :latest  (if-let [call (talk/latest-points a)] (talk/points-of a (:call/id call)) :no-review)
     :stale   (let [stale (for [s (:suggestions a)
                                :when (= :stale (:status (talk/suggestion-status a s)))]
                            (:id s))]
@@ -1216,7 +1219,7 @@
 
 (defmethod step :spar/stop [{spar :spar :as r} _]
   (if-let [call (some-> (:session spar) talk/running)]
-    (send r :spar/stop {:call (:id call)})
+    (send r :spar/stop {:call (:call/id call)})
     r))
 
 ;; ── The pane ───────────────────────────────────────────────────────────
@@ -1263,5 +1266,5 @@
       (= :document path) (effect r [:open (:path a) (when (and from text) (line-of text from))])
       (and from text)    (effect r [:open path (line-of text from)])
       ;; a file in no tab: its line in the text the suggestion's call saw, where it still is
-      :else              (let [seen (get-in (call-of a (:call sugg)) [:code path])]
+      :else              (let [seen (get-in (talk/call-of a (:call sugg)) [:call/code path])]
                            (effect r [:open path (if (and seen from) (line-of seen from) 1)])))))

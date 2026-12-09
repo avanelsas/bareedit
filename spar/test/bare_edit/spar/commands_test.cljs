@@ -120,7 +120,7 @@
               (d/opened plan-path a-plan)
               (answered-what-next (str/replace a-plan "Covers" "Covers soon") {:done {:step 1 :reason "Covered."} :next nil :text "Done."}))]
     (testing "an open tab of the plan is what the call sends, over the disk"
-      (is (= a-plan (get-in (last (:calls (d/session c))) [:code plan-path]))))
+      (is (= a-plan (get-in (last (:calls (d/session c))) [:call/code plan-path]))))
     (testing "yes marks the step done in the plan"
       (let [c2 (d/run c [:spar/send "yes 1"])]
         (is (= {:kind :accepted :ids [1]} (d/last-note c2)))

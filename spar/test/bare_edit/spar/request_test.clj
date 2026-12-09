@@ -366,9 +366,10 @@
         first-call (build :exploration :talk first-parts entry data)
         reply (recorded-reply :talk "talk")
         session (assoc talk/empty-session
-                       :calls [{:t 1 :id 1 :recipe :talk :from 1 :provider entry}]
-                       :replies [(assoc (select-keys reply [:answered :model :usage :stop-reason])
-                                        :t 2 :call 1 :asked (:asked first-call) :stopped false)])
+                       :calls [{:t 1 :call/id 1 :call/recipe :talk :call/from 1 :call/provider entry}]
+                       :replies [{:t 2 :reply/call 1 :reply/asked (:asked first-call) :reply/stopped false
+                                  :reply/answered (:answered reply) :reply/model (:model reply)
+                                  :reply/usage (:usage reply) :reply/stop-reason (:stop-reason reply)}])
         body-text (fn [role parts] (json/generate-string (:body (build :exploration role parts entry data))))
         fixture #(slurp (str "spar/test/fixtures/spar/" % ".json"))]
     (testing "the next talk call sends the recorded reply back with its thinking, byte for byte as the API got it before"

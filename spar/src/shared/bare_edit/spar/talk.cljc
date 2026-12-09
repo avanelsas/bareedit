@@ -7,10 +7,12 @@
     is `:read`, `:forget`, or `:callers` with no path
   - `:talk`, `{:t :role :call :text}`, with `:move` and `:suggestion` for the assistant
   - `:notes`, `{:t :kind}` and the values the kind names
-  - `:calls`, `{:t :id :recipe :version :document :files :from}`, where `:from` is the
-    first talk call whose turns it sent
-  - `:replies`, `{:t :call :asked :answered :model :usage :stop-reason :stopped}`, with
-    `:problem` when it could not be used, or `{:t :call :error}` for a failed call
+  - `:calls`, `{:t :call/id :call/recipe :call/version :call/document :call/files :call/from
+    :call/provider}`, where `:call/from` is the first talk call whose turns it sent, and the
+    keys its kind adds, such as a review's `:call/scope`
+  - `:replies`, `{:t :reply/call :reply/asked :reply/answered :reply/model :reply/usage
+    :reply/stop-reason :reply/stopped}`, with `:reply/problem` when it could not be used, or
+    `{:t :reply/call :reply/error}` for a failed call
   - `:suggestions`, `:decisions`, `{:t :suggestion :decision :version}`, and `:reviews`,
     `{:t :id :call :checks :principles}`
 
@@ -72,15 +74,25 @@
 
 (defn reply-of
   "The reply of the call with the id `call-id` in `session`, or `nil` while it runs.
-  A failed call has a reply with `:error`."
+  A failed call has a reply with `:reply/error`."
   [session call-id]
-  (first (filter #(= call-id (:call %)) (:replies session))))
+  (first (filter #(= call-id (:reply/call %)) (:replies session))))
+
+(defn call-of
+  "The call with the id `call-id` in `session`, or `nil` when there is none."
+  [session call-id]
+  (first (filter #(= call-id (:call/id %)) (:calls session))))
+
+(defn failed-reply
+  "The reply to the call `call` that failed with `message`, the fact that ends it."
+  [call message]
+  {:reply/call (:call/id call) :reply/error message})
 
 (defn running
   "The call in `session` that has no reply yet, or `nil`."
   [session]
   (let [call (last (:calls session))]
-    (when (and call (nil? (reply-of session (:id call))))
+    (when (and call (nil? (reply-of session (:call/id call))))
       call)))
 
 (defn files-now
@@ -95,7 +107,7 @@
 (defn callers-asked?
   "Whether `callers` was typed in `session` since its last talk call."
   [session]
-  (let [since (or (:t (last (filter #(= :talk (:recipe %)) (:calls session)))) -1)]
+  (let [since (or (:t (last (filter #(= :talk (:call/recipe %)) (:calls session)))) -1)]
     (boolean (some #(and (= :callers (:op %)) (> (:t %) since)) (:reads session)))))
 
 (defn latest-review
@@ -134,8 +146,8 @@
 (defn latest-points
   "The latest call in `session` that answers with points and did not fail, or `nil`."
   [session]
-  (last (filter #(and (points? (:recipe %))
-                      (not (:error (reply-of session (:id %)))))
+  (last (filter #(and (points? (:call/recipe %))
+                      (not (:reply/error (reply-of session (:call/id %)))))
                 (:calls session))))
 
 ;; ── Suggestions ────────────────────────────────────────────────────────
@@ -230,21 +242,21 @@
 ;; ── The talk sent to the model ─────────────────────────────────────────
 
 (defn usable?
-  "Whether the reply `reply` can be used: it is there, did not fail, and has no `:problem`."
+  "Whether the reply `reply` can be used: it is there, did not fail, and has no `:reply/problem`."
   [reply]
-  (and (some? reply) (nil? (:error reply)) (nil? (:problem reply))))
+  (and (some? reply) (nil? (:reply/error reply)) (nil? (:reply/problem reply))))
 
 (defn talk-calls
   "The talk calls in `session` whose reply is [[usable?]], in order."
   [session]
   (filter (fn [call]
-            (and (= :talk (:recipe call)) (usable? (reply-of session (:id call)))))
+            (and (= :talk (:call/recipe call)) (usable? (reply-of session (:call/id call)))))
           (:calls session)))
 
 (defn- index-of
   "The index in `calls` of the call `id`, or 0 when it is not there."
   [calls id]
-  (or (first (keep-indexed #(when (= id (:id %2)) %1) calls)) 0))
+  (or (first (keep-indexed #(when (= id (:call/id %2)) %1) calls)) 0))
 
 (defn input-tokens
   "All input tokens of `usage`: every kind of token other than `:output`."
@@ -261,8 +273,8 @@
     (if-not last-call
       id
       (let [k (count calls)
-            from (index-of calls (:from last-call))]
-        (:id (nth calls (if (<= (input-tokens (:usage (reply-of session (:id last-call)))) limit)
+            from (index-of calls (:call/from last-call))]
+        (:call/id (nth calls (if (<= (input-tokens (:reply/usage (reply-of session (:call/id last-call)))) limit)
                           from
                           (min (dec k) (+ from (max 1 (quot (- k from) 4)))))))))))
 
@@ -286,32 +298,32 @@
 (defn finished?
   "Whether the reply `reply` ended by itself, not stopped and not cut off at the limit."
   [reply]
-  (and (not (:stopped reply))
-       (not= :limit (:stop-reason reply))))
+  (and (not (:reply/stopped reply))
+       (not= :limit (:reply/stop-reason reply))))
 
 (defn earlier-turns
   "The earlier turns of a request in `session`, as they were sent and returned.
   `request` is `{:prompt :from :provider :model}`, and `prompt-of` gives a recipe's system
-  prompt. Each talk call from `:from` on gives its reply's `:asked` and `:answered`. The
+  prompt. Each talk call from `:from` on gives its reply's `:reply/asked` and `:reply/answered`. The
   provider data is kept only when the reply [[finished?]], with [[same-past?]] and
   [[same-model?]]."
   [session request prompt-of]
   (mapcat (fn [call]
-            (let [reply (reply-of session (:id call))
-                  made {:prompt   (prompt-of (:recipe call)) :from (:from call)
-                        :provider (get-in call [:provider :name]) :model (:model reply)}
+            (let [reply (reply-of session (:call/id call))
+                  made {:prompt   (prompt-of (:call/recipe call)) :from (:call/from call)
+                        :provider (get-in call [:call/provider :name]) :model (:reply/model reply)}
                   keep? (and (finished? reply) (same-past? made request) (same-model? made request))]
-              [(:asked reply)
-               (cond-> (:answered reply)
+              [(:reply/asked reply)
+               (cond-> (:reply/answered reply)
                  (not keep?) (dissoc :provider-data))]))
-          (drop-while #(not= (:from request) (:id %)) (talk-calls session))))
+          (drop-while #(not= (:from request) (:call/id %)) (talk-calls session))))
 
 ;; ── Usage and cost ─────────────────────────────────────────────────────
 
 (defn usage
   "The usage of `session`, the sum of every reply's: each kind of token to its count."
   [session]
-  (apply merge-with + {} (map :usage (:replies session))))
+  (apply merge-with + {} (map :reply/usage (:replies session))))
 
 (defn cost
   "The cost in dollars of `usage` at `prices`, or `nil` without prices.
@@ -335,10 +347,10 @@
   "What `session` cost, as `{:dollars :partial?}`, or `nil` when no reply has prices.
   `:partial?` says some usage had no prices."
   [session]
-  (let [calls (into {} (map (juxt :id identity)) (:calls session))
-        priced (for [{:keys [call model usage]} (:replies session)
+  (let [calls (into {} (map (juxt :call/id identity)) (:calls session))
+        priced (for [{:reply/keys [call model usage]} (:replies session)
                      :when (seq usage)
-                     :let [prices (prices-for (get-in calls [call :provider]) model)]]
+                     :let [prices (prices-for (get-in calls [call :call/provider]) model)]]
                  {:dollars  (cost usage prices)
                   :partial? (or (nil? prices)
                                 (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]

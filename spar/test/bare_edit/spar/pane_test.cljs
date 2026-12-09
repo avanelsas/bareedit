@@ -119,13 +119,13 @@
 
 (deftest the-cut-line
   (let [a {:talk [{:t 1 :role :developer :call 1 :text "a"} {:t 4 :role :developer :call 2 :text "b"}]
-           :calls [{:t 2 :id 1 :recipe :talk :from 1} {:t 5 :id 2 :recipe :talk :from 2}]
-           :replies [{:t 3 :call 1} {:t 6 :call 2}]
+           :calls [{:t 2 :call/id 1 :call/recipe :talk :call/from 1} {:t 5 :call/id 2 :call/recipe :talk :call/from 2}]
+           :replies [{:t 3 :reply/call 1} {:t 6 :reply/call 2}]
            :notes [] :suggestions [] :changes [] :decisions [] :reviews [] :reads []}]
     (testing "the line sits just before the first message still sent"
       (is (= [:said :cut :said] (map :row (pane/transcript a)))))
     (testing "while the first call is still sent, there is no line"
-      (is (not-any? #(= :cut (:row %)) (pane/transcript (assoc-in a [:calls 1 :from] 1)))))))
+      (is (not-any? #(= :cut (:row %)) (pane/transcript (assoc-in a [:calls 1 :call/from] 1)))))))
 
 ;; ── A reply and its suggestion ─────────────────────────────────────────
 
@@ -350,8 +350,8 @@
     (is (= "local" (pane/where-text "http://[::1]:8080/v1")))
     (is (= "openrouter.ai" (pane/where-text "https://openrouter.ai/api/v1/chat/completions"))))
   (testing "the model that answered comes first, then the options as they are, then where"
-    (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text {:provider fixtures/entry} {:model "m2"})))
-    (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:provider fixtures/entry} nil)))
+    (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} {:reply/model "m2"})))
+    (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} nil)))
     (is (nil? (pane/via-text {} nil)))))
 
 (deftest the-verdict
