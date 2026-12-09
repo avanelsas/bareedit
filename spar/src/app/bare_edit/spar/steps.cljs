@@ -445,7 +445,7 @@
   (if-not from
     (note r :starting-empty {:document (assistants/document (:kind (:session (:spar r))))})
     (let [r (-> r
-                (add :reads {:op :read :path from})
+                (add :reads {:read/op :read :read/path from})
                 (note :starting-from {:path from}))]
       (if-let [[kind values] (cannot-call (:spar r) (:view r))]
         (note r kind values)
@@ -1185,7 +1185,7 @@
       :new     (new-thread r (scope-now v))
       :pending (note r :pending {:ids (mapv (comp :suggestion/id :suggestion) (talk/pending a))})
       :files   (note r :files {:paths reading})
-      :callers (-> r (add :reads {:op :callers}) (note :callers-next {}))
+      :callers (-> r (add :reads {:read/op :callers}) (note :callers-next {}))
       :request (if-let [call (:call (:last-sent a))]
                  (note r :request {:call call})
                  (note r :no-request))
@@ -1194,11 +1194,11 @@
                  never                           (note r :never-send {:path path :pattern never})
                  (some #{path} reading)          (note r :reads-already {:path path})
                  :else (-> r
-                           (add :reads {:op :read :path path})
+                           (add :reads {:read/op :read :read/path path})
                            (note :reads {:path path})))
       :forget  (if (some #{path} reading)
                  (-> r
-                     (add :reads {:op :forget :path path})
+                     (add :reads {:read/op :forget :read/path path})
                      (note :forgets {:path path}))
                  (note r :not-reading {:path path})))))
 
