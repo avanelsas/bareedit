@@ -37,7 +37,7 @@
   "A state with `src/a.clj` open, loaded and edited, and `src/b.clj` open but still loading."
   (-> steps/initial-state
       (assoc :conn :open :paths ["src/a.clj" "src/b.clj"] :tabs [1 2] :active 1)
-      (assoc-in [:buffers 1] {:buffer/path "src/a.clj" :buffer/disk {:text "(ns a)" :version "v1"}
+      (assoc-in [:buffers 1] {:buffer/path "src/a.clj" :buffer/disk {:file/text "(ns a)" :file/version "v1"}
                               :buffer/state (editor/new-state "(ns a) 1")})
       (assoc-in [:buffers 2] {:buffer/path "src/b.clj"})))
 
@@ -72,7 +72,7 @@
       (is (= [[:answer :cancel] [:answer :discard] [:answer :save]] @events))))
   (testing "only the first question shows"
     (let [s (-> state
-                (steps/ask {:kind :disk-change :buffer 1 :disk {:text "x" :version "v2"}})
+                (steps/ask {:kind :disk-change :buffer 1 :disk {:file/text "x" :file/version "v2"}})
                 (steps/ask {:kind :close :buffer 1}))
           h (render s (atom []))]
       (is (= 1 (count (elements h :x-modal))))

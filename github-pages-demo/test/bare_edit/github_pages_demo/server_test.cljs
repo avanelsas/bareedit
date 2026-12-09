@@ -25,11 +25,11 @@
 
 (deftest reading
   (is (= ["README.md" "src/a.clj"] (:paths (ask :paths {}))))
-  (is (= {"src/a.clj" {:text "(ns a)" :version "v1"}
-          "src/b.clj" {:text "" :version :absent}}
+  (is (= {"src/a.clj" {:file/text "(ns a)" :file/version "v1"}
+          "src/b.clj" {:file/text "" :file/version :absent}}
          (:files (ask :read {:paths ["src/a.clj" "src/b.clj"] :known {}}))))
   (testing "a file the editor knows comes without its text"
-    (is (= {"src/a.clj" {:version "v1"}}
+    (is (= {"src/a.clj" {:file/version "v1"}}
            (:files (ask :read {:paths ["src/a.clj"] :known {"src/a.clj" "v1"}}))))))
 
 (deftest searching

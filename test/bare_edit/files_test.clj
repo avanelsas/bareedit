@@ -4,6 +4,7 @@
             [babashka.fs :as fs]
             [babashka.process :as process]
             [bare-edit.folders :as folders]
+            [bare-edit.protocol :as p]
             [clojure.test :refer [deftest is testing]]))
 
 (defn- project
@@ -64,19 +65,19 @@
 
 (deftest read-and-save
   (let [root (project {"src/a.clj" "(ns a)"})
-        {:keys [text version]} (files/read-file root "src/a.clj")]
+        {:file/keys [text version]} (files/read-file root "src/a.clj")]
     (is (= "(ns a)" text))
     (testing "a missing file reads as empty and :absent"
-      (is (= {:text "" :version :absent} (files/read-file root "src/new.clj"))))
+      (is (= p/absent-file (files/read-file root "src/new.clj"))))
     (testing "a save with the loaded version succeeds and returns the new version"
       (let [{v2 :version} (files/save! root "src/a.clj" "(ns a)\n(def x 1)" version)]
-        (is (= v2 (:version (files/read-file root "src/a.clj"))))
+        (is (= v2 (:file/version (files/read-file root "src/a.clj"))))
         (testing "a second save with the stale version is refused"
           (is (= {:conflict v2} (files/save! root "src/a.clj" "lost" version)))
-          (is (= "(ns a)\n(def x 1)" (:text (files/read-file root "src/a.clj")))))))
+          (is (= "(ns a)\n(def x 1)" (:file/text (files/read-file root "src/a.clj")))))))
     (testing "saving a new file creates it and its folders"
       (is (string? (:version (files/save! root "src/deep/er/new.clj" "(ns new)" :absent))))
-      (is (= "(ns new)" (:text (files/read-file root "src/deep/er/new.clj")))))
+      (is (= "(ns new)" (:file/text (files/read-file root "src/deep/er/new.clj")))))
     (testing "creating over a file that appeared meanwhile is a conflict"
       (is (contains? (files/save! root "src/a.clj" "x" :absent) :conflict)))
     (testing "no temporary files are left behind"

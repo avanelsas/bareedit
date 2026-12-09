@@ -68,11 +68,15 @@
    :map      {:valid? map?
               :words "a map" :example {}}})
 
+(def absent-file
+  "A file that is not on disk: no text, and the version `:absent`."
+  {:file/text "" :file/version :absent})
+
 (defn unless-known
-  "The file `disk`, `{:text :version}`, without its `:text` when `known` is its version.
+  "The file `file`, `{:file/text :file/version}`, without its text when `known` is its version.
   The browser already holds the text of a version it names."
-  [known {:keys [version] :as disk}]
-  (if (= known version) (dissoc disk :text) disk))
+  [known {:file/keys [version] :as file}]
+  (if (= known version) (dissoc file :file/text) file))
 
 (def default-config
   "The look and feel when the settings name nothing: the preset `\"default\"`."
@@ -98,7 +102,7 @@
     :completions {:request {:prefix :string :ns :ns}                      :reply #{:candidates}}
     :lookup      {:request {:path :string :sym :string :ns :ns}           :reply #{:info}}
     :config      {:request {}                                             :reply #{:config :spar :problems}}
-    :read-settings {:request {}                                           :reply #{:text :version}}
+    :read-settings {:request {}                                           :reply #{:file}}
     :save-settings {:request {:text :string :version :version}            :reply #{:version}}
     :project     {:request {}                                             :reply #{:name}
                   :optional {:read-only :boolean}}

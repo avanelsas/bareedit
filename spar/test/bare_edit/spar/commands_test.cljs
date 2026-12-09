@@ -76,8 +76,8 @@
     (d/run c (d/reply-to (d/request-of c :read) :ok
                          {:files (into {} (for [path [plan-path "docs/spec.md"]]
                                             [path (if-let [t (get files path)]
-                                                    {:text t :version "v1"}
-                                                    {:text "" :version :absent})]))}))))
+                                                    {:file/text t :file/version "v1"}
+                                                    {:file/text "" :file/version :absent})]))}))))
 
 (defn- answered-what-next
   "What next from the context `ctx`, with the plan `plan-text` on disk, answered with `value`."

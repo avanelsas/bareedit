@@ -48,8 +48,8 @@
     (p/reply id :ok {:files (into {} (for [path paths]
                                        [path (p/unless-known (get known path)
                                                              (if (contains? files path)
-                                                               {:text (get files path) :version version}
-                                                               {:text "" :version :absent}))]))})))
+                                                               {:file/text (get files path) :file/version version}
+                                                               p/absent-file))]))})))
 
 (defmethod reply :search [{:keys [files problem]} {:keys [id query]}]
   (let [answer (when-not problem (search/search query (sort files)))]

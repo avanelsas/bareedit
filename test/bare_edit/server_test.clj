@@ -82,11 +82,11 @@
       (is (= {:id 4 :status :ok :paths [] :unreadable []} (ask c (p/request :paths 4 {}))))
       (let [{v :version :as saved} (ask c (p/request :save 5 {:path "src/a.clj" :text "(ns a)" :version :absent}))]
         (is (= :ok (:status saved)))
-        (is (= {"src/a.clj" {:text "(ns a)" :version v}}
+        (is (= {"src/a.clj" {:file/text "(ns a)" :file/version v}}
                (:files (ask c (p/request :read 6 {:paths ["src/a.clj"] :known {}})))))
         (is (= :conflict (:status (ask c (p/request :save 7 {:path "src/a.clj" :text "x" :version :absent})))))))
     (testing "rename: a file moves, and never over another or out of the project"
-      (let [v (get-in (ask c (p/request :read 12 {:paths ["src/a.clj"] :known {}})) [:files "src/a.clj" :version])]
+      (let [v (get-in (ask c (p/request :read 12 {:paths ["src/a.clj"] :known {}})) [:files "src/a.clj" :file/version])]
         (ask c (p/request :save 13 {:path "src/b.clj" :text "(ns b)" :version :absent}))
         (is (= :error (:status (ask c (p/request :rename 14 {:from "src/a.clj" :to "src/b.clj" :version v})))))
         (is (= :error (:status (ask c (p/request :rename 15 {:from "src/a.clj" :to "../x.clj" :version v})))))
@@ -148,12 +148,12 @@
         ctx  {:config-file file}
         ask  (fn [op args] (server/handle ctx (p/request op 1 args)))]
     (testing "with no file, a file still to create"
-      (is (= {:id 1 :status :ok :text "" :version :absent} (ask :read-settings {}))))
+      (is (= {:id 1 :status :ok :file p/absent-file} (ask :read-settings {}))))
     (testing "the first save creates the folders and the file"
       (let [{:keys [status version]} (ask :save-settings {:text "{}" :version :absent})]
         (is (= :ok status))
         (is (= "{}" (slurp file)))
-        (is (= {:id 1 :status :ok :text "{}" :version version} (ask :read-settings {})))))
+        (is (= {:id 1 :status :ok :file {:file/text "{}" :file/version version}} (ask :read-settings {})))))
     (testing "a save from an older version is refused"
       (is (= :conflict (:status (ask :save-settings {:text "{:theme {}}" :version :absent}))))
       (is (= "{}" (slurp file))))))
@@ -172,7 +172,7 @@
       (spit file "{:files {:show [\"drafts\"]}}")
       (is (= [".gitignore" "drafts/post.md"] (paths))))
     (testing "a save in the editor applies to the next request too"
-      (let [{:keys [version]} (ask :read-settings {})]
+      (let [{{:file/keys [version]} :file} (ask :read-settings {})]
         (is (= :ok (:status (ask :save-settings {:text "{}" :version version}))))
         (is (= [".gitignore"] (paths)))))))
 
@@ -212,9 +212,9 @@
 (deftest a-file-at-its-known-version-comes-without-its-text
   (spit (str (fs/path (:root *srv*) "a.clj")) "(ns a)")
   (let [c (connect *srv*)
-        v (get-in (ask c (p/request :read 1 {:paths ["a.clj"] :known {}})) [:files "a.clj" :version])]
-    (is (= {"a.clj" {:version v}}
+        v (get-in (ask c (p/request :read 1 {:paths ["a.clj"] :known {}})) [:files "a.clj" :file/version])]
+    (is (= {"a.clj" {:file/version v}}
            (:files (ask c (p/request :read 2 {:paths ["a.clj"] :known {"a.clj" v}})))))
     (spit (str (fs/path (:root *srv*) "a.clj")) "(ns a) ;; changed")
     (is (= "(ns a) ;; changed"
-           (get-in (ask c (p/request :read 3 {:paths ["a.clj"] :known {"a.clj" v}})) [:files "a.clj" :text])))))
+           (get-in (ask c (p/request :read 3 {:paths ["a.clj"] :known {"a.clj" v}})) [:files "a.clj" :file/text])))))

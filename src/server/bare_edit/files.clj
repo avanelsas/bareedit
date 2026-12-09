@@ -3,6 +3,7 @@
   A file's version is the SHA-256 of its bytes, or `:absent` when it does not exist."
   (:require [bare-edit.paths :as paths]
             [bare-edit.folders :as folders]
+            [bare-edit.protocol :as p]
             [babashka.fs :as fs]
             [babashka.process :as process]
             [clojure.string :as str])
@@ -137,14 +138,14 @@
     [rel (String. bs "UTF-8")]))
 
 (defn read-file
-  "The file at the project-relative path `rel` under `root`, as `{:text :version}`.
-  A missing file is `{:text \"\" :version :absent}`."
+  "The file at the project-relative path `rel` under `root`, as `{:file/text :file/version}`.
+  A missing file is [[bare-edit.protocol/absent-file]]."
   [root rel]
   (let [file (paths/resolve-in root rel)]
     (if (fs/regular-file? file)
       (let [bs (fs/read-all-bytes file)]
-        {:text (String. ^bytes bs "UTF-8") :version (version-of-bytes bs)})
-      {:text "" :version :absent})))
+        {:file/text (String. ^bytes bs "UTF-8") :file/version (version-of-bytes bs)})
+      p/absent-file)))
 
 (def ^:private save-lock
   "The lock that makes a save's version check and write one step within this server."
