@@ -17,11 +17,15 @@
 (def ^:private state
   "An editor state with buffers that the view takes, and ones it leaves out."
   (assoc steps/initial-state
-         :buffers {1 {:path "src/a.clj" :state (selected "(def a 1)(def b 2)" 2 2)}
-                   2 {:path "notes.md" :state (editor/new-state "# Notes" :markdown)}
-                   3 {:path "src/a.clj" :state (editor/new-state "(def stale 0)")}
-                   4 {:path :settings :state (editor/new-state "{}")}
-                   5 {:path "src/loading.clj"}}
+         :buffers {1 {:buffer/path "src/a.clj" :buffer/state (selected "(def a 1)(def b 2)" 2 2)
+                      :buffer/disk {:text "(def a 1)(def b 2)" :version "v1"}}
+                   2 {:buffer/path "notes.md" :buffer/state (editor/new-state "# Notes" :markdown)
+                      :buffer/disk {:text "" :version "v1"}}
+                   3 {:buffer/path "src/a.clj" :buffer/state (editor/new-state "(def stale 0)")
+                      :buffer/disk {:text "(def stale 0)" :version "v1"}}
+                   4 {:buffer/path :settings :buffer/state (editor/new-state "{}")
+                      :buffer/disk {:text "{}" :version "v1"}}
+                   5 {:buffer/path "src/loading.clj"}}
          :active 1
          :paths ["src/a.clj" "notes.md"]
          :results [{:id 9 :kind :eval :status :running :path "src/a.clj" :form "(slow)"}
@@ -75,7 +79,7 @@
 (defn- in-tab
   [r]
   (let [s (:state r)]
-    (editor/text (get-in s [:buffers (:active s) :state]))))
+    (editor/text (get-in s [:buffers (:active s) :buffer/state]))))
 
 (deftest showing-a-file
   (let [s (assoc state :active 2 :paths ["src/a.clj" "notes.md" "src/b.clj"])]
@@ -89,12 +93,12 @@
         (is (empty? (:fx r)))))
     (testing "a file in no tab opens in a new one, which loads, and the cursor goes to the line"
       (let [r (did s [:open "src/b.clj" 4])]
-        (is (= {:path "src/b.clj" :loading? true :goto 4}
-               (select-keys (get-in r [:state :buffers (get-in r [:state :active])]) [:path :loading? :goto])))
+        (is (= {:buffer/path "src/b.clj" :buffer/goto 4}
+               (select-keys (get-in r [:state :buffers (get-in r [:state :active])]) [:buffer/path :buffer/disk :buffer/goto])))
         (is (= [:read] (sent r)))))
     (testing "and without a line, it opens"
       (let [r (did s [:open "src/b.clj" nil])]
-        (is (= "src/b.clj" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
+        (is (= "src/b.clj" (get-in r [:state :buffers (get-in r [:state :active]) :buffer/path])))
         (is (= [:read] (sent r)))))))
 
 (deftest changing-a-tab
@@ -108,10 +112,10 @@
 (deftest saving-and-making-files
   (testing "a tab with unsaved changes is saved"
     (is (= [:save] (sent (did state [:save "notes.md"]))))
-    (is (empty? (sent (did (assoc-in state [:buffers 2 :disk-text] "# Notes") [:save "notes.md"])))))
+    (is (empty? (sent (did (assoc-in state [:buffers 2 :buffer/disk :text] "# Notes") [:save "notes.md"])))))
   (testing "a new document opens in a new, active tab, and is saved"
     (let [r (did state [:create-document "docs/x.md" :markdown "# X"])]
-      (is (= "docs/x.md" (get-in r [:state :buffers (get-in r [:state :active]) :path])))
+      (is (= "docs/x.md" (get-in r [:state :buffers (get-in r [:state :active]) :buffer/path])))
       (is (= "# X" (in-tab r)))
       (is (= [:save] (sent r))))))
 
@@ -218,7 +222,7 @@
   (let [r (started)
         s (:state r)
         id (host/tab-of s "docs/exploration.md")
-        old (get-in s [:buffers id :state])]
+        old (get-in s [:buffers id :buffer/state])]
     (testing "an edit in the editor is the developer's"
       (is (= :developer (:by (last (:changes (session (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]))))))))
     (testing "a change read from disk is the disk's"

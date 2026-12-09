@@ -31,7 +31,7 @@
   "The open files of the state `s`, as `{path {:text :language :repl :forms}}`.
   Of two buffers on one path, the one with the lowest id is taken."
   [s]
-  (reduce (fn [m [_ {:keys [path state]}]]
+  (reduce (fn [m [_ {:buffer/keys [path state]}]]
             (if (and (string? path) state (not (contains? m path)))
               (assoc m path (assoc (read-state state) :language (model/language-of path) :repl (p/kind-for path)))
               m))
@@ -41,7 +41,7 @@
 (defn- active
   "The active tab of the state `s`, as `{:path :selection [from to]}`, or `nil`."
   [s]
-  (let [{:keys [path state]} (get-in s [:buffers (:active s)])]
+  (let [{:buffer/keys [path state]} (get-in s [:buffers (:active s)])]
     (when (and (string? path) state)
       (let [sel (.. state -selection -main)]
         {:path path :selection [(.-from sel) (.-to sel)]}))))
@@ -97,18 +97,18 @@
       :withdraw (steps/change r update :questions #(filterv (fn [q] (not= (first more) (:kind q))) %))
       :create-document
       (let [[path language text] more
-            r (steps/change r steps/add-buffer {:path path :disk-text "" :disk-version :absent
-                                                :state (editor/new-state text language)})]
+            r (steps/change r steps/add-buffer {:buffer/path path :buffer/disk {:text "" :version :absent}
+                                                :buffer/state (editor/new-state text language)})]
         (steps/save-buffer r (get-in r [:state :active])))
       :save     (let [id (tab-of s (first more))]
                   (cond-> r (some-> (get-in s [:buffers id]) steps/unsaved?) (steps/save-buffer id)))
       :edit     (let [[path edits] more]
                   (if-let [id (tab-of s path)]
-                    (steps/change r update-in [:buffers id :state] editor/with-edits edits)
+                    (steps/change r update-in [:buffers id :buffer/state] editor/with-edits edits)
                     r))
       :select   (let [[path from to] more]
                   (if-let [id (tab-of s path)]
-                    (steps/change r #(-> % (assoc :active id) (update-in [:buffers id :state] editor/with-selection from to)))
+                    (steps/change r #(-> % (assoc :active id) (update-in [:buffers id :buffer/state] editor/with-selection from to)))
                     r))
       :open     (let [[path line] more]
                   (cond line            (steps/open-at r path line)
