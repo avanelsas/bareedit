@@ -37,9 +37,9 @@
   "A state with `src/a.clj` open, loaded and edited, and `src/b.clj` open but still loading."
   (-> steps/initial-state
       (assoc :conn :open :paths ["src/a.clj" "src/b.clj"] :tabs [1 2] :active 1)
-      (assoc-in [:buffers 1] {:id 1 :path "src/a.clj" :disk-text "(ns a)" :disk-version "v1"
-                              :state (editor/new-state "(ns a) 1")})
-      (assoc-in [:buffers 2] {:id 2 :path "src/b.clj" :loading? true})))
+      (assoc-in [:buffers 1] {:buffer/path "src/a.clj" :buffer/disk {:text "(ns a)" :version "v1"}
+                              :buffer/state (editor/new-state "(ns a) 1")})
+      (assoc-in [:buffers 2] {:buffer/path "src/b.clj"})))
 
 (deftest tabs-and-tree
   (let [events (atom [])

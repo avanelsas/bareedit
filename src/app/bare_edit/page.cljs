@@ -44,7 +44,7 @@
   Each button calls `dispatch` with `[:answer choice]`."
   [s dispatch]
   (let [{:keys [kind buffer] :as question} (first (:questions s))
-        file   (model/file-name (get-in s [:buffers buffer :path] ""))
+        file   (model/file-name (get-in s [:buffers buffer :buffer/path] ""))
         answer (fn [choice] (fn [_] (dispatch [:answer choice])))]
     (case kind
       :disk-change
@@ -171,7 +171,7 @@
     (cond
       (search/blank? query)        ""
       problem                      problem
-      (= :file scope)              (if-let [st (get-in buffers [active :state])]
+      (= :file scope)              (if-let [st (get-in buffers [active :buffer/state])]
                                      (let [{n :count i :at} (editor/match-position st query)]
                                        (position-text i n "match" false))
                                      "")
@@ -386,14 +386,14 @@
 (defn tab-label
   "The tab text for the buffer `b`: its file name, marked when deleted or unsaved."
   [b]
-  (str (model/file-name (:path b))
-       (cond (:deleted? b)       " (deleted)"
-             (steps/unsaved? b)  " ●")))
+  (str (model/file-name (:buffer/path b))
+       (cond (:buffer/deleted? b) " (deleted)"
+             (steps/unsaved? b)   " ●")))
 
 (defn tab-view
-  "The tab of the buffer `b`, with its [[tab-label]] and a button that closes it.
+  "The tab of the buffer `b`, whose id is `id`, with its [[tab-label]] and a button that closes it.
   A click on the button calls `dispatch` with `[:close-tab id]`, and does not select the tab."
-  [{:keys [id path] :as b} dispatch]
+  [id {:buffer/keys [path] :as b} dispatch]
   [:x-tab {:value (str id) :variant "underline" :size "sm"}
    [:span {:class "tab-name"} (tab-label b)]
    [:span {:class "tab-close" :role "button" :title "Close tab"
@@ -431,7 +431,7 @@
 (defn status-bar
   "The bar under the panes for the state `s`, whose palette button calls `dispatch`."
   [{:keys [project read-only? conn repl buffers active]} dispatch]
-  (let [{:keys [path state]} (get buffers active)
+  (let [{:buffer/keys [path state]} (get buffers active)
         [line col]           (some-> state editor/cursor-position)]
     [:div {:class "status-bar"}
      [:span {:class "project"} (or project "")]
@@ -514,8 +514,8 @@
         [:x-tree {:label "Files" :selection "leaf" :guides true
                   :items (tree-json paths)
                   :expanded (js/JSON.stringify (clj->js expanded))
-                  :selected (js/JSON.stringify (clj->js (if (and active-b (not (model/settings? (:path active-b))))
-                                                           [(:path active-b)]
+                  :selected (js/JSON.stringify (clj->js (if (and active-b (not (model/settings? (:buffer/path active-b))))
+                                                           [(:buffer/path active-b)]
                                                            [])))
                   :on-x-tree-toggle (fn [^js e] (dispatch [:expand (vec (.. e -detail -nextExpanded))]))
                   :on-x-tree-select (fn [^js e] (dispatch [:open-file (.. e -detail -id)]))}]]]
@@ -534,10 +534,10 @@
                                               (.preventDefault e)
                                               (dispatch [:select-tab (js/parseInt (.. e -detail -value))]))}
           (for [id tabs]
-            (tab-view (get buffers id) dispatch))]
+            (tab-view id (get buffers id) dispatch))]
          ;; hidden while the active file loads, so nothing typed lands in the previous file's text
          [:div {:id "editor" :data-keep true
-                :style (str fonts (ruler-style config) (when-not (:state active-b) "display:none"))}]
+                :style (str fonts (ruler-style config) (when (steps/loading? active-b) "display:none"))}]
          ;; render matches children by position, so the message and the find bar come after
          ;; the editor, each in a fixed slot: one that came before would move the editor's
          ;; place, and the editor would be rebuilt

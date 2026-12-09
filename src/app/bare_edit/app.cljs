@@ -219,7 +219,7 @@
   [s]
   (let [{^js v :view shown :shown} @editor-view
         id (:active s)
-        st (get-in s [:buffers id :state])]
+        st (get-in s [:buffers id :buffer/state])]
     (when (and v st (not (identical? st (.-state v))))
       (swap! editor-view assoc :shown id)
       (if (= id shown)
@@ -232,7 +232,7 @@
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))
           (.dispatch v #js {:effects (editor/find-effect q)})))
-      (let [marks (pane/marks (:spar s) (get-in s [:buffers id :path]))]
+      (let [marks (pane/marks (:spar s) (get-in s [:buffers id :buffer/path]))]
         (when (not= marks (editor/suggestions-of (.-state v)))
           (.dispatch v #js {:effects (editor/suggestions-effect marks)}))))))
 
