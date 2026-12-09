@@ -55,7 +55,7 @@
   (let [c (d/run (s/accepted) (s/command :spar/suggest-next-step))]
     (testing "its words are a turn, sent as talk"
       (is (= steps/next-step-words (get-in (d/request-of c :spar/call) [:parts :text])))
-      (is (= steps/next-step-words (:text (last (:talk (d/session c)))))))
+      (is (= steps/next-step-words (:turn/text (last (:talk (d/session c)))))))
     (testing "while its reply runs, a command that calls the model waits, with a toast"
       (let [c2 (d/run c (s/command :spar/review-document))]
         (is (nil? (d/request-of c2 :spar/call)))

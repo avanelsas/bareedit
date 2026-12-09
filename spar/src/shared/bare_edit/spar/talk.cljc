@@ -5,7 +5,8 @@
 
   - `:changes`, see [[bare-edit.spar.anchors]], and `:reads`, `{:t :read/op :read/path}`, where
     `:read/op` is `:read`, `:forget`, or `:callers` with no path
-  - `:talk`, `{:t :role :call :text}`, with `:move` and `:suggestion` for the assistant
+  - `:talk`, the turns, `{:t :turn/role :turn/call :turn/text}`, with `:turn/move` for the
+    assistant, and `:turn/scope` for the developer in a session about code
   - `:notes`, `{:t :kind}` and the values the kind names
   - `:calls`, `{:t :call/id :call/recipe :call/version :call/document :call/files :call/from
     :call/provider}`, where `:call/from` is the first talk call whose turns it sent, and the
@@ -254,7 +255,7 @@
 
 (defn- latest-assistant
   [session]
-  (last (filter #(= :assistant (:role %)) (:talk session))))
+  (last (filter #(= :assistant (:turn/role %)) (:talk session))))
 
 (defn suggestion
   "The suggestion with the id `id` in `session`, or `nil`."
@@ -264,7 +265,7 @@
 (defn- latest-suggestion
   "The suggestion made by the latest reply in `session`, or `nil` when it made none."
   [session]
-  (some->> (latest-assistant session) :suggestion (suggestion session)))
+  (some->> (latest-assistant session) :turn/call (move-suggestions session) first (suggestion session)))
 
 (defn latest-pending
   "The id of the pending suggestion made by the latest reply in `session`, or `nil`."

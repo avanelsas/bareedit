@@ -30,12 +30,12 @@
   {:changes []
    :reads [{:t 1 :read/op :read :read/path "a.md"} {:t 2 :read/op :read :read/path "b.md"}
            {:t 3 :read/op :forget :read/path "a.md"}]
-   :talk [{:t 10 :role :developer :call 1 :text "Hi"}
-          {:t 11 :role :assistant :call 1 :move :restate :text "So ..." :suggestion nil}
-          {:t 20 :role :developer :call 2 :text "Yes"}
-          {:t 21 :role :assistant :call 2 :move :ask :text "Why?" :suggestion 1}
-          {:t 30 :role :developer :call 3 :text "Because"}
-          {:t 31 :role :assistant :call 3 :move :challenge :text "Then ..." :suggestion 2}]
+   :talk [{:t 10 :turn/role :developer :turn/call 1 :turn/text "Hi"}
+          {:t 11 :turn/role :assistant :turn/call 1 :turn/move :restate :turn/text "So ..."}
+          {:t 20 :turn/role :developer :turn/call 2 :turn/text "Yes"}
+          {:t 21 :turn/role :assistant :turn/call 2 :turn/move :ask :turn/text "Why?"}
+          {:t 30 :turn/role :developer :turn/call 3 :turn/text "Because"}
+          {:t 31 :turn/role :assistant :turn/call 3 :turn/move :challenge :turn/text "Then ..."}]
    :notes []
    :calls [(call 1 1) (call 2 1) (call 3 1)]
    :replies [(reply 1 1000) (reply 2 2000) (reply 3 3000)]
@@ -95,15 +95,15 @@
   (testing "once it is answered, or when the latest reply made none, there is none"
     (is (nil? (talk/latest-pending (update session :decisions conj
                                                 {:t 40 :decision/suggestion 2 :decision/answer :rejected}))))
-    (is (nil? (talk/latest-pending (assoc-in session [:talk 5 :suggestion] nil)))))
+    (is (nil? (talk/latest-pending (assoc-in session [:suggestions 1 :suggestion/source] :review)))))
   (testing "the exit question is the moment only while it is the latest thing in the pane"
     (let [asked (update session :notes conj {:t 40 :text "3 pending" :kind :exit-question})]
       (is (:exit-question? (talk/input-context asked)))
       (is (not (:exit-question? (talk/input-context
-                                 (update asked :talk conj {:t 41 :role :developer :call 5 :text "wait"})))))))
+                                 (update asked :talk conj {:t 41 :turn/role :developer :turn/call 5 :turn/text "wait"})))))))
   (testing "what became of the latest reply's suggestion, as data"
     (is (= {:id 2 :status :pending} (talk/last-result session)))
-    (is (nil? (talk/last-result (assoc-in session [:talk 5 :suggestion] nil))))))
+    (is (nil? (talk/last-result (assoc-in session [:suggestions 1 :suggestion/source] :review))))))
 
 (deftest decisions
   (testing "the latest decision on a suggestion counts, and earlier ones stay as facts"
