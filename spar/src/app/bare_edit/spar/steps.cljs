@@ -389,8 +389,8 @@
         (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now v)))]
           (-> r
               (cond-> (assistants/levels? (:kind a)) (with-thread scope))
-              (add :talk (cond-> {:role :developer :call (next-call spar) :text text}
-                           scope (assoc :scope scope)))
+              (add :talk (cond-> {:turn/role :developer :turn/call (next-call spar) :turn/text text}
+                           scope (assoc :turn/scope scope)))
               (talk-call text scope))))))))
 
 (defn- send-queued
@@ -894,10 +894,9 @@
                 (add-suggestion % call proposed))))
         a (:session (:spar r))
         sc (get-in a [:scratch id])]
-    (add r :talk {:role :assistant :call id
-                  :move (some-> (or (:move value) (:move sc)) keyword)
-                  :text (or (:text value) (:text sc) "")
-                  :suggestion (first (talk/move-suggestions a id))})))
+    (add r :talk {:turn/role :assistant :turn/call id
+                  :turn/move (some-> (or (:move value) (:move sc)) keyword)
+                  :turn/text (or (:text value) (:text sc) "")})))
 
 (defn- reviewed
   "Returns the result `r` after the review call `call` ended with `value`.
@@ -1243,9 +1242,9 @@
       (step [:spar/send text])))
 
 (defmethod step :spar/recall [{spar :spar :as r} _]
-  (let [said (last (filter #(= :developer (:role %)) (:talk (:session spar))))]
+  (let [said (last (filter #(= :developer (:turn/role %)) (:talk (:session spar))))]
     (if (and said (= "" (get-in spar [:pane :draft])))
-      (change r assoc-in [:pane :draft] (:text said))
+      (change r assoc-in [:pane :draft] (:turn/text said))
       r)))
 
 (defmethod step :spar/minimize [r _]

@@ -15,7 +15,7 @@
            {:calls [{:t 0 :call/id 1 :call/recipe :talk :call/version 0 :call/document "" :call/from 1}]
             :replies [{:t 1 :reply/call 1 :reply/answered {:role :assistant :text ""} :reply/usage {}
                        :reply/stop-reason :end}]
-            :talk [{:t 2 :role :assistant :call 1 :move :ask :text "x" :suggestion n-sugg}]
+            :talk [{:t 2 :turn/role :assistant :turn/call 1 :turn/move :ask :turn/text "x"}]
             :suggestions (vec (for [i (range n-sugg)]
                                 {:t (+ 3 i) :suggestion/id (inc i) :suggestion/call 1 :suggestion/source :move
                                  :suggestion/section "A" :suggestion/path :document :suggestion/op :replace

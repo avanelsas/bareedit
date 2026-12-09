@@ -21,7 +21,7 @@
   (let [talk-calls (filter #(= :talk (:call/recipe %)) (:calls a))
         from (:call/from (last talk-calls))]
     (when (and from (not= from (:call/id (first talk-calls))))
-      (when-let [turn (first (filter #(and (= :developer (:role %)) (= from (:call %))) (:talk a)))]
+      (when-let [turn (first (filter #(and (= :developer (:turn/role %)) (= from (:turn/call %))) (:talk a)))]
         {:row :cut :t (:t turn) :order -1}))))
 
 (defn where-text
@@ -53,7 +53,7 @@
         calls-by-id (into {} (map (juxt :call/id identity)) (:calls a))]
     (sort-by (juxt :t #(:order % 0))
              (concat
-              (for [{:keys [role call text move t]} (:talk a)]
+              (for [{:turn/keys [role call text move] :keys [t]} (:talk a)]
                 (if (= :developer role)
                   {:row :said :t t :text text}
                   {:row :reply :t (get-in calls-by-id [call :t] t) :order 1 :call call :move move :text text

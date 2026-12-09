@@ -118,7 +118,7 @@
       (is (:streaming? (last (pane/transcript (d/session c))))))))
 
 (deftest the-cut-line
-  (let [a {:talk [{:t 1 :role :developer :call 1 :text "a"} {:t 4 :role :developer :call 2 :text "b"}]
+  (let [a {:talk [{:t 1 :turn/role :developer :turn/call 1 :turn/text "a"} {:t 4 :turn/role :developer :turn/call 2 :turn/text "b"}]
            :calls [{:t 2 :call/id 1 :call/recipe :talk :call/from 1} {:t 5 :call/id 2 :call/recipe :talk :call/from 2}]
            :replies [{:t 3 :reply/call 1} {:t 6 :reply/call 2}]
            :notes [] :suggestions [] :changes [] :decisions [] :reviews [] :reads []}]

@@ -63,7 +63,7 @@
       (is (= {:kind :continuing :path "docs/old.md"} (d/last-note c2))))
     (testing "the words that continue go to the model as the first turn"
       (is (= steps/continue-words (get-in call [:parts :text])))
-      (is (= steps/continue-words (:text (first (:talk (d/session c2))))))))
+      (is (= steps/continue-words (:turn/text (first (:talk (d/session c2))))))))
   (testing "the privacy note is said once per page, not again for a later session"
     (let [ended (d/run (s/started) exit-exploration)
           again (d/run ended s/start-exploration)]
@@ -165,7 +165,8 @@
       (is (= {:talk [] :result nil :text "I want flashcards." :read {:files []} :document template :pending []}
              (:parts req))))
     (testing "the turn and the call are facts, the call runs, and the next call's key moves on"
-      (is (= {:role :developer :call (:call req) :text "I want flashcards."} (dissoc (last (:talk a)) :t)))
+      (is (= {:turn/role :developer :turn/call (:call req) :turn/text "I want flashcards."}
+             (dissoc (last (:talk a)) :t)))
       (is (= (:call req) (:call/id (talk/running a))))
       (is (= (inc (:call req)) (get-in c [:spar :next-call])))))
   (testing "the files pointed to go with the call"
@@ -177,8 +178,10 @@
         a (d/session c)
         turn (last (:talk a))]
     (testing "its move, text and suggestion make the assistant's turn, and the call ends"
-      (is (= {:role :assistant :move :restate :text "So you want cards." :suggestion 1}
-             (select-keys turn [:role :move :text :suggestion])))
+      (is (= {:turn/role :assistant :turn/call (:turn/call turn) :turn/move :restate
+              :turn/text "So you want cards."}
+             (dissoc turn :t)))
+      (is (= 1 (talk/latest-pending a)))
       (is (nil? (talk/running a))))
     (testing "the suggestion is placed against the document the call sent"
       (is (= :pending (:status (talk/suggestion-status a (first (:suggestions a)))))))
@@ -315,8 +318,8 @@
     (testing "the thread goes on, since it is still about merge-settings"
       (is (= 1 (count (:threads a)))))
     (testing "the call sends the function as it is now, and the turn keeps that scope"
-      (is (= (get-in (d/request-of c :spar/call) [:parts :focus :text]) (get-in (last (:talk a)) [:scope :text])))
-      (is (re-find #"merge-with" (get-in (last (:talk a)) [:scope :text]))))))
+      (is (= (get-in (d/request-of c :spar/call) [:parts :focus :text]) (get-in (last (:talk a)) [:turn/scope :text])))
+      (is (re-find #"merge-with" (get-in (last (:talk a)) [:turn/scope :text]))))))
 
 (deftest an-answer-at-code-is-a-suggestion-in-the-file
   (let [c (s/written)
