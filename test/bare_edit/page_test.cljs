@@ -105,10 +105,10 @@
 
 (deftest result-entries
   (let [events (atom [])
-        entry  {:id 7 :kind :eval :path "src/a.clj" :line 3 :form "(+ 1 2)" :status :ok :out "hi\n" :value "3"}
+        entry  {:entry/id 7 :entry/kind :eval :entry/path "src/a.clj" :entry/line 3 :entry/form "(+ 1 2)" :entry/status :ok :entry/out "hi\n" :entry/value "3"}
         h      (page/entry-view entry false [] #(swap! events conj %))]
     (testing "the header names the file, the line and the form"
-      (is (= "src/a.clj" (:path entry)))
+      (is (= "src/a.clj" (:entry/path entry)))
       (is (re-find #"a\.clj:3  \(\+ 1 2\)" (text h))))
     (testing "the output comes before the value"
       (is (re-find #"hi\n.*3" (text h))))
@@ -117,26 +117,26 @@
       (is (= [[:jump-to 7]] @events))))
   (testing "a running entry has an interrupt button"
     (let [events (atom [])
-          h      (page/entry-view {:id 7 :kind :eval :path "a.clj" :line 1 :form "x" :status :running}
+          h      (page/entry-view {:entry/id 7 :entry/kind :eval :entry/path "a.clj" :entry/line 1 :entry/form "x" :entry/status :running}
                                   false [] #(swap! events conj %))]
       (click (first (elements h :x-button)))
       (is (= [[:interrupt 7]] @events))))
   (testing "an entry that failed shows its message"
-    (is (re-find #"boom" (text (page/entry-view {:id 1 :kind :eval :path "a.clj" :line 1 :form "x"
-                                                 :status :error :message "boom"} false [] identity)))))
+    (is (re-find #"boom" (text (page/entry-view {:entry/id 1 :entry/kind :eval :entry/path "a.clj" :entry/line 1 :entry/form "x"
+                                                 :entry/status :error :entry/message "boom"} false [] identity)))))
   (testing "docs show the name, the arglists and the doc"
     (is (re-find #"clojure.core/map.*\[f coll\].*Returns"
-                 (text (page/entry-view {:id 1 :kind :doc :sym "map" :status :ok
-                                          :info {:ns "clojure.core" :name "map" :arglists-str "([f coll])"
-                                                 :doc "Returns a lazy sequence."}}
+                 (text (page/entry-view {:entry/id 1 :entry/kind :doc :entry/sym "map" :entry/status :ok
+                                          :entry/info {:ns "clojure.core" :name "map" :arglists-str "([f coll])"
+                                                        :doc "Returns a lazy sequence."}}
                                          false [] identity))))))
 
 (deftest links-in-output
   (let [events (atom [])
         err    "Execution error (ArithmeticException) at demo.core/boom (core.clj:4).\nDivide by zero\n"
-        h      (page/entry-view {:id 2 :kind :eval :path "src/a.clj" :line 1 :form "(boom 1)"
-                                 :status :error :message "The evaluation threw" :err err
-                                 :out "\tat clojure.lang.Numbers.divide(Numbers.java:190)\n"}
+        h      (page/entry-view {:entry/id 2 :entry/kind :eval :entry/path "src/a.clj" :entry/line 1 :entry/form "(boom 1)"
+                                 :entry/status :error :entry/message "The evaluation threw" :entry/err err
+                                 :entry/out "\tat clojure.lang.Numbers.divide(Numbers.java:190)\n"}
                                 false ["src/a.clj" "src/demo/core.clj"] #(swap! events conj %))
         links  (filter #(= "location" (:class (second %))) (elements h :span))]
     (testing "a location in a project file is a link, and one outside stays text"
@@ -155,14 +155,14 @@
     (is (= ["1" false] (page/folded "1" false)))
     (testing "a folded entry has a button that shows it all"
       (let [events (atom [])
-            h      (page/entry-view {:id 4 :kind :eval :path "a.clj" :line 1 :form "x" :status :ok
-                                     :value long-value}
+            h      (page/entry-view {:entry/id 4 :entry/kind :eval :entry/path "a.clj" :entry/line 1 :entry/form "x" :entry/status :ok
+                                     :entry/value long-value}
                                     false [] #(swap! events conj %))]
         (click (last (elements h :x-button)))
         (is (= [[:unfold 4]] @events))))
     (testing "an unfolded entry shows it all, with a button that folds it again"
-      (let [h (page/entry-view {:id 4 :kind :eval :path "a.clj" :line 1 :form "x" :status :ok
-                                :value long-value}
+      (let [h (page/entry-view {:entry/id 4 :entry/kind :eval :entry/path "a.clj" :entry/line 1 :entry/form "x" :entry/status :ok
+                                :entry/value long-value}
                                true [] identity)]
         (is (re-find #"19" (text h)))
         (is (= "Show less" (text (last (elements h :x-button)))))))))

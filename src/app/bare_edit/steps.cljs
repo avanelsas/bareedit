@@ -10,6 +10,7 @@
             [bare-edit.search :as search]
             [bare-edit.settings :as settings]
             [bare-edit.spar.assistants :as assistants]
+            [clojure.set :as set]
             [clojure.string :as str]))
 
 (defn spar-name?
@@ -241,8 +242,11 @@
 
 (defn add-entry
   "Returns the state `s` with `entry` at the top of the results column.
-  An entry has an `:id` and a `:kind`, `:eval`, `:doc` or `:out`, and the status
-  `:running` while its request waits. Only the newest [[max-results]] are kept."
+  An entry has a `:entry/id` and a `:entry/kind`, `:eval`, `:doc` or `:out`. An `:eval`
+  has `:entry/path`, `:entry/line`, `:entry/form` and `:entry/text-hash`, and
+  `:entry/experiment` for an experiment's run. A `:doc` has
+  `:entry/path` and `:entry/sym`. Its `:entry/status` is `:running` while its request waits,
+  and the reply adds the keys of [[reply-keys]]. Only the newest [[max-results]] are kept."
   [s entry]
   (update s :results #(into [entry] (take (dec max-results)) %)))
 
@@ -254,12 +258,12 @@
 (defn entry-of
   "The results entry `id` in the state `s`, or `nil` when it is not there."
   [s id]
-  (some #(when (= id (:id %)) %) (:results s)))
+  (some #(when (= id (:entry/id %)) %) (:results s)))
 
 (defn update-entry
   "Returns the state `s` with `f` and `args` applied to the results entry `id`, if it is there."
   [s id f & args]
-  (update s :results (fn [rs] (mapv #(if (= id (:id %)) (apply f % args) %) rs))))
+  (update s :results (fn [rs] (mapv #(if (= id (:entry/id %)) (apply f % args) %) rs))))
 
 (defn record-repl
   "Returns the state `s` with what an evaluation of the file at `path` says about its REPL.
@@ -276,7 +280,7 @@
   (if (connected? s)
     (-> r
         (send op args)
-        (change #(cond-> (-> % (add-entry (assoc entry :id (:next-id s) :status :running)) show-results)
+        (change #(cond-> (-> % (add-entry (assoc entry :entry/id (:next-id s) :entry/status :running)) show-results)
                    (#{:eval :load-file} op) (record-repl (:path args) {:status :running}))))
     (send r op args)))
 
@@ -305,13 +309,15 @@
   (let [{:buffer/keys [path state] :as b} (active-buffer s)]
     (if-let [{:keys [code line]} (some-> b :buffer/state form-at)]
       (send-with-entry r :eval {:path path :ns (model/ns-of (editor/text state)) :line line :code code}
-                       {:kind :eval :path path :line line :form code :text-hash (hash (editor/text state))})
+                       {:entry/kind :eval :entry/path path :entry/line line :entry/form code
+                        :entry/text-hash (hash (editor/text state))})
       r)))
 
 (defn newest-running
   "The id of the newest evaluation in the state `s` that waits for its reply, or `nil`."
   [s]
-  (some #(when (and (= :eval (:kind %)) (= :running (:status %))) (:id %)) (:results s)))
+  (some #(when (and (= :eval (:entry/kind %)) (= :running (:entry/status %))) (:entry/id %))
+        (:results s)))
 
 (defn interrupt
   "Returns the result `r` with an interrupt of the evaluation `id` to send.
@@ -555,7 +561,8 @@
   "Returns the result `r` with `text`, the text of the file `path`, loaded into the REPL."
   [r path text]
   (send-with-entry r :load-file {:path path :text text}
-                   {:kind :eval :path path :line 1 :form (str "(load-file \"" path "\")") :text-hash (hash text)}))
+                   {:entry/kind :eval :entry/path path :entry/line 1
+                    :entry/form (str "(load-file \"" path "\")") :entry/text-hash (hash text)}))
 
 (defmethod run-command :eval-file [r _]
   (project-only r (fn [{s :state :as r}]
@@ -596,7 +603,7 @@
 (defmethod run-command :show-docs [r _]
   (project-only r (fn [{s :state :as r}]
                     (if-let [{:keys [path sym] :as args} (lookup-args (active-buffer s))]
-                      (send-with-entry r :lookup args {:kind :doc :path path :sym sym})
+                      (send-with-entry r :lookup args {:entry/kind :doc :entry/path path :entry/sym sym})
                       r))))
 
 ;; ── Replies ─────────────────────────────────────────────────────────────────
@@ -676,10 +683,17 @@
   (let [text (if (= :absent version) (settings/default-text) text)]
     (disk-read r [:settings] status {:settings {:text text :version version}} message)))
 
+(def ^:private reply-keys
+  "The keys of an evaluation's or a lookup's reply, each with the results entry key it becomes."
+  {:status :entry/status :out :entry/out :err :entry/err :value :entry/value
+   :message :entry/message :info :entry/info})
+
 (defn- fill-entry
-  "Returns the result `r` with `reply` merged into the results entry of the same id."
+  "Returns the result `r` with `reply` added to the results entry of the same id.
+  The reply's keys become the entry's, see [[reply-keys]]."
   [r reply]
-  (change r update-entry (:id reply) merge (dissoc reply :id)))
+  (change r update-entry (:id reply) merge
+          (set/rename-keys (select-keys reply (keys reply-keys)) reply-keys)))
 
 (defn- evaluated
   "Returns the result `r` after `reply` to the evaluation of the file at `path`.
@@ -788,7 +802,7 @@
 (defmethod on-event :out [r {:keys [text]}]
   (change r (fn [s] (-> s
                         (update :next-id inc)
-                        (add-entry {:id (:next-id s) :kind :out :out text})
+                        (add-entry {:entry/id (:next-id s) :entry/kind :out :entry/out text})
                         show-results))))
 
 (defmulti step
@@ -830,9 +844,9 @@
       (change (fn [s] (-> s
                           ;; nothing is known about the REPLs until the next evaluation
                           (assoc :pending {} :repl {})
-                          (update :results (fn [rs] (mapv #(cond-> % (= :running (:status %))
-                                                             (assoc :status :unavailable
-                                                                    :message "Disconnected before the reply came."))
+                          (update :results (fn [rs] (mapv #(cond-> % (= :running (:entry/status %))
+                                                             (assoc :entry/status :unavailable
+                                                                    :entry/message "Disconnected before the reply came."))
                                                           rs))))))
       (step [:spar/disconnected])
       (reconnect)))
@@ -1001,8 +1015,8 @@
   (open-at r path line))
 
 (defmethod step :jump-to [{s :state :as r} [_ id]]
-  (let [{:keys [path line]} (entry-of s id)
-        open-id             (first (buffer-ids-for s path))]
+  (let [{:entry/keys [path line]} (entry-of s id)
+        open-id                   (first (buffer-ids-for s path))]
     (cond
       (nil? path) r
       open-id     (cond-> (change r assoc :active open-id)

@@ -28,10 +28,10 @@
                    5 {:buffer/path "src/loading.clj"}}
          :active 1
          :paths ["src/a.clj" "notes.md"]
-         :results [{:id 9 :kind :eval :status :running :path "src/a.clj" :form "(slow)"}
-                   {:id 8 :kind :eval :status :ok :path "src/a.clj" :form "(+ 1 2)" :value "3"
-                    :text-hash 42 :line 1}
-                   {:id 7 :kind :out :out "printed"}]))
+         :results [{:entry/id 9 :entry/kind :eval :entry/status :running :entry/path "src/a.clj" :entry/form "(slow)"}
+                   {:entry/id 8 :entry/kind :eval :entry/status :ok :entry/path "src/a.clj" :entry/form "(+ 1 2)" :entry/value "3"
+                    :entry/text-hash 42 :entry/line 1}
+                   {:entry/id 7 :entry/kind :out :entry/out "printed"}]))
 
 (deftest the-open-files
   (let [{:keys [open]} (host/view state)]
@@ -137,8 +137,8 @@
     (let [r (did state [:run {:path "src/a.clj" :ns "scratch" :code "(+ 1 2)" :limits {:length 50} :timeout 1000
                               :text-hash 42 :experiment 3}])]
       (is (= [:eval] (sent r)))
-      (is (= {:kind :eval :path "src/a.clj" :form "(+ 1 2)" :text-hash 42 :experiment 3}
-             (select-keys (first (filter :experiment (get-in r [:state :results]))) [:kind :path :form :text-hash :experiment])))))
+      (is (= {:entry/kind :eval :entry/path "src/a.clj" :entry/form "(+ 1 2)" :entry/text-hash 42 :entry/experiment 3}
+             (select-keys (first (filter :entry/experiment (get-in r [:state :results]))) [:entry/kind :entry/path :entry/form :entry/text-hash :entry/experiment])))))
   (testing "a toast is the editor's"
     (is (= [[:toast :info "Hi."]] (:fx (did state [:toast :info "Hi."]))))))
 

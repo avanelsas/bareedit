@@ -300,7 +300,7 @@
 
 (defn entry-title
   "The heading of the results entry `entry`, after its status mark."
-  [{:keys [kind path line form sym]}]
+  [{:entry/keys [kind path line form sym]}]
   (case kind
     :eval (str (model/file-name path) ":" line "  " (model/form-head form 50))
     :doc  (str "Docs: " sym)
@@ -332,7 +332,7 @@
 (defn- entry-body
   "The body of the results entry `entry` for the project's `paths`, whose controls call `dispatch`.
   Long text is folded, see [[folded]], unless `expanded?`."
-  [{:keys [id kind status out err value message info sym]} expanded? paths dispatch]
+  [{:entry/keys [id kind status out err value message info sym]} expanded? paths dispatch]
   (let [[out out-cut?]     (folded out expanded?)
         [value value-cut?] (folded value expanded?)
         cut?               (or out-cut? value-cut?)]
@@ -361,7 +361,7 @@
   "The results entry `entry`, shown in full when `expanded?`, whose controls call `dispatch`.
   A click on its header calls `dispatch` with `[:jump-to id]` when it has code to go to.
   `paths` are the project's paths, for the links in its output."
-  [{:keys [id status path] :as entry} expanded? paths dispatch]
+  [{:entry/keys [id status path] :as entry} expanded? paths dispatch]
   [:div {:class "entry"}
    [:div (if path
            {:class "entry-head jumps" :on-click (fn [_] (dispatch [:jump-to id]))}
@@ -380,7 +380,7 @@
                 :on-click (fn [_] (dispatch [:command (steps/command-by-name "clear-results")]))}
      "Clear"]]
    (if (seq results)
-     [:div {:class "entries"} (for [e results] (entry-view e (contains? unfolded (:id e)) paths dispatch))]
+     [:div {:class "entries"} (for [e results] (entry-view e (contains? unfolded (:entry/id e)) paths dispatch))]
      [:div {:class "empty"} "Evaluate a form to see its result here."])])
 
 (defn tab-label
