@@ -167,10 +167,16 @@
                  :starts-from  :spec}})
 
 (defn passed-over-text
-  "The sentence that says why Start did not continue the Markdown file `path`.
-  It is not a document of the kind `kind`, so a new one starts."
+  "The sentences that say why Start did not continue the Markdown file `path` at once.
+  It lacks sections of the kind `kind`, so it may be continued as one, or a new one started."
   [kind path]
-  (str path " is not " (get-in kinds [kind :a-noun]) ". Its sections differ, so a new one starts."))
+  (let [a-noun (get-in kinds [kind :a-noun])]
+    (str path " does not have the sections of " a-noun ". Continue it as " a-noun ", or start a new one.")))
+
+(defn closed-text
+  "The sentence that says the Markdown file `path` was not continued, as it is no longer open."
+  [path]
+  (str path " is no longer open, so it was not continued."))
 
 (defn of-kind?
   "Whether the Markdown text `text` has every section of the kind `kind`, judged by its headings."

@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Any Markdown file can be continued as an exploration, a spec or a plan.** When the open
+  file does not have the sections of the document an assistant writes, Start no longer
+  only offers a new one: its dialog can also continue the open file as it is.
+
 ## [0.9.1] - 2026-12-09
 
 Markdown and text files get the browser's spelling check.
