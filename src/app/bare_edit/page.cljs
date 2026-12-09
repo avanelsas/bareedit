@@ -169,29 +169,29 @@
         found                         (:found results)
         problem                       (:problem (search/pattern query))]
     (cond
-      (empty? (:text query)) ""
-      problem                problem
-      (= :file scope)        (if-let [st (get-in buffers [active :state])]
-                               (let [{n :count i :at} (editor/match-position st query)]
-                                 (position-text i n "match" false))
-                               "")
-      (:problem found)       (:problem found)
-      found                  (position-text (steps/selected-index results) (count (:matches found)) "line" (:more found))
+      (search/blank? query)        ""
+      problem                      problem
+      (= :file scope)              (if-let [st (get-in buffers [active :state])]
+                                     (let [{n :count i :at} (editor/match-position st query)]
+                                       (position-text i n "match" false))
+                                     "")
+      (:problem found)             (:problem found)
+      found                        (position-text (steps/selected-index results) (count (:matches found)) "line" (:more found))
       (contains? pending (:searching results)) "Searching…"
-      :else                  "")))
+      :else                        "")))
 
-(defn hit-groups
-  "The matches of a project search grouped by file, in order, as `[path hits]` pairs.
-  Each hit is `[i match]`, with the match's index among all the `matches`."
+(defn match-groups
+  "The matches of a project search grouped by file, in order, as `[path in-file]` pairs.
+  Each of `in-file` is `[i match]`, with the match's index among all the `matches`."
   [matches]
   (->> (map-indexed vector matches)
-       (partition-by (comp :path second))
-       (map (fn [hits] [(:path (second (first hits))) hits]))))
+       (partition-by (comp :match/path second))
+       (map (fn [in-file] [(:match/path (second (first in-file))) in-file]))))
 
 (defn summary
   "The line over the matches of a project search that found `found`, `{:matches :more}`."
   [{:keys [matches more]}]
-  (let [files (count (hit-groups matches))]
+  (let [files (count (match-groups matches))]
     (str "In project: " (count-text (count matches) "line" more)
          (when (pos? files) (str " in " files (if (= 1 files) " file" " files"))))))
 
@@ -206,14 +206,14 @@
         (if (odd? i) [:mark (subs text from to)] (subs text from to))))
     [text]))
 
-(defn- hits-view
+(defn- matches-view
   "The matches in `results`, a search of the project for the query `q`, grouped by file.
   Clicks on a file's header and on a match call `dispatch`."
   [q {:keys [found folded] :as results} dispatch]
   (let [at (steps/selected-index results)
         re (:pattern (search/pattern q))]
     [:div {:class "find-hits"}
-     (for [[path hits] (hit-groups (:matches found))
+     (for [[path in-file] (match-groups (:matches found))
            :let [folded? (contains? folded path)]]
        [:div {:class "hit-file"}
         [:div {:class "hit-head" :on-click (fn [_] (dispatch [:find-fold path]))}
@@ -221,12 +221,12 @@
          [:span {:class "hit-name"} (model/file-name path)]
          [:span {:class "hit-folder"} (model/folder-of path)]
          [:span {:class "fill"}]
-         [:span {:class "hit-count"} (str (count hits))]]
+         [:span {:class "hit-count"} (str (count in-file))]]
         (when-not folded?
-          (for [[i {:keys [line text]}] hits]
+          (for [[i {:match/keys [line excerpt]}] in-file]
             [:div {:class (if (= i at) "hit at" "hit") :on-click (fn [_] (dispatch [:find-open i]))}
              [:span {:class "hit-line"} (str line)]
-             [:span {:class "hit-text"} (marked re text)]]))])]))
+             [:span {:class "hit-text"} (marked re excerpt)]]))])]))
 
 (defn- query-keys
   "The handler of keys in the find bar's query field, which calls `dispatch`.
@@ -247,25 +247,25 @@
           project? (= :project scope)]
       [:div {:class "find-bar"}
        [:div {:class "find-row"}
-        [:x-search-field {:id "find-query" :value (:text query) :autocomplete "off"
+        [:x-search-field {:id "find-query" :value (:query/text query) :autocomplete "off"
                           :placeholder (if project? "Find in project" "Find in file")
                           :debounce (if project? "250" "0")
-                          :on-x-search-field-input (fn [^js e] (dispatch [:find-set :text (.. e -detail -value)]))
+                          :on-x-search-field-input (fn [^js e] (dispatch [:find-set :query/text (.. e -detail -value)]))
                           :on-keydown (query-keys dispatch)}]
         [:span {:class "find-status"} (find-status s)]
         (icon-button "↑" "Previous match (Shift-F3)" (command-click "find-previous" dispatch))
         (icon-button "↓" "Next match (F3)" (command-click "find-next" dispatch))
         (icon-button "✕" "Close (Escape)" (command-click "close" dispatch))]
        [:div {:class "find-options"}
-        (option query :case "Match case" nil dispatch)
-        (option query :word "Whole word" nil dispatch)
-        (option query :regexp "Regular expression"
+        (option query :query/match-case? "Match case" nil dispatch)
+        (option query :query/whole-word? "Whole word" nil dispatch)
+        (option query :query/regexp? "Regular expression"
                 "JavaScript's rules in the file, Java's in the project" dispatch)
         [:span {:class "fill"}]
         (when (and project? found (not (:problem found)))
           [:span {:class "find-summary"} (summary found)])]
        (if project?
-         (when (seq (:matches found)) (hits-view query results dispatch))
+         (when (seq (:matches found)) (matches-view query results dispatch))
          [:div {:class "find-row"}
           [:x-form-field {:id "find-replacement" :value replacement :placeholder "Replace with"
                           :on-x-form-field-input (fn [^js e] (dispatch [:find-replacement (.. e -detail -value)]))}]

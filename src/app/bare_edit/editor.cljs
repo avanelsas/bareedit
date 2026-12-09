@@ -533,8 +533,8 @@
   "The text that `replacement` makes of `matched`, a match of the query `q` and its pattern `re`.
   For a regular expression, `$1` in `replacement` stands for the first group, and so on,
   as in JavaScript's `String.replace`."
-  [{:keys [regexp]} ^js re replacement matched]
-  (if regexp
+  [{:query/keys [regexp?]} ^js re replacement matched]
+  (if regexp?
     (.replace matched (js/RegExp. (.-source re) (str/replace (.-flags re) "g" "")) (str replacement))
     (str replacement)))
 

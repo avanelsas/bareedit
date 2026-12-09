@@ -729,7 +729,7 @@
   Only the reply to the newest search counts."
   [{s :state :as r}]
   (let [{:keys [scope query]} (:find s)]
-    (if (and (= :project scope) (seq (:text query)))
+    (if (and (= :project scope) (not (search/blank? query)))
       (-> r
           (change assoc-in [:find :results :searching] (:next-id s))
           (send :search {:query query}))
@@ -1029,7 +1029,7 @@
   (let [old      (:find s)
         selected (some-> (active-buffer s) :state editor/selected-text)
         f        (cond-> (assoc (or old find-defaults) :scope scope)
-                   selected (assoc-in [:query :text] selected))
+                   selected (assoc-in [:query :query/text] selected))
         r        (-> r (change assoc :find f) (update :fx conj [:focus-find]))]
     (if (or (not= (:query f) (:query old))
             (not= scope (:scope old))
@@ -1050,9 +1050,9 @@
         (read-paths [path]))))
 
 (defn- match-id
-  "The name of `match`, a match of a project search, as `{:path :line}`."
+  "The name of `match`, a match of a project search, as `{:match/path :match/line}`."
   [match]
-  (select-keys match [:path :line]))
+  (select-keys match [:match/path :match/line]))
 
 (defn selected-index
   "The index of the selected match among the matches found in `results`, or `nil`."
@@ -1063,7 +1063,7 @@
 (defn- select-match
   "Returns the result `r` with the match `i` of the project search selected and shown."
   [{s :state :as r} i]
-  (if-let [{:keys [path] :as m} (get-in s [:find :results :found :matches i])]
+  (if-let [{:match/keys [path] :as m} (get-in s [:find :results :found :matches i])]
     (-> r
         (change update-in [:find :results] #(-> % (assoc :selected (match-id m)) (update :folded disj path)))
         (update :fx conj [:reveal-hit]))
@@ -1072,7 +1072,7 @@
 (defn- open-match
   "Returns the result `r` with the match `i` of the project search selected and opened at its line."
   [{s :state :as r} i]
-  (if-let [{:keys [path line]} (get-in s [:find :results :found :matches i])]
+  (if-let [{:match/keys [path line]} (get-in s [:find :results :found :matches i])]
     (-> r (select-match i) (open-at path line))
     r))
 

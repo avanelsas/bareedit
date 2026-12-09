@@ -33,9 +33,9 @@
            (:files (ask :read {:paths ["src/a.clj"] :known {"src/a.clj" "v1"}}))))))
 
 (deftest searching
-  (is (= {:id 1 :status :ok :matches [{:path "src/a.clj" :line 1 :text "(ns a)"}] :more false}
-         (ask :search {:query {:text "ns" :case false :regexp false :word false}})))
-  (is (= :error (:status (ask :search {:query {:text "(" :case false :regexp true :word false}})))))
+  (is (= {:id 1 :status :ok :matches [{:match/path "src/a.clj" :match/line 1 :match/excerpt "(ns a)"}] :more false}
+         (ask :search {:query {:query/text "ns" :query/match-case? false :query/regexp? false :query/whole-word? false}})))
+  (is (= :error (:status (ask :search {:query {:query/text "(" :query/match-case? false :query/regexp? true :query/whole-word? false}})))))
 
 (deftest a-missing-snapshot
   (let [s {:problem "Could not load the demo's files: the server answered 404."}]

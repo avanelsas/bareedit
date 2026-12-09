@@ -741,8 +741,8 @@
     (testing "only the query's keys can be set"
       (is (= (:state r) (:state (run (:state r) [:find-set :results {:found {:matches []}}])))))
     (testing "the editor marks the query, and a replacement leaves the marks alone"
-      (let [s2 (:state (run (:state r) [:find-set :text "ns"]))
-            q  {:text "ns" :case false :regexp false :word false}]
+      (let [s2 (:state (run (:state r) [:find-set :query/text "ns"]))
+            q  {:query/text "ns" :query/match-case? false :query/regexp? false :query/whole-word? false}]
         (is (= q (steps/find-query s2)))
         (is (= q (steps/find-query (:state (run s2 [:find-replacement "x"])))))
         (is (= [[:find-in-editor :replace-all q "x"]]
@@ -759,15 +759,15 @@
         (is (= [[:focus-editor]] (:fx r2)))))))
 
 (deftest finding-in-the-project
-  (let [r  (run (opened "(ns a)") [:command (command :find-in-project)] [:find-set :text "defn"])
+  (let [r  (run (opened "(ns a)") [:command (command :find-in-project)] [:find-set :query/text "defn"])
         [_ req] (first (filter #(= :send (first %)) (:fx r)))]
-    (is (= {:op :search :query {:text "defn" :case false :regexp false :word false}} (dissoc req :id)))
-    (let [matches [{:path "src/a.clj" :line 3 :text "(defn f [])"} {:path "src/b.clj" :line 7 :text "(defn g [])"}]
+    (is (= {:op :search :query {:query/text "defn" :query/match-case? false :query/regexp? false :query/whole-word? false}} (dissoc req :id)))
+    (let [matches [{:match/path "src/a.clj" :match/line 3 :match/excerpt "(defn f [])"} {:match/path "src/b.clj" :match/line 7 :match/excerpt "(defn g [])"}]
           s       (:state (run (:state r) (reply-to r :ok {:matches matches :more false})))]
       (is (= matches (get-in s [:find :results :found :matches])))
       (testing "an open file goes to the line"
         (let [r2 (run s [:command (command :find-next)])]
-          (is (= {:path "src/a.clj" :line 3} (get-in r2 [:state :find :results :selected])))
+          (is (= {:match/path "src/a.clj" :match/line 3} (get-in r2 [:state :find :results :selected])))
           (is (= [[:reveal-hit] [:goto 3]] (:fx r2)))))
       (testing "a file that is not open goes to the line once it has loaded"
         (let [r2 (run s [:find-open 1])
@@ -775,7 +775,7 @@
           (is (= [[:goto 7]] (:fx r3)))
           (is (nil? (get-in r3 [:state :buffers 2 :goto])))))
       (testing "previous wraps around to the last match"
-        (is (= {:path "src/b.clj" :line 7} (get-in (run s [:command (command :find-previous)]) [:state :find :results :selected]))))
+        (is (= {:match/path "src/b.clj" :match/line 7} (get-in (run s [:command (command :find-previous)]) [:state :find :results :selected]))))
       (testing "the arrow keys select a match without opening it, and unfold its file"
         (let [r2 (run (assoc-in s [:find :results :folded] #{"src/b.clj"}) [:find-select 1] [:find-select 1])]
           (is (= 1 (steps/selected-index (get-in r2 [:state :find :results]))))
@@ -785,12 +785,12 @@
         (is (= 1 (steps/selected-index (get-in (run s [:find-key "ArrowDown" false] [:find-key "ArrowDown" false]) [:state :find :results]))))
         (is (= [[:reveal-hit] [:goto 3]] (:fx (run s [:find-key "Enter" false])))))
       (testing "opening the bar again searches again and keeps the matches until the reply"
-        (let [s2 (assoc-in s [:find :results :selected] {:path "src/b.clj" :line 7})
+        (let [s2 (assoc-in s [:find :results :selected] {:match/path "src/b.clj" :match/line 7})
               r2 (run s2 [:command (command :find-in-project)])]
           (is (= :search (:op (second (first (filter #(= :send (first %)) (:fx r2)))))))
           (is (= matches (get-in r2 [:state :find :results :found :matches])))
           (testing "and the selection follows its match, not its place"
-            (let [moved [(second matches) {:path "src/c.clj" :line 1 :text "(defn h [])"}]]
+            (let [moved [(second matches) {:match/path "src/c.clj" :match/line 1 :match/excerpt "(defn h [])"}]]
               (is (= 0 (steps/selected-index (get-in (run (:state r2) (reply-to r2 :ok {:matches moved :more false}))
                                                      [:state :find :results])))))
             (is (nil? (steps/selected-index (get-in (run (:state r2) (reply-to r2 :ok {:matches (take 1 matches) :more false}))
@@ -809,8 +809,8 @@
     (testing "the scope is the commands' to set"
       (is (= :project (get-in (run (:state r) [:find-set :scope :file]) [:state :find :scope]))))
     (testing "a reply to a query that changed since is dropped"
-      (let [s (:state (run (:state r) [:find-set :text "def"] (reply-to r :ok {:matches [] :more false})))]
+      (let [s (:state (run (:state r) [:find-set :query/text "def"] (reply-to r :ok {:matches [] :more false})))]
         (is (nil? (get-in s [:find :results :found])))))
     (testing "a new query drops the old results at once"
       (is (= {:searching (get-in r [:state :next-id])}
-             (get-in (run (:state r) [:find-set :case true]) [:state :find :results]))))))
+             (get-in (run (:state r) [:find-set :query/match-case? true]) [:state :find :results]))))))

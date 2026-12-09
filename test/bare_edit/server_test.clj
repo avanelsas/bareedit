@@ -138,9 +138,9 @@
         ask  (fn [q] (server/handle {:root (str root)}
                                        (p/request :search 1 {:query (merge search/blank-query q)})))]
     (spit (str (fs/path root "a.clj")) "(ns a)\n(defn f [])")
-    (is (= {:id 1 :status :ok :matches [{:path "a.clj" :line 2 :text "(defn f [])"}] :more false}
-           (ask {:text "DEFN"})))
-    (is (= :error (:status (ask {:text "(" :regexp true}))))
+    (is (= {:id 1 :status :ok :matches [{:match/path "a.clj" :match/line 2 :match/excerpt "(defn f [])"}] :more false}
+           (ask {:query/text "DEFN"})))
+    (is (= :error (:status (ask {:query/text "(" :query/regexp? true}))))
     (is (seq (p/request-problems (p/request :search 1 {:query "DEFN"}))) "a query is a map")))
 
 (deftest the-settings-file

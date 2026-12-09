@@ -261,18 +261,18 @@
 (deftest the-find-bar
   (is (nil? (page/find-bar state identity)))
   (let [events (atom [])
-        in-file (assoc state :find (assoc-in steps/find-defaults [:query :text] "a"))
+        in-file (assoc state :find (assoc-in steps/find-defaults [:query :query/text] "a"))
         h       (render in-file events)]
     (testing "in the file it counts the matches and can replace"
       (is (= "1 match" (page/find-status in-file)))
       (is (seq (elements h :x-form-field))))
     (testing "typing sets the query"
       ((:on-x-search-field-input (second (first (elements h :x-search-field)))) #js {:detail #js {:value "ns"}})
-      (is (= [[:find-set :text "ns"]] @events))))
+      (is (= [[:find-set :query/text "ns"]] @events))))
   (let [events  (atom [])
-        found   {:matches [{:path "src/b.clj" :line 4 :text "(defn f [])"}] :more true}
+        found   {:matches [{:match/path "src/b.clj" :match/line 4 :match/excerpt "(defn f [])"}] :more true}
         project (assoc state :find (-> steps/find-defaults (assoc :scope :project :results {:found found})
-                                         (assoc-in [:query :text] "defn")))
+                                         (assoc-in [:query :query/text] "defn")))
         h       (render project events)]
     (is (= "1 line" (page/find-status project)) "the project counts lines")
     (is (= "In project: 1 line in 1 file" (page/summary found)))
@@ -288,14 +288,14 @@
         ((:on-click (second head)) nil)
         (is (= [[:find-open 0] [:find-fold "src/b.clj"]] @events)))))
   (testing "the position among the matches"
-    (let [found {:matches (mapv (fn [n] {:path "a" :line n :text "x"}) (range 1 15)) :more false}]
+    (let [found {:matches (mapv (fn [n] {:match/path "a" :match/line n :match/excerpt "x"}) (range 1 15)) :more false}]
       (is (= "3 of 14" (page/find-status (assoc state :find (assoc steps/find-defaults :scope :project
-                                                                    :query (assoc search/blank-query :text "x")
+                                                                    :query (assoc search/blank-query :query/text "x")
                                                                     :results {:found found
-                                                                              :selected {:path "a" :line 3}})))))))
+                                                                              :selected {:match/path "a" :match/line 3}})))))))
   (testing "a broken regular expression says so"
     (is (= "The regular expression is not valid."
-           (page/find-status (assoc state :find (assoc steps/find-defaults :query (assoc search/blank-query :text "(" :regexp true))))))))
+           (page/find-status (assoc state :find (assoc steps/find-defaults :query (assoc search/blank-query :query/text "(" :query/regexp? true))))))))
 
 (deftest barespar-on-the-page
   (let [page-of #(page/page (assoc steps/initial-state :spar %) (fn [_]))
