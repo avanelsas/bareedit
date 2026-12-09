@@ -102,9 +102,10 @@
                       ;; by when the points arrived: a closed file's disk edits change no version
                       base (text-of (last (sort-by :t suggs)))
                       edit (when base (anchors/edit-between base now))
-                      version (inc (talk/version a))
+                      version (talk/next-version a)
                       a (cond-> (assoc-in a [:seen file] now)
-                          edit (add-fact :changes {:file file :version version :by :disk :edits [edit]}))]
+                          edit (add-fact :changes {:change/path file :change/version version :change/by :disk
+                                                   :change/edits [edit]}))]
                   (reduce (fn [a sugg] (add-fact a :lost {:suggestion (:id sugg) :version version}))
                           a
                           (filter #(not= base (text-of %)) suggs))))))
@@ -123,10 +124,10 @@
                 a
                 (let [edit (anchors/edit-between seen now)]
                   (cond-> (assoc-in a [:seen path] now)
-                    edit (add-fact :changes {:file path
-                                             :version (inc (talk/version a))
-                                             :by by
-                                             :edits [edit]}))))))
+                    edit (add-fact :changes {:change/path    path
+                                             :change/version (talk/next-version a)
+                                             :change/by      by
+                                             :change/edits   [edit]}))))))
           (watch-opened open a)
           (sort-by (comp str key) (:seen a))))
 

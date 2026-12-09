@@ -53,7 +53,10 @@
   (testing "the next time mark counts every fact, decisions included"
     (is (= 18 (talk/next-t session))))
   (testing "the version is that of the latest change"
-    (is (= 7 (talk/version (assoc session :changes [{:version 6} {:version 7}])))))
+    (is (= 7 (talk/version (assoc session :changes [{:change/version 6} {:change/version 7}])))))
+  (testing "the next change makes the version after it, and the first change makes 1"
+    (is (= 8 (talk/next-version (assoc session :changes [{:change/version 6} {:change/version 7}]))))
+    (is (= 1 (talk/next-version (assoc session :changes [])))))
   (testing "no call runs while every call has a reply"
     (is (nil? (talk/running session)))
     (is (= 4 (:id (talk/running (update session :calls conj (call 4 1)))))))
@@ -210,7 +213,7 @@
 
 (deftest following-only-the-new-changes
   (let [s {:id 1 :at [10 20] :version 0}
-        edit (fn [v e] {:version v :by :developer :edits [e]})
+        edit (fn [v e] {:change/version v :change/by :developer :change/edits [e]})
         steps [(edit 1 [0 0 "ab"]) (edit 2 [30 31 ""]) (edit 3 [15 15 "x"]) (edit 4 [0 0 "c"])]
         sessions (reductions (fn [sess c] (update sess :changes conj c))
                              {:changes [] :suggestions [s]}

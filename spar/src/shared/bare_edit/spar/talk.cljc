@@ -33,9 +33,14 @@
   (reduce + (map #(count (get session %)) fact-keys)))
 
 (defn version
-  "The current version of the document in `session`: that of its latest change, or 0."
+  "The version of `session`: that of its latest change to any file, or 0."
   [session]
-  (or (:version (peek (:changes session))) 0))
+  (or (:change/version (peek (:changes session))) 0))
+
+(defn next-version
+  "The version the next change in `session` makes, one after [[version]]."
+  [session]
+  (inc (version session)))
 
 (def ^:private changes-by-file
   "The changes of a session grouped by file, kept for each list of changes."
@@ -59,7 +64,7 @@
   [session file]
   (let [changes (:changes session)
         by-file (or (.get ^java.util.Map changes-by-file changes)
-                    (let [g (group-by :file changes)]
+                    (let [g (group-by :change/path changes)]
                       #?(:cljs (.set changes-by-file changes g)
                          :clj  (.put ^java.util.Map changes-by-file changes g))
                       g))]

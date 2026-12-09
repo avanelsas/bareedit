@@ -53,7 +53,7 @@
 
 (deftest following
   (let [r [10 20]]
-    (are [edits want] (= want (anchors/follow r {:version 1 :by :developer :edits edits}))
+    (are [edits want] (= want (anchors/follow r {:change/version 1 :change/by :developer :change/edits edits}))
       [[0 0 "abc"]]    {:range [13 23]}
       [[30 35 ""]]     {:range [10 20]}
       [[0 5 ""]]       {:range [5 15]}
@@ -63,29 +63,30 @@
       [[0 0 "a"] [30 30 "b"]] {:range [11 21]}))
   (testing "a change inside, across an end, or an insertion strictly inside touches it"
     (doseq [edits [[[12 14 "x"]] [[5 11 ""]] [[19 25 ""]] [[15 15 "x"]]]]
-      (is (:touched (anchors/follow [10 20] {:version 1 :by :developer :edits edits}))
+      (is (:touched (anchors/follow [10 20] {:change/version 1 :change/by :developer :change/edits edits}))
           (pr-str edits))))
   (testing "an empty range moves past text inserted where it is, and is touched only from both sides"
-    (is (= {:range [13 13]} (anchors/follow [10 10] {:edits [[10 10 "abc"]]})))
-    (is (:touched (anchors/follow [10 10] {:edits [[8 12 ""]]})))))
+    (is (= {:range [13 13]} (anchors/follow [10 10] {:change/edits [[10 10 "abc"]]})))
+    (is (:touched (anchors/follow [10 10] {:change/edits [[8 12 ""]]})))))
 
 (deftest anchors-now
   (let [s {:id 1 :version 2 :at [10 20]}
-        changes [{:version 1 :by :developer :edits [[0 0 "zzz"]]}
-                 {:version 2 :by :developer :edits [[0 0 "zzz"]]}
-                 {:version 3 :by :developer :edits [[0 0 "a"]]}
-                 {:version 4 :by [7] :edits [[30 31 ""]]}]]
+        changes [{:change/version 1 :change/by :developer :change/edits [[0 0 "zzz"]]}
+                 {:change/version 2 :change/by :developer :change/edits [[0 0 "zzz"]]}
+                 {:change/version 3 :change/by :developer :change/edits [[0 0 "a"]]}
+                 {:change/version 4 :change/by [7] :change/edits [[30 31 ""]]}]]
     (testing "only changes after the suggestion's version move it"
       (is (= {:range [11 21]} (anchors/anchor-now s changes))))
     (testing "the first change that touches it is named"
-      (is (= 5 (:version (:touched (anchors/anchor-now s (conj changes {:version 5 :by :developer
-                                                                        :edits [[12 13 ""]]})))))))
+      (is (= 5 (:change/version (:touched (anchors/anchor-now s (conj changes {:change/version 5
+                                                                               :change/by :developer
+                                                                               :change/edits [[12 13 ""]]})))))))
     (testing "a suggestion with no place stays unplaced"
       (is (= {:unplaced true} (anchors/anchor-now {:version 0 :at nil} changes))))))
 
 (deftest statuses
   (let [s {:id 3 :version 0 :at [10 20]}
-        touch [{:version 1 :by [9] :edits [[12 13 ""]]}]]
+        touch [{:change/version 1 :change/by [9] :change/edits [[12 13 ""]]}]]
     (are [decision changes earlier want] (= want (anchors/status s decision changes earlier))
       {:decision :accepted} touch [] {:status :accepted}
       {:decision :rejected} []    [] {:status :rejected}
@@ -156,11 +157,12 @@
 (deftest the-point-of-a-stale-suggestion
   (let [s {:at [10 20] :version 0}]
     (are [changes p] (= p (anchors/point-now s changes))
-      []                                              10
-      [{:version 1 :edits [[0 0 "abc"]]}]             13
-      [{:version 1 :edits [[12 15 "x"]]}]             10
-      [{:version 1 :edits [[5 12 "x"]]}]              6
-      [{:version 1 :edits [[0 2 ""]] } {:version 2 :edits [[30 31 ""]]}] 8)
+      []                                                    10
+      [{:change/version 1 :change/edits [[0 0 "abc"]]}]     13
+      [{:change/version 1 :change/edits [[12 15 "x"]]}]     10
+      [{:change/version 1 :change/edits [[5 12 "x"]]}]      6
+      [{:change/version 1 :change/edits [[0 2 ""]]}
+       {:change/version 2 :change/edits [[30 31 ""]]}]      8)
     (is (nil? (anchors/point-now {:at nil :version 0} [])))))
 
 (deftest placing-and-accepting-code
