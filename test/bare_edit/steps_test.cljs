@@ -374,13 +374,13 @@
     (testing "the form at the cursor is sent in the buffer's namespace, with its line"
       (is (= {:op :eval :path "src/a.clj" :ns "a.b" :line 2 :code "(* 2 3)"} (dissoc req :id))))
     (testing "an entry for it is running at the top of the results, with the hash of the text it ran against"
-      (is (= {:id (:id req) :kind :eval :path "src/a.clj" :line 2 :form "(* 2 3)" :status :running}
-             (dissoc (first (get-in r [:state :results])) :text-hash)))
-      (is (number? (:text-hash (first (get-in r [:state :results]))))))
+      (is (= {:entry/id (:id req) :entry/kind :eval :entry/path "src/a.clj" :entry/line 2 :entry/form "(* 2 3)" :entry/status :running}
+             (dissoc (first (get-in r [:state :results])) :entry/text-hash)))
+      (is (number? (:entry/text-hash (first (get-in r [:state :results]))))))
     (testing "its reply fills the entry in, whatever the status"
       (let [r2 (run (:state r) (reply-to r :error {:message "boom" :err "trace"}))]
-        (is (= {:status :error :message "boom" :err "trace"}
-               (select-keys (first (get-in r2 [:state :results])) [:status :message :err])))
+        (is (= {:entry/status :error :entry/message "boom" :entry/err "trace"}
+               (select-keys (first (get-in r2 [:state :results])) [:entry/status :entry/message :entry/err])))
         (is (= [] (:fx r2)) "no toast: the entry shows it")))
     (testing "the top-level form"
       (is (= "(+ 1 (* 2 3))" (:code (second (first (:fx (run s [:command (command :eval-top-form)]))))))))
@@ -394,9 +394,9 @@
 
 (deftest interrupting
   (let [s (-> (opened "")
-              (steps/add-entry {:id 7 :kind :eval :status :running})
-              (steps/add-entry {:id 8 :kind :eval :status :ok})
-              (steps/add-entry {:id 9 :kind :doc :status :running}))]
+              (steps/add-entry {:entry/id 7 :entry/kind :eval :entry/status :running})
+              (steps/add-entry {:entry/id 8 :entry/kind :eval :entry/status :ok})
+              (steps/add-entry {:entry/id 9 :entry/kind :doc :entry/status :running}))]
     (testing "the command interrupts the newest evaluation still running"
       (is (= {:op :interrupt :eval 7} (dissoc (second (first (:fx (run s [:command (command :interrupt)])))) :id))))
     (testing "an entry's button interrupts that evaluation"
@@ -414,9 +414,9 @@
   (let [r (run (at-cursor (opened "") "(ns a.b)\n(ma|p inc xs)") [:command (command :show-docs)])
         [[_ req]] (:fx r)]
     (is (= {:op :lookup :path "src/a.clj" :sym "map" :ns "a.b"} (dissoc req :id)))
-    (is (= :doc (:kind (first (get-in r [:state :results])))))
+    (is (= :doc (:entry/kind (first (get-in r [:state :results])))))
     (let [r2 (run (:state r) (reply-to r :ok {:info {:name "map"}}))]
-      (is (= {:name "map"} (:info (first (get-in r2 [:state :results]))))))))
+      (is (= {:name "map"} (:entry/info (first (get-in r2 [:state :results]))))))))
 
 (deftest going-to-definitions
   (let [s (at-cursor (opened "") "(ns a.b)\n(fo|o 1)")
@@ -479,12 +479,12 @@
       (is (= [] (:fx (run s [:command (command :close)])))))))
 
 (deftest the-results-column
-  (let [s (-> (opened "") (steps/add-entry {:id 7 :kind :eval :path "src/a.clj" :line 3 :status :running}))]
+  (let [s (-> (opened "") (steps/add-entry {:entry/id 7 :entry/kind :eval :entry/path "src/a.clj" :entry/line 3 :entry/status :running}))]
     (testing "a disconnect leaves no entry running"
-      (is (= :unavailable (:status (first (get-in (run s [:disconnected]) [:state :results]))))))
+      (is (= :unavailable (:entry/status (first (get-in (run s [:disconnected]) [:state :results]))))))
     (testing "output that belongs to no evaluation gets an entry"
       (let [r (run s [:message (p/encode (p/event :out {:text "hi\n"}))])]
-        (is (= {:kind :out :out "hi\n"} (dissoc (first (get-in r [:state :results])) :id)))))
+        (is (= {:entry/kind :out :entry/out "hi\n"} (dissoc (first (get-in r [:state :results])) :entry/id)))))
     (testing "clearing empties it, and toggling hides it"
       (is (= [] (get-in (run s [:command (command :clear-results)]) [:state :results])))
       (is (false? (get-in (run s [:command (command :toggle-results)]) [:state :results-open?]))))
@@ -499,12 +499,12 @@
     (testing "the entries record what happened, and nothing about how they show"
       (is (= (:results s) (get-in (run s [:unfold 7]) [:state :results]))))
     (testing "it keeps the newest entries only"
-      (let [many (reduce #(steps/add-entry %1 {:id %2 :kind :out}) s (range 200))]
+      (let [many (reduce #(steps/add-entry %1 {:entry/id %2 :entry/kind :out}) s (range 200))]
         (is (= steps/max-results (count (:results many))))
-        (is (= 199 (:id (first (:results many)))))))
+        (is (= 199 (:entry/id (first (:results many)))))))
     (testing "jumping goes to the line when the file is open, or opens it"
       (is (= [[:goto 3]] (:fx (run s [:jump-to 7]))))
-      (let [s2 (steps/add-entry s {:id 8 :kind :eval :path "src/b.clj" :line 1})]
+      (let [s2 (steps/add-entry s {:entry/id 8 :entry/kind :eval :entry/path "src/b.clj" :entry/line 1})]
         (is (= :read (:op (second (first (:fx (run s2 [:jump-to 8])))))))))))
 
 (deftest completions-from-the-repl
@@ -653,7 +653,7 @@
     (testing "once saved, it loads the text that was saved, with a results entry"
       (let [r2 (run (typed (:state r) "(ns a)\n(def x 3)") (reply-to r :ok {:version "v2"}))]
         (is (= [{:op :load-file :path "src/a.clj" :text "(ns a)\n(def x 2)"}] (sent r2)))
-        (is (= "(load-file \"src/a.clj\")" (:form (first (get-in r2 [:state :results])))))))
+        (is (= "(load-file \"src/a.clj\")" (:entry/form (first (get-in r2 [:state :results])))))))
     (testing "a save that fails loads nothing"
       (doseq [status [:conflict :error]]
         (is (not-any? #(= :load-file (:op %))

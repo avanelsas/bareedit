@@ -9,7 +9,8 @@
             [bare-edit.model :as model]
             [bare-edit.protocol :as p]
             [bare-edit.spar.steps :as spar]
-            [bare-edit.steps :as steps]))
+            [bare-edit.steps :as steps]
+            [clojure.set :as set]))
 
 (defonce ^{:private true
            :doc "The text and form ranges of each editor state read so far, by the state.
@@ -46,6 +47,12 @@
       (let [sel (.. state -selection -main)]
         {:path path :selection [(.-from sel) (.-to sel)]}))))
 
+(def ^:private evaluation-keys
+  "The keys of a results entry that BareSpar's evaluation takes, each with its key there."
+  {:entry/path :path :entry/form :form :entry/text-hash :text-hash :entry/status :status
+   :entry/value :value :entry/out :out :entry/err :err :entry/message :message
+   :entry/experiment :experiment})
+
 (defn evaluation
   "The results entry `entry` as BareSpar's evaluation, or `nil` without one.
   It is `{:path :repl :form :text-hash :status :value :out :err :message}`, with
@@ -53,8 +60,9 @@
   when it was evaluated."
   [entry]
   (some-> entry
-          (select-keys [:path :form :text-hash :status :value :out :err :message :experiment])
-          (assoc :repl (p/kind-for (:path entry)))))
+          (select-keys (keys evaluation-keys))
+          (set/rename-keys evaluation-keys)
+          (assoc :repl (p/kind-for (:entry/path entry)))))
 
 (defn view
   "The editor in the state `s` as BareSpar sees it, a value.
@@ -64,7 +72,7 @@
    :active          (active s)
    :paths           (:paths s)
    :connected?      (steps/connected? s)
-   :last-evaluation (evaluation (first (filter #(and (= :eval (:kind %)) (not= :running (:status %)))
+   :last-evaluation (evaluation (first (filter #(and (= :eval (:entry/kind %)) (not= :running (:entry/status %)))
                                                (:results s))))})
 
 (defn- translated
@@ -90,8 +98,8 @@
       :send     (let [[op args keep] more] (steps/send r op args keep))
       :run      (let [[{:keys [path ns code limits timeout text-hash experiment]}] more]
                   (steps/send-with-entry r :eval {:path path :ns ns :line 1 :code code :limits limits :timeout timeout}
-                                         {:kind :eval :path path :line 1 :form code
-                                          :text-hash text-hash :experiment experiment}))
+                                         {:entry/kind :eval :entry/path path :entry/line 1 :entry/form code
+                                          :entry/text-hash text-hash :entry/experiment experiment}))
       :toast    (let [[type text] more] (steps/toast r type text))
       :ask      (steps/change r steps/ask (first more))
       :withdraw (steps/change r update :questions #(filterv (fn [q] (not= (first more) (:kind q))) %))
