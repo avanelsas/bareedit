@@ -79,7 +79,7 @@
       (is (= "merge-settings" (get-in req [:parts :focus :name])))
       (is (= "Help me with point 1: Two things in one." (get-in req [:parts :text]))))
     (testing "the review's call keeps where it looked, as values"
-      (is (= {:name "merge-settings" :path s/settings-path} (:scope-of (first (:calls a)))))))
+      (is (= {:name "merge-settings" :path s/settings-path} (:call/scope-of (first (:calls a)))))))
   (testing "with the cursor in another function, the thread is still about the point's code"
     (let [c (d/run (d/at (s/reviewed) "(slurp path)") [:spar/send "advice 1"])]
       (is (= "merge-settings" (:name (:scope (threads/current (d/session c))))))

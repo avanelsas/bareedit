@@ -22,9 +22,9 @@
 (defn- cut-row
   "The row of the cut line in the session `a`, or `nil` when every turn is still sent."
   [a]
-  (let [talk-calls (filter #(= :talk (:recipe %)) (:calls a))
-        from (:from (last talk-calls))]
-    (when (and from (not= from (:id (first talk-calls))))
+  (let [talk-calls (filter #(= :talk (:call/recipe %)) (:calls a))
+        from (:call/from (last talk-calls))]
+    (when (and from (not= from (:call/id (first talk-calls))))
       (when-let [turn (first (filter #(and (= :developer (:role %)) (= from (:call %))) (:talk a)))]
         {:row :cut :t (:t turn) :order -1}))))
 
@@ -39,8 +39,8 @@
   The model is the one in `reply`, or the one asked for while it runs. Returns `nil` for a
   call with no provider entry."
   [call reply]
-  (when-let [{:keys [model options url]} (:provider call)]
-    (str/join " · " (concat [(or (:model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
+  (when-let [{:keys [model options url]} (:call/provider call)]
+    (str/join " · " (concat [(or (:reply/model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
 
 (defn transcript
   "The rows of the transcript of the session `a`, in order. Each row holds its `:t` and its kind:
@@ -53,37 +53,37 @@
   - `{:row :note :note}`, and `{:row :cut}`, the line above which turns are no longer sent"
   [a]
   (let [running (talk/running a)
-        stopped? #(:stopped (talk/reply-of a %))
-        call-t (into {} (map (juxt :id :t)) (:calls a))
-        call-of (into {} (map (juxt :id identity)) (:calls a))]
+        stopped? #(:reply/stopped (talk/reply-of a %))
+        calls-by-id (into {} (map (juxt :call/id identity)) (:calls a))]
     (sort-by (juxt :t #(:order % 0))
              (concat
               (for [{:keys [role call text move t]} (:talk a)]
                 (if (= :developer role)
                   {:row :said :t t :text text}
-                  {:row :reply :t (get call-t call t) :order 1 :call call :move move :text text
+                  {:row :reply :t (get-in calls-by-id [call :t] t) :order 1 :call call :move move :text text
                    :suggestions (move-suggestions a call) :stopped? (boolean (stopped? call))
-                   :via (via-text (call-of call) (talk/reply-of a call))}))
-              (when (and running (= :talk (:recipe running)))
-                (let [{:keys [move text follows?]} (get-in a [:scratch (:id running)])]
-                  [{:row :reply :t (:t running) :order 1 :call (:id running) :move move :text (or text "")
-                    :suggestions (move-suggestions a (:id running))
+                   :via (via-text (calls-by-id call) (talk/reply-of a call))}))
+              (when (and running (= :talk (:call/recipe running)))
+                (let [{:keys [move text follows?]} (get-in a [:scratch (:call/id running)])]
+                  [{:row :reply :t (:t running) :order 1 :call (:call/id running) :move move :text (or text "")
+                    :suggestions (move-suggestions a (:call/id running))
                     :streaming? true :follows? (boolean follows?) :via (via-text running nil)}]))
               (for [call (:calls a)
-                    :when (talk/points? (:recipe call))
-                    :let [reply (talk/reply-of a (:id call))
-                          review (first (filter #(= (:id call) (:call %)) (:reviews a)))
-                          whole (when (not= :changes (:scope call)) review)]
-                    :when (not (:error reply))]
-                {:row :points :t (:t call) :order 1 :call (:id call) :recipe (:recipe call)
-                 :scope (:scope call) :files (:files call) :lens (:lens call) :about (let [so (:scope-of call)]
-                                             (if (:changes so) "changes since the last commit" (threads/about-text so)))
-                 :since (count (filter #(< (call-t (:call %)) (:t call)) (:reviews a)))
-                 :ids (talk/points-of a (:id call))
+                    :when (talk/points? (:call/recipe call))
+                    :let [reply (talk/reply-of a (:call/id call))
+                          review (first (filter #(= (:call/id call) (:call %)) (:reviews a)))
+                          whole (when (not= :changes (:call/scope call)) review)]
+                    :when (not (:reply/error reply))]
+                {:row :points :t (:t call) :order 1 :call (:call/id call) :recipe (:call/recipe call)
+                 :scope (:call/scope call) :files (:call/files call) :lens (:call/lens call)
+                 :about (let [so (:call/scope-of call)]
+                          (if (:changes so) "changes since the last commit" (threads/about-text so)))
+                 :since (count (filter #(< (get-in calls-by-id [(:call %) :t]) (:t call)) (:reviews a)))
+                 :ids (talk/points-of a (:call/id call))
                  :checks (when whole (documents/readiness (assistants/document (:kind a)) (:checks whole)))
                  :principles (when whole (principles/scorecard (:principles whole)))
-                 :running? (nil? reply) :stopped? (boolean (:stopped reply)) :via (via-text call reply)
-                 :latest? (= (:id call) (:id (talk/latest-points a)))})
+                 :running? (nil? reply) :stopped? (boolean (:reply/stopped reply)) :via (via-text call reply)
+                 :latest? (= (:call/id call) (:call/id (talk/latest-points a)))})
               (for [n (:notes a)]
                 {:row :note :t (:t n) :note n})
               (some-> (cut-row a) vector)))))
@@ -338,7 +338,7 @@
               (when (= :unusable (:kind n))
                 (let [open? (contains? unfolded [:why (:call n)])]
                   [:div
-                   (when open? [:div {:class "detail"} (:problem (talk/reply-of a (:call n)))])
+                   (when open? [:div {:class "detail"} (:reply/problem (talk/reply-of a (:call n)))])
                    [:span {:class "fold" :on-click [:spar/unfold [:why (:call n)]]}
                     (if open? "Show less" "Show why")]]))
               (when (= :reviewing (:kind n))
@@ -376,8 +376,8 @@
   (let [{:keys [latest exit-question?]} (talk/input-context a)
         pending (talk/pending a)
         points-call (talk/latest-points a)
-        open-points (when (and points-call (talk/reply-of a (:id points-call)))
-                      (for [{s :suggestion} pending :when (= (:id points-call) (:call s))] (:id s)))]
+        open-points (when (and points-call (talk/reply-of a (:call/id points-call)))
+                      (for [{s :suggestion} pending :when (= (:call/id points-call) (:call s))] (:id s)))]
     (cond
       exit-question?     {:kind :exit :count (count pending)}
       latest             (merge {:kind :suggestion}
@@ -481,7 +481,7 @@
         path])
      (when-let [call (talk/running a)]
        [:span {:class "busy"} [:x-spinner {:size "xs" :label "Waiting for the model"}]
-        (get-in talk/roles [(:recipe call) :waiting :bar])])
+        (get-in talk/roles [(:call/recipe call) :waiting :bar])])
      [:span {:class "fill"}]
      (when (pos? n)
        [:span {:class "pending" :title "List them in the pane"

@@ -12,8 +12,9 @@
   [n-sugg n-changes]
   (let [doc-length 4000]
     (merge talk/empty-session
-           {:calls [{:t 0 :id 1 :recipe :talk :version 0 :document "" :from 1}]
-            :replies [{:t 1 :call 1 :answered {:role :assistant :text ""} :usage {} :stop-reason :end}]
+           {:calls [{:t 0 :call/id 1 :call/recipe :talk :call/version 0 :call/document "" :call/from 1}]
+            :replies [{:t 1 :reply/call 1 :reply/answered {:role :assistant :text ""} :reply/usage {}
+                       :reply/stop-reason :end}]
             :talk [{:t 2 :role :assistant :call 1 :move :ask :text "x" :suggestion n-sugg}]
             :suggestions (vec (for [i (range n-sugg)]
                                 {:t (+ 3 i) :id (inc i) :call 1 :source :move :section "A" :file :document :op :replace

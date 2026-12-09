@@ -98,7 +98,7 @@
             (let [now (text-in a open file)]
               (if (or (nil? now) (contains? (:seen a) file))
                 a
-                (let [text-of (fn [sugg] (get-in (first (filter #(= (:call sugg) (:id %)) (:calls a))) [:code file]))
+                (let [text-of (fn [sugg] (get-in (talk/call-of a (:call sugg)) [:call/code file]))
                       ;; by when the points arrived: a closed file's disk edits change no version
                       base (text-of (last (sort-by :t suggs)))
                       edit (when base (anchors/edit-between base now))
@@ -137,9 +137,9 @@
   [a message]
   (if-let [call (talk/running a)]
     (-> a
-        (add-fact :replies {:call (:id call) :error message})
+        (add-fact :replies (talk/failed-reply call message))
         (add-fact :notes {:kind :error :message message})
-        (update :scratch dissoc (:id call)))
+        (update :scratch dissoc (:call/id call)))
     a))
 
 (defn marks
