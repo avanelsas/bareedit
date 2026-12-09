@@ -21,10 +21,13 @@
     `{:t :lost/suggestion :lost/version}` for a suggestion whose file changed on disk
   - `:reviews`, `{:t :review/call :review/checks :review/principles}`, where the checks and
     principles are as the model gave them
+  - `:runs`, `{:t :run/suggestion :run/ns :run/path :run/repl :run/thread}`, an experiment
+    that runs, and `:evaluations`, see [[evaluation]]
 
   The running call, the cut, the files read, the usage and the latest review are computed,
   never stored."
   (:require [bare-edit.spar.anchors :as anchors]
+            [clojure.set :as set]
             [clojure.string :as str]))
 
 (def empty-session
@@ -65,6 +68,23 @@
     (if (> (count t) result-limit)
       (str (subs t 0 result-limit) " … (cut)")
       t)))
+
+(def ^:private evaluated-keys
+  "The keys of the editor's evaluation that an evaluation fact keeps, each with its key there."
+  {:repl :evaluation/repl :path :evaluation/path :text-hash :evaluation/text-hash
+   :form :evaluation/form :status :evaluation/status :value :evaluation/value
+   :out :evaluation/out :err :evaluation/err :message :evaluation/message})
+
+(defn evaluation
+  "The evaluation fact of the editor's evaluation `e`, in the thread `thread-id`, from `source`.
+  `e` is `{:repl :path :text-hash :form :status :value :out :err :message}`, and `source` is
+  `:experiment` or `:sent`. Its value, out and err are [[cut]]."
+  [e thread-id source]
+  (let [fact (set/rename-keys (select-keys e (keys evaluated-keys)) evaluated-keys)]
+    (-> (reduce (fn [fact k] (cond-> fact (some? (get fact k)) (update k cut)))
+                fact
+                [:evaluation/value :evaluation/out :evaluation/err])
+        (assoc :evaluation/thread thread-id :evaluation/source source))))
 
 (defn changes-of
   "The changes of the file `file` in `session`, in order.

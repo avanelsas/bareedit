@@ -115,7 +115,7 @@
 (defn- remove-scratch
   "Returns the result `r` with the scratch namespace of the run `run` removed.
   Only a REPL of [[bare-edit.spar.protocol/removes-namespaces]] removes it."
-  [r {:keys [ns path repl]}]
+  [r {:run/keys [ns path repl]}]
   (cond-> r
     (sp/removes-namespaces repl) (send :eval {:path path :ns nil :line 1 :code (str "(remove-ns '" ns ")")})))
 
@@ -307,14 +307,25 @@
                  :when text]
              [path text])))
 
+(def ^:private evaluation-sent-keys
+  "The keys of an evaluation that a call sends to the model, each with its key there."
+  {:evaluation/repl :repl :evaluation/path :path :evaluation/status :status
+   :evaluation/form :form :evaluation/value :value :evaluation/out :out :evaluation/err :err
+   :evaluation/message :message})
+
+(defn- evaluation-sent
+  "The evaluation `e` as a call sends it, with plain keys."
+  [e]
+  (set/rename-keys (select-keys e (keys evaluation-sent-keys)) evaluation-sent-keys))
+
 (defn- evaluation-parts
   "The evaluations of the thread `thread-id` in the session `a`, as a call sends them.
   Each has `:older`, `true`, `false` or `:unknown`, from its file's text in the view `v`."
   [v a thread-id]
-  (vec (for [{:keys [path text-hash] :as e} (:evaluations a)
-             :when (= thread-id (:thread e))
+  (vec (for [{:evaluation/keys [path text-hash thread] :as e} (:evaluations a)
+             :when (= thread-id thread)
              :let [now (some-> (get-in v [:open path :text]) hash)]]
-         (assoc (select-keys e [:repl :path :status :form :value :out :err :message])
+         (assoc (evaluation-sent e)
                 :older (cond (nil? now) :unknown
                              (= now text-hash) false
                              :else true)))))
@@ -567,21 +578,10 @@
   (if-let [entry (:last-evaluation v)]
     (let [r (if (threads/current (:session spar)) r (new-thread r (scope-now v)))
           a (:session (:spar r))
-          fact {:id        (inc (count (:evaluations a)))
-                :thread    (:id (threads/current a))
-                :source    :sent
-                :repl      (:repl entry)
-                :path      (:path entry)
-                :text-hash (:text-hash entry)
-                :form      (:form entry)
-                :status    (:status entry)
-                :value     (some-> (:value entry) talk/cut)
-                :out       (some-> (:out entry) talk/cut)
-                :err       (some-> (:err entry) talk/cut)
-                :message   (:message entry)}]
+          fact (talk/evaluation entry (:id (threads/current a)) :sent)]
       (-> r
           (add :evaluations fact)
-          (note :sent-result (select-keys fact [:form :status :value :err :message]))))
+          (note :sent-result (select-keys (evaluation-sent fact) [:form :status :value :err :message]))))
     (note r :nothing-to-send)))
 
 (defn- advice
@@ -1039,8 +1039,8 @@
                            :limits (select-keys experiment-limits [:length :level])
                            :timeout (:timeout experiment-limits)
                            :text-hash text-hash :experiment (:suggestion/id sugg)}])
-            (add :runs {:suggestion (:suggestion/id sugg) :ns ns :path path :repl (:repl req)
-                        :thread (:id (threads/current a))}))))))
+            (add :runs {:run/suggestion (:suggestion/id sugg) :run/ns ns :run/path path
+                        :run/repl (:repl req) :run/thread (:id (threads/current a))}))))))
 
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
