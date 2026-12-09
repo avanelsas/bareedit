@@ -38,9 +38,9 @@
 
 (deftest a-known-file
   (testing "a file whose version the browser knows comes without its text"
-    (is (= {:version "v1"} (p/unless-known "v1" {:text "a" :version "v1"})))
-    (is (= {:text "a" :version "v2"} (p/unless-known "v1" {:text "a" :version "v2"})))
-    (is (= {:text "a" :version "v2"} (p/unless-known nil {:text "a" :version "v2"})))))
+    (is (= {:file/version "v1"} (p/unless-known "v1" {:file/text "a" :file/version "v1"})))
+    (is (= {:file/text "a" :file/version "v2"} (p/unless-known "v1" {:file/text "a" :file/version "v2"})))
+    (is (= {:file/text "a" :file/version "v2"} (p/unless-known nil {:file/text "a" :file/version "v2"})))))
 
 (deftest kind-examples
   (testing "each kind's example is a value of that kind"
@@ -55,7 +55,7 @@
 
 (deftest wire-format
   (testing "keywords, qualified keys, sets and :absent survive the round trip"
-    (let [msg (p/reply 7 :ok {:files {"a.clj" {:text "(ns a)" :version :absent}}
+    (let [msg (p/reply 7 :ok {:files {"a.clj" {:file/text "(ns a)" :file/version :absent}}
                               :matches [{:match/path "a.clj" :match/line 1 :match/excerpt "(ns a)"}]
                               :tags #{:x :y}})]
       (is (= msg (p/decode (p/encode msg))))))

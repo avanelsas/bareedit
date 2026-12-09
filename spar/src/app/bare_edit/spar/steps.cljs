@@ -687,7 +687,7 @@
   ;; the paths as the request asked for them, so the reply is read against its own question
   (let [[plan spec] (:paths req)
         ;; the plan and the spec as the developer sees them: an open buffer over the disk
-        texts (merge (into {} (for [[path {:keys [text version]}] files
+        texts (merge (into {} (for [[path {:file/keys [text version]}] files
                                     :when (not= :absent version)]
                                 [path text]))
                      (open-buffers v [plan spec]))

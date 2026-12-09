@@ -32,7 +32,7 @@
   "The [[connected]] state with `src/a.clj` open and loaded with `text`."
   [text]
   (let [r (run connected [:open-file "src/a.clj"])]
-    (:state (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:text text :version "v1"}}})))))
+    (:state (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:file/text text :file/version "v1"}}})))))
 
 (defn- typed
   "Returns the state `s` with the text of buffer 1 replaced by `text`, as if typed."
@@ -45,7 +45,7 @@
       (is (= (count ks) (count (distinct ks))) (str "on macOS: " mac?)))))
 
 (deftest connecting-refreshes
-  (let [r (run (assoc steps/initial-state :buffers {1 {:buffer/path "src/a.clj" :buffer/disk {:text ""}}})
+  (let [r (run (assoc steps/initial-state :buffers {1 {:buffer/path "src/a.clj" :buffer/disk {:file/text ""}}})
                [:connected])]
     (is (= [[:send {:op :paths :id 1}] [:send {:op :read :id 2 :paths ["src/a.clj"] :known {}}]
             [:send {:op :config :id 3}] [:send {:op :project :id 4}]]
@@ -89,7 +89,7 @@
   (testing "the reply loads it"
     (let [b (get-in (opened "(ns a)") [:buffers 1])]
       (is (= ["(ns a)" "(ns a)" "v1" false]
-             [(steps/buffer-text b) (get-in b [:buffer/disk :text]) (get-in b [:buffer/disk :version]) (steps/loading? b)]))))
+             [(steps/buffer-text b) (get-in b [:buffer/disk :file/text]) (get-in b [:buffer/disk :file/version]) (steps/loading? b)]))))
   (testing "a folder in the tree opens nothing"
     (is (= {:state connected :fx []} (run connected [:open-file "src"]))))
   (testing "an open file is switched to, not opened twice"
@@ -112,7 +112,7 @@
     (testing "the reply records the text that was sent as the disk text"
       (let [r (run s [:command {:id :save}])
             s (:state (run (:state (update r :state typed "(ns a) 12")) (reply-to r :ok {:version "v2"})))]
-        (is (= ["(ns a) 1" "v2"] [(get-in s [:buffers 1 :buffer/disk :text]) (get-in s [:buffers 1 :buffer/disk :version])]))
+        (is (= ["(ns a) 1" "v2"] [(get-in s [:buffers 1 :buffer/disk :file/text]) (get-in s [:buffers 1 :buffer/disk :file/version])]))
         (is (steps/unsaved? (get-in s [:buffers 1])))))))
 
 (deftest save-and-close
@@ -182,8 +182,8 @@
         s  (-> s
                (assoc-in [:buffers 1 :buffer/state] (.-state (.update st #js {:selection #js {:anchor 20}}))) ; in (def y 2)
                (assoc-in [:pending 5] {:op :read :id 5}))
-        s  (:state (run s [:message (p/encode (p/reply 5 :ok {:files {"src/a.clj" {:text "(ns a)\n(def x 100)\n(def y 2)\n"
-                                                                                   :version "v2"}}}))]))
+        s  (:state (run s [:message (p/encode (p/reply 5 :ok {:files {"src/a.clj" {:file/text "(ns a)\n(def x 100)\n(def y 2)\n"
+                                                                                   :file/version "v2"}}}))]))
         b  (get-in s [:buffers 1])]
     (is (= "(ns a)\n(def x 100)\n(def y 2)\n" (steps/buffer-text b)))
     (is (not (steps/unsaved? b)))
@@ -206,24 +206,24 @@
   "The `:message` event answering the last read `r` sent, with `text` at version `version`."
   [r text version]
   (let [[_ req] (last (filter (fn [[kind req]] (and (= :send kind) (= :read (:op req)))) (:fx r)))]
-    [:message (p/encode (p/reply (:id req) :ok {:files {"src/a.clj" {:text text :version version}}}))]))
+    [:message (p/encode (p/reply (:id req) :ok {:files {"src/a.clj" {:file/text text :file/version version}}}))]))
 
 (deftest questions
   (let [s (assoc (typed (opened "(ns a)") "(ns a) mine") :pending {})
         r (run s [:focus])]
     (testing "a file changed on disk while it has unsaved changes is asked about"
       (let [r (run (:state r) (read-reply r "(ns a) disk" "v2"))]
-        (is (= [{:kind :disk-change :buffer 1 :disk {:text "(ns a) disk" :version "v2"}}]
+        (is (= [{:kind :disk-change :buffer 1 :disk {:file/text "(ns a) disk" :file/version "v2"}}]
                (get-in r [:state :questions])))
         (testing "a second change replaces the question, with the latest text"
           (let [r2 (run (:state r) [:focus])
                 r2 (run (:state r2) (read-reply r2 "(ns a) disk 2" "v3"))]
-            (is (= [{:kind :disk-change :buffer 1 :disk {:text "(ns a) disk 2" :version "v3"}}]
+            (is (= [{:kind :disk-change :buffer 1 :disk {:file/text "(ns a) disk 2" :file/version "v3"}}]
                    (get-in r2 [:state :questions])))))
         (testing "keep mine takes the disk's version and keeps the text"
           (let [b (get-in (run (:state r) [:answer :keep]) [:state :buffers 1])]
             (is (= ["(ns a) mine" "(ns a) disk" "v2"]
-                   [(steps/buffer-text b) (get-in b [:buffer/disk :text]) (get-in b [:buffer/disk :version])]))))
+                   [(steps/buffer-text b) (get-in b [:buffer/disk :file/text]) (get-in b [:buffer/disk :file/version])]))))
         (testing "take disk takes the text as well"
           (is (= "(ns a) disk"
                  (steps/buffer-text (get-in (run (:state r) [:answer :take]) [:state :buffers 1])))))
@@ -300,7 +300,7 @@
       (let [s2 (:state (run s [:question-path "src/new/c.clj"] [:answer :create]))
             b  (get-in s2 [:buffers 2])]
         (is (= [] (:questions s2)))
-        (is (= ["src/new/c.clj" "" :absent false] [(:buffer/path b) (get-in b [:buffer/disk :text]) (get-in b [:buffer/disk :version]) (steps/unsaved? b)]))
+        (is (= ["src/new/c.clj" "" :absent false] [(:buffer/path b) (get-in b [:buffer/disk :file/text]) (get-in b [:buffer/disk :file/version]) (steps/unsaved? b)]))
         (is (= 2 (:active s2)))
         (testing "and its first save creates it, then asks for the path list"
           (let [r (run s2 [:command (command :save)])
@@ -316,7 +316,7 @@
 
 (deftest save-all
   (let [s (-> (opened "(ns a)") (typed "(ns a) 1")
-              (assoc-in [:buffers 2] {:buffer/path "src/b.clj" :buffer/disk {:text "b" :version "v"}
+              (assoc-in [:buffers 2] {:buffer/path "src/b.clj" :buffer/disk {:file/text "b" :file/version "v"}
                                       :buffer/state (editor/new-state "b")})
               (update :tabs conj 2))
         r (run s [:command (command :save-all)])]
@@ -635,10 +635,10 @@
   (is (= "Could not read the project folder." (steps/unreadable-text ["."]))))
 
 (defn- settings-open
-  "The result of opening the settings tab from the [[connected]] state, read with `disk`."
+  "The result of opening the settings tab from the [[connected]] state, read with `disk`, the file."
   [disk]
   (let [r (run connected [:command {:id :open-settings}])]
-    (run (:state r) (reply-to r :ok disk))))
+    (run (:state r) (reply-to r :ok {:file disk}))))
 
 (defn- sent
   "The requests the result `r` sends, without their ids."
@@ -667,19 +667,19 @@
   (testing "opening asks for the settings file, not a project file"
     (is (= [{:op :read-settings}] (sent (run connected [:command {:id :open-settings}])))))
   (testing "with no file, the tab holds every setting, as a file still to create"
-    (let [b (get-in (settings-open {:text "" :version :absent}) [:state :buffers 1])]
-      (is (= [:settings (settings/default-text) :absent] [(:buffer/path b) (get-in b [:buffer/disk :text]) (get-in b [:buffer/disk :version])]))))
-  (let [r (settings-open {:text "{}" :version "v0"})
+    (let [b (get-in (settings-open {:file/text "" :file/version :absent}) [:state :buffers 1])]
+      (is (= [:settings (settings/default-text) :absent] [(:buffer/path b) (get-in b [:buffer/disk :file/text]) (get-in b [:buffer/disk :file/version])]))))
+  (let [r (settings-open {:file/text "{}" :file/version "v0"})
         b (get-in r [:state :buffers 1])]
     (testing "with a file, the tab holds its text"
-      (is (= [:settings "{}" "v0"] [(:buffer/path b) (get-in b [:buffer/disk :text]) (get-in b [:buffer/disk :version])])))
+      (is (= [:settings "{}" "v0"] [(:buffer/path b) (get-in b [:buffer/disk :file/text]) (get-in b [:buffer/disk :file/version])])))
     (testing "saving sends the text with the version it was read with"
       (is (= [{:op :save-settings :text "{}" :version "v0"}]
              (sent (run (:state r) [:command {:id :save}])))))
     (testing "a saved file asks for the settings again, and for the path list, since the folders shown may have changed"
       (let [saving (run (:state r) [:command {:id :save}])
             saved  (run (:state saving) (reply-to saving :ok {:version "v1"}))]
-        (is (= "v1" (get-in saved [:state :buffers 1 :buffer/disk :version])))
+        (is (= "v1" (get-in saved [:state :buffers 1 :buffer/disk :file/version])))
         (is (= [{:op :config} {:op :paths}] (sent saved)))))
     (testing "the focus reads it again with the path list, and asks for the settings"
       (is (= [{:op :paths} {:op :read-settings} {:op :config}] (sent (run (:state r) [:focus])))))
@@ -695,7 +695,7 @@
     (is (= {:op :read :paths ["src/a.clj"] :known {"src/a.clj" "v1"}}
            (dissoc (second (second (:fx r))) :id)))
     (testing "an unchanged file comes back without text, and the buffer stays as it was"
-      (let [after (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:version "v1"}}}))]
+      (let [after (run (:state r) (reply-to r :ok {:files {"src/a.clj" {:file/version "v1"}}}))]
         (is (= (get-in s [:buffers 1]) (get-in after [:state :buffers 1])))))))
 
 (deftest a-reply-without-text-never-loads-a-tab
@@ -703,10 +703,10 @@
         ;; the tab closes and the file opens again before the focus read answers
         reopened (run (:state focused) [:close-tab 1] [:open-file "src/a.clj"])
         id       (first (:tabs (:state reopened)))
-        early    (run (:state reopened) (reply-to focused :ok {:files {"src/a.clj" {:version "v1"}}}))]
+        early    (run (:state reopened) (reply-to focused :ok {:files {"src/a.clj" {:file/version "v1"}}}))]
     (is (steps/loading? (get-in early [:state :buffers id])) "it still waits for its own read")
-    (let [loaded (run (:state early) (reply-to reopened :ok {:files {"src/a.clj" {:text "(ns a)" :version "v1"}}}))]
-      (is (= "(ns a)" (get-in loaded [:state :buffers id :buffer/disk :text]))))))
+    (let [loaded (run (:state early) (reply-to reopened :ok {:files {"src/a.clj" {:file/text "(ns a)" :file/version "v1"}}}))]
+      (is (= "(ns a)" (get-in loaded [:state :buffers id :buffer/disk :file/text]))))))
 
 (deftest the-page-config-is-the-look-until-the-server-answers
   (is (= {:preset "forest"} (:config (:state (run steps/initial-state [:page-config {:preset "forest"}]))))))
@@ -714,7 +714,7 @@
 (deftest structural-editing-works-in-clojure-files-only
   (let [opened-as (fn [path]
                     (let [r (run (assoc connected :paths [path]) [:open-file path])]
-                      (:state (run (:state r) (reply-to r :ok {:files {path {:text "(a b)" :version "v1"}}})))))]
+                      (:state (run (:state r) (reply-to r :ok {:files {path {:file/text "(a b)" :file/version "v1"}}})))))]
     (is (= [[:edit :slurp-forward]] (:fx (run (opened-as "src/a.clj") [:command {:id :slurp-forward}]))))
     (is (= [[:toast :info "This command works in Clojure files only."]]
            (:fx (run (opened-as "README.md") [:command {:id :slurp-forward}]))))
@@ -772,7 +772,7 @@
           (is (= [[:reveal-hit] [:goto 3]] (:fx r2)))))
       (testing "a file that is not open goes to the line once it has loaded"
         (let [r2 (run s [:find-open 1])
-              r3 (run (:state r2) (reply-to r2 :ok {:files {"src/b.clj" {:text "(ns b)" :version "v1"}}}))]
+              r3 (run (:state r2) (reply-to r2 :ok {:files {"src/b.clj" {:file/text "(ns b)" :file/version "v1"}}}))]
           (is (= [[:goto 7]] (:fx r3)))
           (is (nil? (get-in r3 [:state :buffers 2 :buffer/goto])))))
       (testing "previous wraps around to the last match"

@@ -105,7 +105,7 @@
       :withdraw (steps/change r update :questions #(filterv (fn [q] (not= (first more) (:kind q))) %))
       :create-document
       (let [[path language text] more
-            r (steps/change r steps/add-buffer {:buffer/path path :buffer/disk {:text "" :version :absent}
+            r (steps/change r steps/add-buffer {:buffer/path path :buffer/disk p/absent-file
                                                 :buffer/state (editor/new-state text language)})]
         (steps/save-buffer r (get-in r [:state :active])))
       :save     (let [id (tab-of s (first more))]

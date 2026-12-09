@@ -18,13 +18,13 @@
   "An editor state with buffers that the view takes, and ones it leaves out."
   (assoc steps/initial-state
          :buffers {1 {:buffer/path "src/a.clj" :buffer/state (selected "(def a 1)(def b 2)" 2 2)
-                      :buffer/disk {:text "(def a 1)(def b 2)" :version "v1"}}
+                      :buffer/disk {:file/text "(def a 1)(def b 2)" :file/version "v1"}}
                    2 {:buffer/path "notes.md" :buffer/state (editor/new-state "# Notes" :markdown)
-                      :buffer/disk {:text "" :version "v1"}}
+                      :buffer/disk {:file/text "" :file/version "v1"}}
                    3 {:buffer/path "src/a.clj" :buffer/state (editor/new-state "(def stale 0)")
-                      :buffer/disk {:text "(def stale 0)" :version "v1"}}
+                      :buffer/disk {:file/text "(def stale 0)" :file/version "v1"}}
                    4 {:buffer/path :settings :buffer/state (editor/new-state "{}")
-                      :buffer/disk {:text "{}" :version "v1"}}
+                      :buffer/disk {:file/text "{}" :file/version "v1"}}
                    5 {:buffer/path "src/loading.clj"}}
          :active 1
          :paths ["src/a.clj" "notes.md"]
@@ -112,7 +112,7 @@
 (deftest saving-and-making-files
   (testing "a tab with unsaved changes is saved"
     (is (= [:save] (sent (did state [:save "notes.md"]))))
-    (is (empty? (sent (did (assoc-in state [:buffers 2 :buffer/disk :text] "# Notes") [:save "notes.md"])))))
+    (is (empty? (sent (did (assoc-in state [:buffers 2 :buffer/disk :file/text] "# Notes") [:save "notes.md"])))))
   (testing "a new document opens in a new, active tab, and is saved"
     (let [r (did state [:create-document "docs/x.md" :markdown "# X"])]
       (is (= "docs/x.md" (get-in r [:state :buffers (get-in r [:state :active]) :buffer/path])))
@@ -190,7 +190,7 @@
   "A coding session started through the editor on `src/a.clj`, opened and loaded."
   []
   (let [r (run connected [:open-file "src/a.clj"])]
-    (run (:state r) (answer (request r :read) :ok {:files {"src/a.clj" {:text "(defn f [x]\n  (inc x))\n" :version "v1"}}})
+    (run (:state r) (answer (request r :read) :ok {:files {"src/a.clj" {:file/text "(defn f [x]\n  (inc x))\n" :file/version "v1"}}})
          [:command {:id :spar/start-coding}])))
 
 (deftest a-reply-with-the-keys-barespar-kept
@@ -227,7 +227,7 @@
       (is (= :developer (:by (last (:changes (session (run s [:editor-state old (editor/replaced old (str (editor/text old) "More.\n"))]))))))))
     (testing "a change read from disk is the disk's"
       (let [r2 (run s [:focus])
-            r3 (run (:state r2) (answer (request r2 :read) :ok {:files {"docs/exploration.md" {:text (str (editor/text old) "Disk.\n") :version "v2"}}}))]
+            r3 (run (:state r2) (answer (request r2 :read) :ok {:files {"docs/exploration.md" {:file/text (str (editor/text old) "Disk.\n") :file/version "v2"}}}))]
         (is (= :disk (:by (last (:changes (session r3))))))))
     (testing "a rename of the document takes the session with it"
       (let [r2 (run s [:command {:id :rename-file}] [:question-path "docs/idea-talk.md"] [:answer :rename])]

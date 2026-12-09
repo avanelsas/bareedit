@@ -127,7 +127,7 @@
   "Whether the buffer `b` has text that differs from the disk. A loading buffer has none."
   [{:buffer/keys [state disk] :as b}]
   (and (not (loading? b))
-       (not (editor/same-text? state (:text disk)))))
+       (not (editor/same-text? state (:file/text disk)))))
 
 (defn buffer-ids-for
   "The ids of the buffers in the state `s` that hold the file `path`."
@@ -212,27 +212,28 @@
         (update :active #(if (= % id) (get tabs (min i (dec (count tabs)))) %)))))
 
 (defn with-disk
-  "Returns the buffer `b` with `disk`, the file `{:text :version}`, as its text and disk.
+  "Returns the buffer `b` with `disk`, the file `{:file/text :file/version}`, as its text and disk.
   An open buffer takes the text as one undoable change."
-  [{:buffer/keys [state path] :as b} {:keys [text] :as disk}]
+  [{:buffer/keys [state path] :as b} {:file/keys [text] :as disk}]
   (assoc b :buffer/disk disk
            :buffer/state (if state
                            (editor/replaced state text)
                            (editor/new-state text (model/language-of path)))))
 
 (defn apply-disk
-  "Returns the state `s` after the buffer `id` meets `disk`, the file's `:text` and `:version`.
+  "Returns the state `s` after the buffer `id` meets `disk`, the file as read.
+  A file read without its text has the version the buffer holds.
   See [[bare-edit.model/disk-action]]."
   [s id disk]
   (let [b (get-in s [:buffers id])]
     (if (loading? b)
-      (cond-> s (contains? disk :text) (assoc-in [:buffers id] (with-disk b disk)))
-      (case (model/disk-action (unsaved? b) (get-in b [:buffer/disk :version]) (:version disk))
+      (cond-> s (contains? disk :file/text) (assoc-in [:buffers id] (with-disk b disk)))
+      (case (model/disk-action (unsaved? b) (get-in b [:buffer/disk :file/version]) (:file/version disk))
         :none         s
         :reload       (assoc-in s [:buffers id] (with-disk b disk))
         :ask          (ask s {:kind :disk-change :buffer id :disk disk})
         :close        (close-buffer s id)
-        :mark-deleted (update-in s [:buffers id] assoc :buffer/disk {:text "" :version :absent} :buffer/deleted? true)))))
+        :mark-deleted (update-in s [:buffers id] assoc :buffer/disk p/absent-file :buffer/deleted? true)))))
 
 ;; ── The results column ──────────────────────────────────────────────────────
 
@@ -332,8 +333,8 @@
   [s paths]
   (into {} (for [path paths
                  :let [bs (map #(get-in s [:buffers %]) (buffer-ids-for s path))]
-                 :when (and (seq bs) (not-any? loading? bs) (some? (get-in (first bs) [:buffer/disk :version])))]
-             [path (get-in (first bs) [:buffer/disk :version])])))
+                 :when (and (seq bs) (not-any? loading? bs) (some? (get-in (first bs) [:buffer/disk :file/version])))]
+             [path (get-in (first bs) [:buffer/disk :file/version])])))
 
 (defn read-paths
   "Returns the result `r` with reads of `paths` to send.
@@ -376,9 +377,9 @@
      (cond
        (or (nil? b) (loading? b)) r
        (busy? s path)             (busy-toast r path)
-       (model/settings? path)     (send r :save-settings {:text (buffer-text b) :version (:version disk)}
+       (model/settings? path)     (send r :save-settings {:text (buffer-text b) :version (:file/version disk)}
                                         (cond-> {:path :settings} then (assoc :then then)))
-       :else (send r :save {:path path :text (buffer-text b) :version (:version disk)}
+       :else (send r :save {:path path :text (buffer-text b) :version (:file/version disk)}
                    (when then {:then then}))))))
 
 (defn close-tab
@@ -659,8 +660,8 @@
 
 (defn- disk-read
   "Returns the result `r` after a read of `paths` from disk, with `status` and `message`.
-  On `:ok`, `files` maps each path to `{:text :version}`. Otherwise the tabs still loading
-  one of `paths` close, with a toast."
+  On `:ok`, `files` maps each path to the file `{:file/text :file/version}`. Otherwise
+  the tabs still loading one of `paths` close, with a toast."
   [r paths status files message]
   (if (= :ok status)
     (-> r
@@ -678,10 +679,10 @@
 (defmethod on-reply :read [r {:keys [paths]} {:keys [status files message]}]
   (disk-read r paths status files message))
 
-(defmethod on-reply :read-settings [r _req {:keys [status text version message]}]
+(defmethod on-reply :read-settings [r _req {:keys [status file message]}]
   ;; a file still to create shows every setting with the default preset's value
-  (let [text (if (= :absent version) (settings/default-text) text)]
-    (disk-read r [:settings] status {:settings {:text text :version version}} message)))
+  (let [file (cond-> file (= :absent (:file/version file)) (assoc :file/text (settings/default-text)))]
+    (disk-read r [:settings] status {:settings file} message)))
 
 (def ^:private reply-keys
   "The keys of an evaluation's or a lookup's reply, each with the results entry key it becomes."
@@ -754,7 +755,7 @@
       r)))
 
 (defn- with-saved
-  "Returns the buffer `b` after a save wrote `disk`, the file `{:text :version}`, to its path."
+  "Returns the buffer `b` after a save wrote `disk`, the file, to its path."
   [b disk]
   (-> b (assoc :buffer/disk disk) (dissoc :buffer/deleted?)))
 
@@ -766,7 +767,7 @@
   (case status
     ;; the disk now holds the text that was sent, which may differ from the buffer's text
     :ok       (let [[follow-up id] then
-                    r (change r (fn [s] (reduce #(update-in %1 [:buffers %2] with-saved {:text text :version version})
+                    r (change r (fn [s] (reduce #(update-in %1 [:buffers %2] with-saved {:file/text text :file/version version})
                                                 s (buffer-ids-for s path))))]
                 (cond-> r
                   ;; a save that created the file adds it to the path list
@@ -869,8 +870,8 @@
 (defn add-buffer
   "Returns the state `s` with `buffer` given the next id and opened in a new, active tab.
   A buffer is `{:buffer/path :buffer/state :buffer/disk}`, where `:buffer/disk` is the file
-  `{:text :version}` as last read or saved. A buffer has `:buffer/state` and `:buffer/disk` both
-  or neither, and one with neither is [[loading?]].
+  `{:file/text :file/version}` as last read or saved. A buffer has `:buffer/state` and
+  `:buffer/disk` both or neither, and one with neither is [[loading?]].
   `:buffer/deleted?` and `:buffer/goto` are there only while they apply."
   [s buffer]
   (let [id (:next-buffer s)]
@@ -924,7 +925,7 @@
   A [[busy?]] file is refused with a toast. A file never saved takes the new path at once."
   [{s :state :as r} id to]
   (let [{:buffer/keys [path disk]} (get-in s [:buffers id])
-        disk-version             (:version disk)]
+        disk-version             (:file/version disk)]
     (cond
       (= to path)                r
       (busy? s path)             (busy-toast r path)
@@ -937,7 +938,7 @@
   [{s :state :as r} path]
   (if (or (seq (buffer-ids-for s path)) (some #{path} (:paths s)))
     (open-path r path)
-    (change r add-buffer {:buffer/path path :buffer/disk {:text "" :version :absent}
+    (change r add-buffer {:buffer/path path :buffer/disk p/absent-file
                           :buffer/state (editor/new-state "" (model/language-of path))})))
 
 (defmulti answer
@@ -1193,7 +1194,7 @@
   "Whether the project on disk changed between the states `old` and `new`, as far as known."
   [old new]
   (let [versions (fn [s] (into {} (for [b (vals (:buffers s)) :when (:buffer/disk b)]
-                                    [(:buffer/path b) (get-in b [:buffer/disk :version])])))
+                                    [(:buffer/path b) (get-in b [:buffer/disk :file/version])])))
         before   (versions old)]
     (or (not= (:paths old) (:paths new))
         (some (fn [[path v]] (and (contains? before path) (not= v (before path))))

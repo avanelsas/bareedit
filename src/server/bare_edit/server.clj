@@ -55,9 +55,9 @@
   [(str (fs/parent config-file)) (str (fs/file-name config-file))])
 
 (defmethod handle :read-settings [{:keys [config-file]} {:keys [id]}]
-  (p/reply id :ok (if (fs/regular-file? config-file)
-                    (apply files/read-file (settings-place config-file))
-                    {:text "" :version :absent})))
+  (p/reply id :ok {:file (if (fs/regular-file? config-file)
+                           (apply files/read-file (settings-place config-file))
+                           p/absent-file)}))
 
 (defmethod handle :save-settings [{:keys [config-file]} {:keys [id text version]}]
   (let [[folder nm] (settings-place config-file)]
