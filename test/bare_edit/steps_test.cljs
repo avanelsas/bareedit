@@ -284,10 +284,12 @@
         (is (= [] (:fx r)))))))
 
 (deftest the-palette-names-each-assistants-commands
-  (testing "each assistant has its Start and Exit, made from its data"
+  (testing "each assistant has its Start, made from its data"
     (doseq [a (keys assistants/assistants)]
-      (is (= (assistants/start-title a) (:label (command (keyword "spar" (str "start-" (name a)))))))
-      (is (= (assistants/exit-title a) (:label (command (keyword "spar" (str "exit-" (name a)))))))))
+      (is (= (assistants/start-title a) (:label (command (keyword "spar" (str "start-" (name a)))))))))
+  (testing "one Exit ends whichever assistant is open"
+    (is (= [assistants/exit-title]
+           (map :label (filter #(str/starts-with? (str (:label %)) "Exit") steps/commands)))))
   (testing "there is no Continue command, since Start continues"
     (is (not-any? #(str/starts-with? (str (:label %)) "Continue") steps/commands))))
 

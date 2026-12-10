@@ -94,7 +94,7 @@ The file's extension decides how it is edited. Clojure files (`.clj`, `.cljs`, `
 
 ## BareSpar: the assistants
 
-BareSpar is BareEdit's sparring partner. It tests your work against the design principles of Clojure and pushes back, but it only proposes: you decide, and you make every change. It has four assistants that help you go from an idea to working code, each in a pane under the editor, where you chat with a model: one for an exploration, one for a spec, one for a plan, and one for the code. The first three each write a document with you. The coding assistant answers questions about your code. Each is started and ended from the command palette, and one is open at a time, so exit one before you start another.
+BareSpar is BareEdit's sparring partner. It tests your work against the design principles of Clojure and pushes back, but it only proposes: you decide, and you make every change. It has four assistants that help you go from an idea to working code, each in a pane under the editor, where you chat with a model: one for an exploration, one for a spec, one for a plan, and one for the code. The first three each write a document with you. The coding assistant answers questions about your code. Each is started from the command palette, and one is open at a time: **Exit assistant** ends whichever is open, so run it before you start another.
 
 **The principles.** Every assistant measures the work against the design principles of Clojure: Simplicity, Decomplecting, Values not places, Composition over inheritance, Transparency, Epochal time, and Data over functions over macros. Each call starts with them, with what each means and what to watch for at that stage: in an exploration, a spec, a plan or code. A point of a review names one of them, or a practice of the stage, such as Hammock in an exploration or Risk first in a plan, and a suggestion in the chat names the principle it serves, when one is at stake. Review whole document ends with each principle: `✓` it holds, `○` a concern, or `◇` bent on purpose. A concern keeps the document from done, as an open check does. To bend a principle, write the choice and its reason in the document's Decisions: the next review marks it `◇`, and it counts as done, since it is your decision. In code, a comment with the reason does the same, and the point is not raised again.
 
@@ -138,7 +138,7 @@ The exploration assistant helps you think an idea through before you build it. W
 - **Start exploration assistant** opens the pane. When the open tab holds an exploration, it continues that one, and a note says so. The chat starts again from the document. Otherwise it asks for the path of a new one, `docs/exploration.md` by default, and writes it. To start a second exploration, open another tab first.
 - **Suggest next step** asks the model where to go next, as if you typed it.
 - **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with a checklist: each check holds (`✓`) or is open (`○`), then each principle, and the verdict follows from them. It is information for you. Nothing closes or blocks the document.
-- **Exit exploration assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
+- **Exit assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
 
 **What is sent:** the document and the chat so far.
 
@@ -146,7 +146,7 @@ The exploration assistant helps you think an idea through before you build it. W
 
 The spec assistant works as the exploration assistant does, with the same commands. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. The model fills them with you one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
 
-**The commands** are **Start spec assistant**, `docs/spec.md` by default, and **Exit spec assistant**, with Suggest next step, Review changes and Review whole document.
+**The commands** are **Start spec assistant**, `docs/spec.md` by default, and **Exit assistant**, with Suggest next step, Review changes and Review whole document.
 
 **From an exploration.** When the open tab holds an exploration as you run Start spec assistant, the new spec starts from it. A note says so, the model reads the exploration as if you typed `read`, and one call proposes what fills the spec from what the exploration settled: the purpose, the non-goals from parked ideas, failure modes from the unknowns, the decisions and the open questions. These come all at once, under SKELETON, and you answer them with `yes all`, `no all` or by number. When the tab holds neither a spec nor an exploration, the note says the spec starts empty, and the chat begins with the purpose.
 
@@ -170,7 +170,7 @@ The plan assistant turns a spec into the steps to build it. It works as the spec
 
 A step written another way is not read as a step. The current step is the first one marked `doing`, else the first one marked `open`.
 
-**The commands** are **Start plan assistant**, `docs/plan.md` by default, and **Exit plan assistant**, with Suggest next step, Review changes and Review whole document. When the open tab holds a spec as you start, the plan starts from it, under SKELETON, as a spec does from an exploration.
+**The commands** are **Start plan assistant**, `docs/plan.md` by default, and **Exit assistant**, with Suggest next step, Review changes and Review whole document. When the open tab holds a spec as you start, the plan starts from it, under SKELETON, as a spec does from an exploration.
 
 **Done** is your call. Review whole document checks that every Acceptance statement is covered by a step, the first step is the riskiest or least known or a walking skeleton, each step says how to check it is done, each unknown belongs to a step or to Risks, and the order of the steps has its reasons in Decisions.
 
@@ -178,7 +178,7 @@ A step written another way is not read as a step. The current step is the first 
 
 ## Writing code with the assistant
 
-The coding assistant answers questions about the code you are writing. It has no document of its own. Run **Start coding assistant** to open the pane, and **Exit coding assistant** to close it.
+The coding assistant answers questions about the code you are writing. It has no document of its own. Run **Start coding assistant** to open the pane, and **Exit assistant** to close it.
 
 **Where it looks.** The coding assistant reads the spec at `docs/spec.md` and the plan at `docs/plan.md`, and only there. A spec or a plan at another path is not seen.
 

@@ -3,7 +3,13 @@
 ;; and :files and :pending are lists, whose entries are worded by :file and :pending-item.
 ;; :deps is a list of files too. Any other part whose value is a map fills its names from
 ;; the map, such as :spec, :source and :focus.
-{:result       "(Your suggestion #{id} is {status}.)"
+;; :snapshots names the parts that each turn sends as they are now, such as the document.
+;; In an earlier turn each of them is worded by :past instead, with {part} its name, so a
+;; call holds them once, in its newest turn.
+{:snapshots    #{:files :document :pending :deps :spec :plan-step :signatures :callers :source
+                 :evaluations}
+ :past         "<{part}>(left out here: when the newest message holds it, it is as it is now)</{part}>"
+ :result       "(Your suggestion #{id} is {status}.)"
  :text         "{text}"
  :request      "The developer wants to end this session."
  :scope        "Review scope: {scope}"

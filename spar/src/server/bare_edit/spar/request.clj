@@ -131,14 +131,38 @@
 
 (defn asked
   "The newest turn of a call, from the values in `parts`, worded by `wording`.
-  Returns `{:role :user :texts}`, with one text for each of the parts `names` that is
-  there, in order."
+  Returns `{:role :user :texts :names}`, with one text for each of the parts `names` that
+  is there, in order, and in `:names` the part each text is from."
   [names parts wording]
-  {:role  :user
-   :texts (vec (for [k names
+  (let [worded (for [k names
                      :let [text (part-text wording k (get parts k))]
                      :when text]
-                 text))})
+                 [k text])]
+    {:role  :user
+     :texts (mapv second worded)
+     :names (mapv first worded)}))
+
+(def ^:private neutral-keys
+  "The keys of a turn that a request sends to a provider's adapter."
+  [:role :texts :text :provider-data])
+
+(defn- neutral-turn
+  "The turn `turn` in the [[neutral-keys]] only, as a request sends it."
+  [turn]
+  (select-keys turn neutral-keys))
+
+(defn past-turn
+  "The turn `turn` as an earlier turn of a call sends it, see [[neutral-turn]].
+  Each text of a part in the `:snapshots` of `wording` is worded by its `:past`, as the
+  newest turn, when it holds that part, holds it as it is now. A turn without `:names` keeps its texts."
+  [wording {:keys [names] :as turn}]
+  (cond-> (neutral-turn turn)
+    (seq names)
+    (assoc :texts (mapv (fn [k text]
+                          (if (contains? (:snapshots wording) k)
+                            (fill (:past wording) {:part (name k)})
+                            text))
+                        names (:texts turn)))))
 
 (defn wanted
   "The parts a call of the recipe `recipe` sends, in its order, with the set `requested`.
@@ -177,6 +201,7 @@
         {:asked   newest
          :request {:system   [{:text   (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
                                :stable true}]
-                   :turns    (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest)
+                   :turns    (conj (mapv #(past-turn wording %) (mapcat #(get parts %) (:prefix recipe)))
+                                   (neutral-turn newest))
                    :schema   (schema schemas (schema-name recipe parts) call)
                    :provider provider}}))))

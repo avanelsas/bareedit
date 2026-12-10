@@ -97,11 +97,34 @@
     (testing "it holds the system prompt, the turns with the newest last, the schema and the provider entry"
       (is (= #{:system :turns :schema :provider} (set (keys request))))
       (is (:stable (first (:system request))))
-      (is (= (conj earlier asked) (:turns request)))
+      (is (= (conj earlier (dissoc asked :names)) (:turns request)))
       (is (= "claude-opus-5-5" (get-in request [:provider :model])))
       (is (= :anthropic (get-in request [:provider :adapter]))))
     (testing "its turns hold the neutral keys only"
       (is (every? #(every? #{:role :texts :text :provider-data} (keys %)) (:turns request))))))
+
+(deftest each-snapshot-is-sent-once
+  (let [first-asked (:asked (request/build :exploration :talk talk-parts entry data))
+        reply {:role :assistant :text "{}"}
+        later (assoc talk-parts :talk [first-asked reply] :result nil :text "And then?")
+        {:keys [request asked]} (request/build :exploration :talk later entry data)
+        [past-turn _ newest] (:turns request)]
+    (testing "the newest turn names the part of each of its texts"
+      (is (= [:result :text :files :document :pending] (:names first-asked)))
+      (is (= [:text :files :document :pending] (:names asked))))
+    (testing "an earlier turn keeps what was said, and leaves out the document, the files and the pending suggestions"
+      (is (= ["(Your suggestion #12 is accepted.)"
+              "Maybe only the parts I mark."
+              "<files>(left out here: when the newest message holds it, it is as it is now)</files>"
+              "<document>(left out here: when the newest message holds it, it is as it is now)</document>"
+              "<pending>(left out here: when the newest message holds it, it is as it is now)</pending>"]
+             (:texts past-turn)))
+      (is (= 1 (count (filter #(str/includes? % "# Exploration") (mapcat :texts (:turns request)))))))
+    (testing "the newest turn holds them as they are now"
+      (is (= (:texts asked) (:texts newest)))
+      (is (some #(str/includes? % "# Exploration") (:texts newest))))
+    (testing "a turn made before parts were named keeps its texts"
+      (is (= {:role :user :texts ["Hi"]} (request/past-turn (:parts data) {:role :user :texts ["Hi"]}))))))
 
 (deftest optional-parts
   (testing "no result, no files and no pending suggestions leave out what they would say"
