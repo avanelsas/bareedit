@@ -88,6 +88,27 @@
                                 [:signatures])]
         (is (str/includes? (:signatures parts) "app.paths/inside? [root rel opts]"))))))
 
+(def ^:private calc-src
+  "A namespace whose forms use each other."
+  "(ns app.calc)\n(defn twice [x] (* 2 x))\n(defn fact [n] (if (< n 2) 1 (* n (fact (dec n)))))\n(defn four [] (twice 2))\n(defn eight [] (app.calc/twice 4))\n(defmulti area :shape)\n(defmethod area :square [s] (twice (:side s)))\n(defn countdown [n] (when (pos? n) (app.calc/countdown (dec n))))\n")
+
+(deftest a-var-of-the-same-namespace
+  (let [r (index/reading "src/app/calc.clj" calc-src)]
+    (testing "is used by a plain name, by its qualified name and from a defmethod"
+      (is (= [{:ns "app.calc" :name "twice" :form [4 4]}
+              {:ns "app.calc" :name "twice" :form [5 5]}
+              {:ns "app.calc" :name "twice" :form [7 7]}]
+             (:uses r))))
+    (testing "is not used by its own definition, a recursive call by either name included"
+      (is (not-any? #{"fact" "area" "countdown"} (map :name (:uses r)))))
+    (testing "has its callers"
+      (is (= [{:path "src/app/calc.clj" :form [4 4]}
+              {:path "src/app/calc.clj" :form [5 5]}
+              {:path "src/app/calc.clj" :form [7 7]}]
+             (index/callers [r] "app.calc" "twice"))))
+    (testing "is left out of the signatures, which come from other files"
+      (is (= [] (index/signatures r [r]))))))
+
 (deftest a-form-is-known-by-its-lines
   (testing "a defmethod's uses are found, whatever its name means elsewhere"
     (let [r (index/reading "a.clj" "(ns a (:require [b :as b]))\n(defmulti area :shape)\n(defmethod area :circle\n  [c]\n  (b/pi-times (:r c)))\n")]
