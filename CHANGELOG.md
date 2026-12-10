@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Assistant calls cost less as a session grows.** Each call sends the document, the files
+  and the pending suggestions once, with the newest message. Earlier messages keep what
+  was said, and no longer carry a copy of them as they were then.
+
 ## [0.9.2] - 2026-12-09
 
 Start can continue any Markdown file as an exploration, a spec or a plan.
