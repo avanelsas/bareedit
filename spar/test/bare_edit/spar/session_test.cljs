@@ -1,6 +1,7 @@
 (ns bare-edit.spar.session-test
   "Tests of a session's start and end, its talk with the model, and the answers it takes."
-  (:require [bare-edit.spar.documents :as documents]
+  (:require [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.documents :as documents]
             [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s :refer [asked]]
             [bare-edit.spar.steps :as steps]
@@ -8,13 +9,9 @@
             [bare-edit.spar.threads :as threads]
             [clojure.test :refer [deftest is testing]]))
 
-(def ^:private exit-exploration
-  "The event of Exit exploration assistant."
-  (s/command :spar/exit-exploration {:exit :exploration}))
-
-(def ^:private exit-coding
-  "The event of Exit coding assistant."
-  (s/command :spar/exit-coding {:exit :coding}))
+(def ^:private exit
+  "The event of Exit assistant."
+  (s/command :spar/exit))
 
 (def ^:private template
   "The text of a new exploration."
@@ -65,7 +62,7 @@
       (is (= steps/continue-words (get-in call [:parts :text])))
       (is (= steps/continue-words (:turn/text (first (:talk (d/session c2))))))))
   (testing "the privacy note is said once per page, not again for a later session"
-    (let [ended (d/run (s/started) exit-exploration)
+    (let [ended (d/run (s/started) exit)
           again (d/run ended s/start-exploration)]
       (is (= [:continuing] (d/notes again))))))
 
@@ -128,25 +125,27 @@
     (testing "a start while a session is open is a toast that names how to end it"
       (let [c2 (d/run c (s/command :spar/start-spec {:start :spec}))]
         (is (= (:spar c) (:spar c2)))
-        (is (= [[:toast :info "The exploration assistant is open. Run Exit exploration assistant first."]]
+        (is (= [[:toast :info "The exploration assistant is open. Run Exit assistant first."]]
                (d/effects-of c2 :toast)))))
-    (testing "the exit of another assistant does not end it"
-      (let [c2 (d/run c (s/command :spar/exit-spec {:exit :spec}))]
-        (is (some? (d/session c2)))
-        (is (seq (d/effects-of c2 :toast)))))))
+    (testing "Exit ends whichever assistant is open"
+      (doseq [open [(s/started) (s/coding)]]
+        (is (nil? (d/session (d/run open exit))))))
+    (testing "Exit with nothing open is a toast that names how to start one"
+      (is (= [[:toast :info (assistants/nothing-open-text)]]
+             (d/effects-of (d/run s/nothing-open exit) :toast))))))
 
 (deftest exiting-with-nothing-open
-  (let [c (d/run (s/started) exit-exploration)]
+  (let [c (d/run (s/started) exit)]
     (testing "the session ends, its document is saved, and its experiment questions are withdrawn"
       (is (nil? (d/session c)))
       (is (some #{[:save "docs/exploration.md"]} (:fx c)))
       (is (some #{[:withdraw :spar/experiment]} (:fx c)))
       (is (nil? (d/request-of c :spar/call)))))
   (testing "a reply that runs keeps the session open"
-    (is (some? (d/session (d/run (s/started) [:spar/send "Hi"] exit-exploration))))))
+    (is (some? (d/session (d/run (s/started) [:spar/send "Hi"] exit))))))
 
 (deftest exiting-after-a-talk
-  (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"} thinking) exit-exploration)
+  (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"} thinking) exit)
         req (d/request-of c :spar/call)
         check {:why "From the chat" :point "A decision."
                :edit {:section "Decisions" :op "add" :find "" :text "- Cards from marked parts."}}]
@@ -173,7 +172,7 @@
 
 (deftest exiting-the-coding-assistant
   (testing "it ends at once after a talk, with no check, since there is no document"
-    (let [c (d/run (d/talked (s/coding) "How?" {:text "Which keys?"}) exit-coding)]
+    (let [c (d/run (d/talked (s/coding) "How?" {:text "Which keys?"}) exit)]
       (is (nil? (d/session c)))
       (is (nil? (d/request-of c :spar/call))))))
 
@@ -501,15 +500,15 @@
                                                    [:parts :evaluations]))))))
     (testing "its result removes its scratch namespace from the Clojure REPL, so exit has none left to remove"
       (is (= "(remove-ns 'bareedit.scratch.app.settings)" (:code (d/request-of c :eval))))
-      (is (nil? (d/request-of (d/run c exit-coding) :eval)))))
+      (is (nil? (d/request-of (d/run c exit) :eval)))))
   (testing "exit removes the scratch namespace of a run still going"
     (is (= "(remove-ns 'bareedit.scratch.app.settings)"
-           (:code (d/request-of (d/run (first (running s/settings-path)) exit-coding) :eval)))))
+           (:code (d/request-of (d/run (first (running s/settings-path)) exit) :eval)))))
   (testing "the ClojureScript REPL keeps it, as it cannot remove one"
     (let [c (ran "src/app/settings.cljs")]
       (is (= :cljs (:run/repl (last (:runs (d/session c))))))
       (is (empty? (d/requests c)))
-      (is (empty? (d/requests (d/run c exit-coding)))))))
+      (is (empty? (d/requests (d/run c exit)))))))
 
 (deftest experiments-that-are-refused
   (testing "below Code, one that defines something, with a note"

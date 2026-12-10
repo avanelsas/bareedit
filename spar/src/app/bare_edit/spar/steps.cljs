@@ -79,12 +79,10 @@
 
 (defmulti run-command
   "Returns the result `r` after BareSpar's `command`.
-  It is dispatched on `:start` or `:exit` for a command that starts or ends an
-  assistant, which names its kind, and otherwise on the command's `:id`."
+  It is dispatched on `:start` for a command that starts an assistant, which names its
+  kind, and otherwise on the command's `:id`."
   (fn [_r command]
-    (cond (:start command) :start
-          (:exit command)  :exit
-          :else            (:id command))))
+    (if (:start command) :start (:id command))))
 
 (defmulti on-reply
   "Returns the result `r` after `reply`, which answers BareSpar's request `req`.
@@ -734,16 +732,13 @@
       (note r :exit-question outcome))))
 
 (defn- exit-session
-  "Returns the result `r` with the session of the assistant `assistant` exiting.
-  It first asks the model what the chat found. Another assistant's session gets a toast."
-  [r assistant]
+  "Returns the result `r` with the open session exiting, whichever assistant it is.
+  It first asks the model what the chat found."
+  [r]
   (with-session r
     (fn [{spar :spar v :view :as r}]
       (let [open (:kind (:session spar))]
         (cond
-          (not= assistant open)
-          (toast r :info (assistants/open-text open))
-
           ;; with no document there is nothing to add to, with no talk there is nothing to
           ;; check, and without a call the exit goes on with what the session holds
           (or (nil? (assistants/document open))
@@ -759,8 +754,8 @@
                          :pending  (pending-part a)})
                       nil))))))
 
-(defmethod run-command :exit [r command]
-  (exit-session r (:exit command)))
+(defmethod run-command :spar/exit [r _command]
+  (exit-session r))
 
 ;; ── While a reply arrives ──────────────────────────────────────────────
 

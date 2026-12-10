@@ -56,16 +56,15 @@
   [assistant]
   (str "Start " (str/lower-case (get-in assistants [assistant :title]))))
 
-(defn exit-title
-  "The label of the command that ends the assistant `assistant`."
-  [assistant]
-  (str "Exit " (str/lower-case (get-in assistants [assistant :title]))))
+(def exit-title
+  "The label of the command that ends the open assistant, whichever it is."
+  "Exit assistant")
 
 (defn open-text
   "The sentence that says a session of the assistant `assistant` is open, and how to end it."
   [assistant]
   (str "The " (str/lower-case (get-in assistants [assistant :title])) " is open. Run "
-       (exit-title assistant) " first."))
+       exit-title " first."))
 
 (defn nothing-open-text
   "The sentence that says no session is open, naming the commands that start one."

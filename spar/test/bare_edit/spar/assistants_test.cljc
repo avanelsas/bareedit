@@ -16,9 +16,9 @@
 (deftest the-words-of-an-assistant
   (testing "the commands name the assistant"
     (is (= "Start spec assistant" (assistants/start-title :spec)))
-    (is (= "Exit exploration assistant" (assistants/exit-title :exploration))))
+    (is (= "Exit assistant" assistants/exit-title)))
   (testing "an open session names the command that ends it"
-    (is (= "The exploration assistant is open. Run Exit exploration assistant first."
+    (is (= "The exploration assistant is open. Run Exit assistant first."
            (assistants/open-text :exploration))))
   (testing "with nothing open, the commands that start a session are named"
     (is (= "Nothing is open. Run Start exploration assistant, Start spec assistant, Start plan assistant or Start coding assistant first."

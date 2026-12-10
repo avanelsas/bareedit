@@ -426,8 +426,8 @@
   "The editor's commands, as plain data.
   Each has an `:id`, a `:label` and optional `:keys`. One with a `:group` shows in the
   command palette, one with `:scope :editor` acts only while the editor has the focus, and
-  one with `:clojure true` works on Clojure forms only. Each assistant adds its Start and
-  Exit, from [[bare-edit.spar.assistants/assistants]]."
+  one with `:clojure true` works on Clojure forms only. Each assistant adds its Start, from
+  [[bare-edit.spar.assistants/assistants]], and one Exit ends whichever is open."
   (vec (concat
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
     {:id :new-file          :group :file      :label "New file"}
@@ -470,12 +470,11 @@
     {:id :spar/suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :spar/review-changes       :group :explore :label "Review changes"}
     {:id :spar/review-document      :group :explore :label "Review whole document"}
-    {:id :spar/show-principles      :group :explore :label "Show the design principles"}]
-   (for [a (keys assistants/assistants)]
-     {:id (keyword "spar" (str "exit-" (name a))) :exit a :group :explore :label (assistants/exit-title a)})
-   [{:id :open-settings     :group :settings  :label "Open settings"}
-    {:id :command-palette   :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
-    {:id :close             :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
+    {:id :spar/show-principles      :group :explore :label "Show the design principles"}
+    {:id :spar/exit                 :group :explore :label assistants/exit-title}
+    {:id :open-settings             :group :settings :label "Open settings"}
+    {:id :command-palette                            :label "Show all commands" :keys ["Mod-Shift-p" "F1"]}
+    {:id :close                                      :label "Close the palette or the find bar, or keep one selection" :keys "Escape"}])))
 
 (defn command-dispatch
   "The value [[run-command]] dispatches `command` on.

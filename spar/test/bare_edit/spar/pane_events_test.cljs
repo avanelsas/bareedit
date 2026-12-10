@@ -35,7 +35,7 @@
     (is (= #{3} (:unfolded (pane (d/run (s/started) [:spar/unfold 3])))))
     (is (= #{} (:unfolded (pane (d/run (s/started) [:spar/unfold 3] [:spar/unfold 3]))))))
   (testing "exit ends the pane with the session"
-    (is (nil? (pane (d/run (s/started) (s/command :spar/exit-exploration {:exit :exploration})))))))
+    (is (nil? (pane (d/run (s/started) (s/command :spar/exit)))))))
 
 (deftest showing-the-document
   (testing "it opens the session's document"

@@ -141,6 +141,6 @@
   (testing "after a command of the session, what is typed next goes to the pane"
     (is (= [:focus] (last (:fx (s/started)))))
     (is (= [:focus] (last (:fx (d/run (s/accepted) (s/command :spar/review-document))))))
-    (is (= [:focus] (last (:fx (d/run (s/accepted) (s/command :spar/exit-exploration {:exit :exploration})))))))
+    (is (= [:focus] (last (:fx (d/run (s/accepted) (s/command :spar/exit)))))))
   (testing "a refused command leaves the focus where it is"
     (is (empty? (d/effects-of (d/run s/nothing-open (s/command :spar/review-document)) :focus)))))
