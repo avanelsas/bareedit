@@ -375,16 +375,19 @@
   `request` is `{:prompt :from :provider :model}`, and `prompt-of` gives a recipe's system
   prompt. Each talk call from `:from` on gives its reply's `:reply/asked` and `:reply/answered`. The
   provider data is kept only when the reply [[finished?]], with [[same-past?]] and
-  [[same-model?]]."
+  [[same-model?]]. An answer with no provider data and no text, such as that of a call
+  stopped before it wrote, is left out, because an API refuses an empty turn."
   [session request prompt-of]
   (mapcat (fn [call]
             (let [reply (reply-of session (:call/id call))
                   made {:prompt   (prompt-of (:call/recipe call)) :from (:call/from call)
                         :provider (get-in call [:call/provider :name]) :model (:reply/model reply)}
-                  keep? (and (finished? reply) (same-past? made request) (same-model? made request))]
-              [(:reply/asked reply)
-               (cond-> (:reply/answered reply)
-                 (not keep?) (dissoc :provider-data))]))
+                  keep? (and (finished? reply) (same-past? made request) (same-model? made request))
+                  answered (cond-> (:reply/answered reply)
+                             (not keep?) (dissoc :provider-data))]
+              (if (and (nil? (:provider-data answered)) (str/blank? (:text answered)))
+                [(:reply/asked reply)]
+                [(:reply/asked reply) answered])))
           (drop-while #(not= (:from request) (:call/id %)) (talk-calls session))))
 
 ;; ── Usage and cost ─────────────────────────────────────────────────────
