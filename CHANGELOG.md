@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+Assistant calls cost less, one command exits any assistant, and Escape no longer breaks
+a session.
+
 ### Changed
 
 - **Assistant calls cost less as a session grows.** Each call sends the document, the files
@@ -295,7 +300,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.3
 [0.9.2]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.2
 [0.9.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.1
 [0.9.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.0
