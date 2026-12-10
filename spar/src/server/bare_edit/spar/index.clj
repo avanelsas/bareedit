@@ -2,7 +2,8 @@
   "A static reading of the project's Clojure and ClojureScript code, as values.
   Each file is read with edamame, with no REPL, so it works for code that does not compile
   yet. It is a reading, not an analysis: a call made through `apply`, a function held in a
-  map, or code a macro writes is not seen, and a form is known by its lines."
+  map, or code a macro writes is not seen, a local with the name of a var of its file is
+  taken for that var, and a form is known by its lines."
   (:require [clojure.string :as str]
             [edamame.core :as edamame]))
 
@@ -18,6 +19,17 @@
 (def ^:private def-forms
   "The forms whose second element is the name of what they define, `deftest` among them."
   '#{def defn defn- defmacro defmulti defonce defprotocol defrecord deftype definterface deftest})
+
+(def ^:private named-forms
+  "The forms whose second element names a var, those of [[def-forms]] and `defmethod`.
+  A `defmethod` defines no var, but adds a method to the one it names."
+  (conj def-forms 'defmethod))
+
+(defn- defined-name
+  "The name that the top-level form `form` defines, or adds a method to, or `nil`."
+  [form]
+  (when (and (seq? form) (named-forms (first form)) (symbol? (second form)))
+    (second form)))
 
 (defn clojure-file?
   "Whether the project path `path` is a Clojure or ClojureScript source file."
@@ -52,7 +64,7 @@
   "What the top-level form `form` defines, `{:name :arglists :doc :private :line :lines :test}`.
   It is `nil` for a form that defines nothing."
   [form]
-  (when (and (seq? form) (def-forms (first form)) (symbol? (second form)))
+  (when (and (defined-name form) (def-forms (first form)))
     (let [[op nm & body] form
           doc (when (string? (first body)) (first body))
           doc (if (and (= 'def op) (= 1 (count body))) nil doc)]
@@ -65,40 +77,47 @@
         (#{'defn 'defn- 'defmacro} op)   (assoc :arglists (mapv str (arglists body)))))))
 
 (defn- used-vars
-  "The vars of other namespaces that the form `form` names, as `[ns name]` pairs.
-  A name is resolved by `aliases` and `refers`."
-  [form {:keys [aliases refers]}]
-  (->> (tree-seq coll? seq form)
-       (filter symbol?)
-       (keep (fn [sym]
-               (if-let [n (namespace sym)]
-                 [(get aliases (symbol n) (symbol n)) (name sym)]
-                 (when-let [target (get refers sym)] [target (name sym)]))))
-       distinct))
+  "The vars that the form `form` names, as `[ns name]` pairs.
+  It leaves out the var that the form defines or adds a method to.
+  A qualified name is resolved by `aliases`. A plain name is resolved by `refers`, else
+  it is a var of the namespace `own-ns` when it is among the names `own`."
+  [form {:keys [aliases refers own-ns own]}]
+  (let [defined (defined-name form)]
+    (cond->> (->> (tree-seq coll? seq form)
+                  (filter symbol?)
+                  (keep (fn [sym]
+                          (if-let [n (some-> (namespace sym) symbol)]
+                            [(get aliases n n) (name sym)]
+                            (if-let [target (get refers sym)]
+                              [target (name sym)]
+                              (when (and own-ns (own sym)) [own-ns (name sym)])))))
+                  distinct)
+      defined (remove #{[own-ns (name defined)]}))))
 
 (defn reading
   "The reading of the source `text` of the file `path`, `{:path :ns :aliases :refers :defs :uses}`.
-  Each use is a var of another namespace, `{:ns :name :form}`, with `:form` the `[from to]`
+  Each use is a var of another namespace, or of the file's own namespace that a form other
+  than its own `def` or `defmethod` names, `{:ns :name :form}`, with `:form` the `[from to]`
   lines of its top-level form. A file that cannot be read has `:problem`, and no defs."
   [path text]
   (try
     (let [forms (edamame/parse-string-all (str text) (parse-options path))
           ns-form (first (filter #(and (seq? %) (= 'ns (first %))) forms))
           ns-name (some-> ns-form second)
-          req (if ns-form (requires ns-form) {:aliases {} :refers {}})]
+          req (if ns-form (requires ns-form) {:aliases {} :refers {}})
+          defs (vec (keep definition forms))
+          names (assoc req :own-ns ns-name :own (set (map (comp symbol :name) defs)))]
       {:path    path
        :ns      (some-> ns-name str)
        :aliases (into {} (map (fn [[k v]] [(str k) (str v)])) (:aliases req))
        :refers  (into {} (map (fn [[k v]] [(str k) (str v)])) (:refers req))
-       :defs    (vec (keep definition forms))
-       :uses (vec (distinct
-                   (for [form forms
-                         :when (not= form ns-form)
-                         :let [{:keys [row end-row]} (meta form)]
-                         :when row
-                         [target nm] (used-vars form req)
-                         :when (not= target ns-name)]
-                     {:ns (str target) :name nm :form [row end-row]})))})
+       :defs    defs
+       :uses    (vec (for [form forms
+                             :when (not= form ns-form)
+                             :let [{:keys [row end-row]} (meta form)]
+                             :when row
+                             [target nm] (used-vars form names)]
+                         {:ns (str target) :name nm :form [row end-row]}))})
     (catch Exception e
       {:path path :ns nil :defs [] :uses [] :problem (ex-message e)})))
 
@@ -137,7 +156,7 @@
   left out."
   [file project]
   (let [by-ns (into {} (for [r project :when (:ns r)] [(:ns r) r]))
-        wanted (group-by :ns (:uses file))]
+        wanted (group-by :ns (remove #(= (:ns file) (:ns %)) (:uses file)))]
     (vec (for [[ns uses] (sort-by key wanted)
                :let [r (by-ns ns)]
                :when r

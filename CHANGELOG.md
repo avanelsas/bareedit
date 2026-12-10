@@ -14,6 +14,8 @@ the command's options and the keys may still change.
   was said, and no longer carry a copy of them as they were then.
 - **One Exit assistant command.** It ends whichever assistant is open. It replaces the four
   commands that each ended one assistant and refused when another one was open.
+- **`callers` in the coding chat includes calls from the same namespace.** It used to send
+  only the places in other namespaces.
 
 ## [0.9.2] - 2026-12-09
 
