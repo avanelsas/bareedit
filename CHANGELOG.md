@@ -17,6 +17,12 @@ the command's options and the keys may still change.
 - **`callers` in the coding chat includes calls from the same namespace.** It used to send
   only the places in other namespaces.
 
+### Fixed
+
+- **An assistant call stopped with Escape no longer breaks the session.** When the call
+  was stopped before the model wrote, each later call failed with a 400 error until the
+  assistant was started again.
+
 ## [0.9.2] - 2026-12-09
 
 Start can continue any Markdown file as an exploration, a spec or a plan.

@@ -191,6 +191,15 @@
             turns (talk/earlier-turns stopped {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of)]
         (is (= [true false false] (map #(contains? % :provider-data) (take-nth 2 (rest turns)))))
         (is (= ["reply 1" "reply 2" "reply 3"] (map :text (take-nth 2 (rest turns)))))))
+    (testing "a reply stopped before it wrote sends only its asked turn"
+      (let [silent (fn [text] (-> session
+                                  (assoc-in [:replies 1 :reply/stopped] true)
+                                  (assoc-in [:replies 1 :reply/answered] (cond-> {:role :assistant} text (assoc :text text)))))]
+        (doseq [text ["" "  \n" nil]]
+          (let [turns (talk/earlier-turns (silent text) {:prompt "talk" :from 1 :provider "anthropic" :model "m"} prompt-of)]
+            (is (= 5 (count turns)))
+            (is (= [:user :assistant :user :user :assistant] (map :role turns)))
+            (is (= (:reply/asked (reply 2 0)) (nth turns 2)))))))
     (testing "for another provider, or a model other than the one that answered, no reply keeps its provider data"
       (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "local" :model "m"})))
       (is (= [false false false] (answers {:prompt "talk" :from 1 :provider "anthropic" :model "m2"})))
