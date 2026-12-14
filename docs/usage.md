@@ -96,7 +96,7 @@ The file's extension decides how it is edited. Clojure files (`.clj`, `.cljs`, `
 
 BareSpar is BareEdit's sparring partner. It tests your work against the design principles of Clojure and pushes back, but it only proposes: you decide, and you make every change. It has four assistants that help you go from an idea to working code, each in a pane under the editor, where you chat with a model: one for an exploration, one for a spec, one for a plan, and one for the code. The first three each write a document with you. The coding assistant answers questions about your code. Each is started from the command palette, and one is open at a time: **Exit assistant** ends whichever is open, so run it before you start another.
 
-**The principles.** Every assistant measures the work against the design principles of Clojure: Simplicity, Decomplecting, Values not places, Composition over inheritance, Transparency, Epochal time, and Data over functions over macros. Each call starts with them, with what each means and what to watch for at that stage: in an exploration, a spec, a plan or code. A point of a review names one of them, or a practice of the stage, such as Hammock in an exploration or Risk first in a plan, and a suggestion in the chat names the principle it serves, when one is at stake. Review whole document ends with each principle: `✓` it holds, `○` a concern, or `◇` bent on purpose. A concern keeps the document from done, as an open check does. To bend a principle, write the choice and its reason in the document's Decisions: the next review marks it `◇`, and it counts as done, since it is your decision. In code, a comment with the reason does the same, and the point is not raised again.
+**The principles.** Every assistant measures the work against the design principles of Clojure: Simplicity, Decomplecting, Values not places, Composition over inheritance, Transparency, Epochal time, and Data over functions over macros. Each call starts with them, with what each means and what to watch for at that stage: in an exploration, a spec, a plan or code. A point of a review names one of them, or a practice of the stage, such as Hammock in an exploration or Recipe in a plan, and a suggestion in the chat names the principle it serves, when one is at stake. Review whole document ends with each principle: `✓` it holds, `○` a concern, or `◇` bent on purpose. A concern keeps the document from done, as an open check does. To bend a principle, write the choice and its reason in the document's Decisions: the next review marks it `◇`, and it counts as done, since it is your decision. In code, a comment with the reason does the same, and the point is not raised again.
 
 **The key.** The assistants call the API of the provider that the settings name, Anthropic by default, with your own key. BareEdit reads the key from the environment variable that the provider's entry names, `ANTHROPIC_API_KEY` by default, when it starts. Get a key from the provider, such as the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. A local server, such as Ollama, needs no key. See [Settings](#settings) for the providers. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
 
@@ -162,21 +162,20 @@ If that first call fails or is stopped, ask in the chat, for example "fill the s
 
 ## Writing a plan
 
-The plan assistant turns a spec into the steps to build it. It works as the spec assistant does, with the same commands. A plan has these sections: goal, steps, risks, decisions, parked and open questions. Each step is a list item: its number and name in bold, its status in brackets, `open`, `doing` or `done`, then lines under it that say what it delivers, which Acceptance statements it covers, how to check it is done, and its unknowns:
+The plan assistant helps you write a recipe for building from a spec: what you need, and the steps in the order you build them. You write the plan, and the assistant guides. It works as the spec assistant does, with the same commands. A plan has three sections: Goal, what you have when it is done; Ingredients, under three subheadings, Libraries, Code to reuse and New; and Steps. Each step is a list item: its number and a name that says what to do, in bold, its status in brackets, `open`, `doing` or `done`, then a line that says how to check it is done:
 
 ```markdown
 - **2. Save a document** (open)
-  Delivers: a document written to disk, with conflict detection.
-  Covers: Acceptance 2 and 3.
   Check: save, change the file outside, save again, and see the conflict.
-  Unknowns: how a disk change during a save shows.
 ```
 
 A step written another way is not read as a step. The current step is the first one marked `doing`, else the first one marked `open`.
 
-**The commands** are **Start plan assistant**, `docs/plan.md` by default, and **Exit assistant**, with Suggest next step, Review changes and Review whole document. When the open tab holds a spec as you start, the plan starts from it, under SKELETON, as a spec does from an exploration.
+**How a session goes.** When the open tab holds a spec as you start, the assistant reads it and names the building blocks the feature needs, in the chat, without writing them into the plan. It asks which you build first. You choose the order; it may suggest another, with its reason, but never asks you for yours. Then it works out each step with you, in your order: its ingredients and how to check it. How to build a step is left for when you start it, with the coding assistant.
 
-**Done** is your call. Review whole document checks that every Acceptance statement is covered by a step, the first step is the riskiest or least known or a walking skeleton, each step says how to check it is done, each unknown belongs to a step or to Risks, and the order of the steps has its reasons in Decisions.
+**The commands** are **Start plan assistant**, `docs/plan.md` by default, and **Exit assistant**, with Suggest next step, Review changes and Review whole document.
+
+**Done** is your call. Review whole document checks that every Acceptance statement of the spec is covered by a step, the first step runs end to end, each step says how to check it is done, each step can be built and checked in a session, and every ingredient is used by a step.
 
 **What is sent:** the plan and the chat so far.
 

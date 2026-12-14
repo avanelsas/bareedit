@@ -69,29 +69,27 @@
                  {:name "Vague words" :sign "\"fast\", \"simple\" or \"handles errors\" without a measure"}
                  {:name "Untested behaviour" :sign "behaviour with no Acceptance statement"}
                  {:name "Contradictions" :sign "two sections that disagree"}]
-   :plan        [{:name "Risk first" :sign "the first step is not the riskiest or least known part, so a wrong assumption would show late"}
-                 {:name "Walking skeleton" :sign "nothing runs end to end until late, so the parts are not tried together"}
-                 {:name "Size" :sign "a step too large to finish and check in a session or two"}
-                 {:name "Coverage" :sign "an Acceptance statement of the spec that no step covers, or a step that covers none"}
+   :plan        [{:name "Walking skeleton" :sign "nothing runs end to end until late, so the parts are not tried together"}
+                 {:name "Size" :sign "a step too large to build and check in a session"}
+                 {:name "Coverage" :sign "an Acceptance statement of the spec that no step covers"}
                  {:name "Checks" :sign "a step that does not say how to check it is done"}
-                 {:name "Unknowns" :sign "an unknown that belongs to no step and is not in Risks"}
-                 {:name "Order" :sign "an order with no reason in Decisions, or a step that depends on a later one"}]})
+                 {:name "Ingredients" :sign "an ingredient no step uses, or a step that needs one the Ingredients do not list"}
+                 {:name "Order" :sign "a step that depends on a later one"}
+                 {:name "Recipe" :sign "a step that says how to build it, not what to build, so detail is settled before it is needed"}]})
 
 (def stage-words
   "How a sentence names each stage, as in \"In a spec, watch for\"."
   {:exploration "an exploration" :spec "a spec" :plan "a plan" :coding "code"})
 
-(def ^:private question-decisions
-  "How a spec and a plan use the principles."
-  (str "Use them to question each decision: when a choice bends one, ask what it gives and what it costs. "
-       "A principle says what to question, not what to decide: when the answer is a design choice, "
-       "ask it, and leave the choice to the developer."))
-
 (def ^:private uses
   "How the assistant of each stage uses the principles, one sentence or two."
   {:exploration "Use them to widen the thinking and to ask, never to judge or to steer to an answer. Name a principle when a question comes from it."
-   :spec        question-decisions
-   :plan        (str question-decisions " The plan builds the spec's design, so its steps carry the spec's choices.")
+   :spec        (str "Use them to question each decision: when a choice bends one, ask what it gives and what it costs. "
+                     "A principle says what to question, not what to decide: when the answer is a design choice, "
+                     "ask it, and leave the choice to the developer.")
+   :plan        (str "The plan builds the spec's design, so its steps carry the spec's choices. When a step "
+                     "or the order bends a principle, name it and say what you would do instead. Do not ask "
+                     "the developer to defend a choice.")
    :coding      "Use them to help the developer think about their code. Name the principle when a question comes from it."})
 
 (defn names
@@ -115,7 +113,7 @@
        "identity of the language, and of what the developer builds with it.\n\n"
        (str/join "\n" (map #(line % stage) principles))
        "\n\n" (get uses stage) "\n\n"
-       "A choice that bends a principle on purpose, with its reason in the document's Decisions "
+       "A choice that bends a principle on purpose, with its reason written in the document "
        "or in a code comment, is the developer's decision. Do not raise it again."))
 
 (defn practices-text

@@ -462,20 +462,25 @@
                             from        (assoc :starts-from from)
                             passed-over (assoc :passed-over passed-over))])))))))
 
-(defn- skeleton
+(defn- started-from
   "Returns the result `r` with a new document started from the document `from`, or from nothing.
-  With `from`, one call proposes what fills it, as points. Without, a note says it starts empty."
+  With `from`, the model reads it, and either one call proposes what fills the new document,
+  as points, or the words [[bare-edit.spar.documents/first-words]] gives open the talk.
+  Without, a note says it starts empty."
   [r from]
-  (if-not from
-    (note r :starting-empty {:document (assistants/document (:kind (:session (:spar r))))})
-    (let [r (-> r
-                (add :reads {:read/op :read :read/path from})
-                (note :starting-from {:path from}))]
-      (if-let [[kind values] (cannot-call (:spar r) (:view r))]
-        (note r kind values)
-        (call-model r :skeleton
-                    (fn [{:keys [files document]}] {:read {:files files} :document document})
-                    nil)))))
+  (let [doc-kind (assistants/document (:kind (:session (:spar r))))]
+    (if-not from
+      (note r :starting-empty {:document doc-kind})
+      (let [r (-> r
+                  (add :reads {:read/op :read :read/path from})
+                  (note :starting-from {:path from}))]
+        (if-let [words (documents/first-words doc-kind)]
+          (say r words)
+          (if-let [[kind values] (cannot-call (:spar r) (:view r))]
+            (note r kind values)
+            (call-model r :skeleton
+                        (fn [{:keys [files document]}] {:read {:files files} :document document})
+                        nil)))))))
 
 (defmethod run-command :start [r command]
   (start r (:start command)))
@@ -506,7 +511,7 @@
                   (with-made-file path language text)
                   (begin assistant path text)
                   (note (get-in assistants/assistants [assistant :opening]))
-                  (cond-> (get-in documents/kinds [document :starts-from]) (skeleton starts-from))
+                  (cond-> (get-in documents/kinds [document :starts-from]) (started-from starts-from))
                   to-pane))
     :cancel r))
 

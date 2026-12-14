@@ -105,7 +105,7 @@
     :renamed-away  (str from " is now " to ". Its open suggestions stay with the old name: answer them with no.")
     :opening       "What do you want to explore? If you don't know yet, say so, or run Suggest next step."
     :spec-opening  "What are we specifying? Type to start with the purpose."
-    :plan-opening  "What should be built first? Type to start with the goal, or with the riskiest step."
+    :plan-opening  "Which building block comes first? Type to start, or ask what the building blocks are."
     :continuing    (str "Continuing " path ".")
     :starting-from (str "Starting from " path ". The LLM now reads it.")
     :starting-empty (str "Starting from an empty "
