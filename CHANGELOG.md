@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-14
+
+The assistants sketch the whole document before the detail, step back every few replies,
+and show a map of the document.
+
 ### Changed
 
 - **The assistants step back from the detail.** After four replies without one, the next
@@ -310,7 +315,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.4
 [0.9.3]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.3
 [0.9.2]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.2
 [0.9.1]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.1
