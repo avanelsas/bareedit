@@ -77,6 +77,7 @@
   (-> text
       (str/replace "{{SECTIONS}}" (documents/sections-text kind))
       (str/replace "{{CHECKS}}" (documents/checks-text kind))
+      (str/replace "{{NOT-NEEDED}}" documents/not-needed)
       (str/replace "{{PRACTICES}}" (principles/practices-text stage))
       (str/replace "{{LEVELS}}" (threads/levels-text))
       (str/replace "{{STEP}}" (plan/step-text plan/example-step))

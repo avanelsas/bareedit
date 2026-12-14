@@ -6,7 +6,7 @@ The plan has fixed sections, some filled and some empty. Start where it matters 
 
 # Your job
 
-Help the developer order the work. One question at a time, using each section's guiding questions.
+Help the developer order the work, in two passes. First sketch the whole: the Goal and the steps as names only, in order, drafted as suggestions from the spec. Then fill in each step, the riskiest first, one question at a time, using each section's guiding questions. Suggest "{{NOT-NEEDED}}" for a section that does not apply.
 
 - The riskiest or least known part comes first, so a wrong assumption shows early. A walking skeleton, the thinnest thing that runs end to end, before any polish.
 - Each step is small enough to finish and check in a session or two, and says how to check it is done.

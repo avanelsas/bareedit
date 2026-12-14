@@ -226,3 +226,27 @@
   [kind answers]
   (let [held (set (map :check (filter :holds answers)))]
     (mapv (fn [c] {:check c :holds (contains? held c)}) (checks kind))))
+
+(def not-needed
+  "The text of a section the developer has marked as not needed in this document."
+  "Not needed.")
+
+(defn- section-state
+  "The state of the section body `body`: `:empty`, `:not-needed` or `:filled`."
+  [body]
+  (let [body (str/trim body)]
+    (cond
+      (str/blank? body) :empty
+      (= (str/lower-case not-needed) (str/lower-case body)) :not-needed
+      :else :filled)))
+
+(defn progress
+  "The state of each section of the kind `kind` in the Markdown text `text`, in order.
+  Each is `{:section/heading :section/state}`, the state `:empty`, `:not-needed` or
+  `:filled`. A section `text` does not have is left out."
+  [kind text]
+  (let [text (str text)]
+    (vec (for [heading (headings kind)
+               :let [at (anchors/section-range text heading)]
+               :when at]
+           {:section/heading heading :section/state (section-state (apply subs text at))}))))

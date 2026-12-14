@@ -10,6 +10,7 @@
                  :evaluations}
  :past         "<{part}>(left out here: when the newest message holds it, it is as it is now)</{part}>"
  :result       "(Your suggestion #{id} is {status}.)"
+ :pace         "(Your last {pace} replies did not step back. Make this one a reflect or next-step move.)"
  :text         "{text}"
  :request      "The developer wants to end this session."
  :scope        "Review scope: {scope}"

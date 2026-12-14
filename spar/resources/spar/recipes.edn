@@ -14,7 +14,7 @@
 {:exploration {:talk       {:prompt [:ref/principles "exploration-talk.txt" "talk-rules.txt"]
                             :schema :reply
                             :prefix [:talk]
-                            :parts  [:result :text :files :document :pending]
+                            :parts  [:result :pace :text :files :document :pending]
                             :stream [{:key :move :send :complete :event :spar/move}
                                      {:key :text :send :growing :event :spar/text}
                                      {:key :suggestion :send :complete :event :spar/suggestion
@@ -32,7 +32,7 @@
  :spec        {:talk       {:prompt [:ref/principles "spec-talk.txt" "talk-rules.txt"]
                             :schema :reply
                             :prefix [:talk]
-                            :parts  [:result :text :files :document :pending]
+                            :parts  [:result :pace :text :files :document :pending]
                             :stream [{:key :move :send :complete :event :spar/move}
                                      {:key :text :send :growing :event :spar/text}
                                      {:key :suggestion :send :complete :event :spar/suggestion
@@ -55,7 +55,7 @@
  :plan        {:talk       {:prompt [:ref/principles "plan-talk.txt" "talk-rules.txt"]
                             :schema :reply
                             :prefix [:talk]
-                            :parts  [:result :text :files :document :pending]
+                            :parts  [:result :pace :text :files :document :pending]
                             :stream [{:key :move :send :complete :event :spar/move}
                                      {:key :text :send :growing :event :spar/text}
                                      {:key :suggestion :send :complete :event :spar/suggestion

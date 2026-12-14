@@ -49,7 +49,7 @@
   "A talk call, as the browser sends it, to the provider entry `provider`."
   [provider]
   {:op :spar/call :id 7 :call 70 :assistant :exploration :recipe :talk :provider provider
-   :parts {:talk [] :result nil :text "Hi" :read {:files ["idea.md"]}
+   :parts {:talk [] :result nil :pace nil :text "Hi" :read {:files ["idea.md"]}
            :document "# Exploration\n" :pending []}})
 
 (def ^:private talk-request

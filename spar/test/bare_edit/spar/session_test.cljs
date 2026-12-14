@@ -184,7 +184,7 @@
         a (d/session c)]
     (testing "the call names its assistant and role, and sends the talk and the document from the view"
       (is (= [:exploration :talk] [(:assistant req) (:recipe req)]))
-      (is (= {:talk [] :result nil :text "I want flashcards." :read {:files []} :document template :pending []}
+      (is (= {:talk [] :result nil :pace nil :text "I want flashcards." :read {:files []} :document template :pending []}
              (:parts req))))
     (testing "the turn and the call are facts, the call runs, and the next call's key moves on"
       (is (= {:turn/role :developer :turn/call (:call req) :turn/text "I want flashcards."}
@@ -214,6 +214,18 @@
       (let [req (d/request-of (d/run c [:spar/send "Go on."]) :spar/call)]
         (is (= 2 (count (get-in req [:parts :talk]))))
         (is (= {:id 1 :status :pending} (get-in req [:parts :result])))))))
+
+(deftest stepping-back-from-the-detail
+  (let [asks (reduce (fn [c _] (d/talked c "More." {:move "ask" :text "Why?"}))
+                     (s/started) (range talk/step-back-after))
+        pace #(get-in (d/request-of (d/run % [:spar/send "And?"]) :spar/call) [:parts :pace])]
+    (testing "after as many replies as allowed without stepping back, the next call says so"
+      (is (= talk/step-back-after (pace asks))))
+    (testing "until then, the call holds no pace"
+      (is (nil? (pace (s/started))))
+      (is (nil? (pace (d/talked (s/started) "Hi" {:move "ask" :text "Why?"})))))
+    (testing "a reply that steps back starts the count over"
+      (is (nil? (pace (d/talked asks "Where are we?" {:move "reflect" :text "So far ..."})))))))
 
 (deftest what-arrives-while-a-reply-runs
   (let [c (d/run (s/started) [:spar/send "Hi"])

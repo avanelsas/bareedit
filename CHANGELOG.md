@@ -7,6 +7,16 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **The assistants step back from the detail.** After four replies without one, the next
+  reply reflects on where the whole document stands, or offers where to go next. Each
+  document assistant first sketches the whole, then goes deep where a wrong guess costs
+  most.
+- **A map of the document at the top of the pane.** It shows each section as filled, empty
+  or not needed, and how many readiness checks held at the last review. A section that
+  holds only "Not needed." counts as done on purpose.
+
 ## [0.9.3] - 2026-12-10
 
 Assistant calls cost less, one command exits any assistant, and Escape no longer breaks

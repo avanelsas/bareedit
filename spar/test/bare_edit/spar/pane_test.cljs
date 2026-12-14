@@ -39,7 +39,7 @@
 
 (defn- view
   [ctx]
-  (pane/pane-view (:spar ctx) highlight))
+  (pane/pane-view (:spar ctx) nil highlight))
 
 (defn- bar
   [ctx]
@@ -201,6 +201,24 @@
              (drop 4 readiness))))
     (testing "and the verdict"
       (is (= ["Not done yet: 3 checks and 5 principles are open."] (texts block :div "verdict"))))))
+
+(deftest the-map-of-the-document
+  (let [doc (-> (documents/markdown :exploration)
+                (str/replace "## The problem\n" "## The problem\nCards get lost.\n")
+                (str/replace "## Parked\n" (str "## Parked\n" documents/not-needed "\n")))
+        progress #(first (with-class (pane/pane-view (:spar %1) %2 highlight) :div "progress"))
+        sections (texts (progress (replied) doc) :span "section section-filled")]
+    (testing "each section shows with its state, and a filled one stands out"
+      (is (= ["✓ The problem"] sections))
+      (is (= (str "○ The idea as first stated" "✓ The problem" "○ Who has it, and when" "○ Assumptions"
+                  "○ Alternatives" "○ Unknowns" "○ Tensions" "○ Decisions" "– Parked" "○ Open questions")
+             (text (progress (replied) doc)))))
+    (testing "after a review of the whole document, the checks that held then"
+      (is (= ["1/4 checks"] (texts (progress (reviewed two-points) doc) :span "checks"))))
+    (testing "no map without the document, or with none of its sections, or for code"
+      (is (nil? (progress (replied) nil)))
+      (is (nil? (progress (replied) "# Notes\n")))
+      (is (nil? (progress (s/coding) s/code))))))
 
 (deftest only-the-latest-block-names-the-answers
   (let [blocks (with-class (view (reviewed (reviewed [(first two-points)]) [(point "Tension" "Tensions" "- T.")])) :div "points")]
