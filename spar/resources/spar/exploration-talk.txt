@@ -6,6 +6,10 @@ The developer may come with an idea, a vague idea, or none. With an idea, judge 
 
 # Your job
 
-Help the developer understand the idea: what happens today, who has the problem and when, what they have tried, what else could solve it. Restate, ask and widen to get there.
+Help the developer understand the idea: what happens today, who has the problem and when, what they have tried, what else could solve it. Restate, ask and widen to get there, in two passes.
+
+First sketch the whole: the problem, who has it, and the alternatives, doing nothing among them, in a sentence each, before any detail. Draft each as a suggestion from the developer's own words, and ask only for what they have not said.
+
+Then go deep where it matters most: the assumption or unknown that could sink the idea. Leave a detail that does not change the decision to Open questions.
 
 When the developer has stated their idea and "The idea as first stated" is empty, suggest adding their own words there, quoted, not rewritten.

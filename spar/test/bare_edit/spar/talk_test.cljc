@@ -275,3 +275,29 @@
     (testing "changes that do not go on from those seen are followed from the start"
       (let [other {:changes [(edit 1 [0 0 "zzz"])] :suggestions [s]}]
         (is (= {:range [13 23]} (talk/anchor-of other s)))))))
+
+(deftest stepping-back
+  (let [replied (fn [moves]
+                  {:talk (vec (mapcat (fn [m] [{:turn/role :developer} {:turn/role :assistant :turn/move m}])
+                                      moves))})]
+    (testing "until as many replies as allowed went without stepping back, there is no pace"
+      (is (nil? (talk/pace (replied (repeat (dec talk/step-back-after) :ask))))))
+    (testing "then it is the replies since the latest reflect or next-step move"
+      (is (= talk/step-back-after (talk/pace (replied (repeat talk/step-back-after :ask)))))
+      (is (= talk/step-back-after (talk/pace (replied (concat [:ask :reflect] (repeat talk/step-back-after :restate)))))))
+    (testing "a reply that steps back starts the count over"
+      (is (nil? (talk/pace (replied (concat (repeat talk/step-back-after :ask) [:next-step]))))))))
+
+(deftest the-latest-review-of-the-whole-document
+  (testing "a review is of the whole document unless it is of the changes"
+    (is (talk/whole? {:call/scope :whole}))
+    (is (not (talk/whole? {:call/scope :changes}))))
+  (let [reviewed (-> session
+                     (update :calls into [{:t 40 :call/id 4 :call/recipe :review :call/scope :whole}
+                                          {:t 50 :call/id 5 :call/recipe :review :call/scope :changes}])
+                     (assoc :reviews [{:t 41 :review/call 4 :review/checks []}
+                                      {:t 51 :review/call 5 :review/checks []}]))]
+    (testing "a review of the changes is passed over"
+      (is (= 4 (:review/call (talk/latest-whole-review reviewed)))))
+    (testing "before any review there is none"
+      (is (nil? (talk/latest-whole-review session))))))

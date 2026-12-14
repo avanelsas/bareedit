@@ -87,7 +87,7 @@
     (let [a (:openai adapters/by-name)
           entry (spar-config/resolved "openai" {:adapter :openai :model "gpt-5" :key-env "OPENAI_API_KEY"
                                            :options {:reasoning_effort "low"}})
-          parts {:talk [] :result nil :text "I want flashcards." :document "# Exploration\n" :pending [] :files []}
+          parts {:talk [] :result nil :pace nil :text "I want flashcards." :document "# Exploration\n" :pending [] :files []}
           {built :request} (request/build :exploration :talk parts entry data)]
       (is (= (slurp "spar/test/fixtures/spar/openai-talk.json")
              (json/generate-string ((:body a) a built)))))))

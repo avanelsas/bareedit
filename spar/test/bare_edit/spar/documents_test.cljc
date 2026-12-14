@@ -56,3 +56,16 @@
       (is (= (count (documents/checks :exploration))
              (count (documents/readiness :exploration [{:check "Something else" :holds true}]))))
       (is (not-any? :holds (documents/readiness :exploration [{:check "Something else" :holds true}]))))))
+
+(deftest the-progress-of-a-document
+  (testing "each section the text has, in the kind's order, with its state"
+    (is (= [{:section/heading "Purpose" :section/state :filled}
+            {:section/heading "Glossary" :section/state :not-needed}
+            {:section/heading "Data" :section/state :empty}]
+           (documents/progress :spec (str "# Spec\n\n## Data\n\n## Purpose\n\nA reason.\n\n"
+                                          "## Glossary\n\nnot needed.\n")))))
+  (testing "a new document has every section, each empty"
+    (is (every? #(= :empty (:section/state %)) (documents/progress :plan (documents/markdown :plan))))
+    (is (= (documents/headings :plan) (map :section/heading (documents/progress :plan (documents/markdown :plan))))))
+  (testing "a text with none of the sections has no progress"
+    (is (= [] (documents/progress :spec "# Notes\n\nSome.\n")))))

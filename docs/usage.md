@@ -127,6 +127,10 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 
 **What is sent.** Each assistant sends a fixed set of things with every message, listed in its section, and the files you named with `read`, and nothing else of the project. Each call is one snapshot: a file open in a tab is sent as it shows, unsaved edits included, and any other file as it is on disk. Files that match `:never-send` in [Settings](#settings), such as `.env`, `*.pem` or `id_rsa*`, are never sent, also not with `read`. A pattern matches the file's name in any letter case, and a file you name with `read` is checked by the file it leads to as well, so a symlink with another name does not carry it.
 
+**Pace.** The model steps back every few replies. After four replies without one, the next is a reflection on where the document stands, or a choice of where to go next, so you can gather your thoughts and pick the direction. The model first sketches the whole document, then goes into detail where a wrong guess would cost the most: in an exploration, the problem, who has it and the alternatives come before the assumption that could sink the idea.
+
+**The map** at the top of the pane shows each section of the document: `✓` filled, `○` empty, or `–` not needed. Write only "Not needed." in a section that does not apply, and the review counts it as done on purpose. After Review whole document, the map also shows how many of the readiness checks held then, such as `5/8 checks`.
+
 **The bar** under the pane shows the document's path, when there is one, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back.
 
 ## Exploring an idea
@@ -144,7 +148,7 @@ The exploration assistant helps you think an idea through before you build it. W
 
 ## Writing a spec
 
-The spec assistant works as the exploration assistant does, with the same commands. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. The model fills them with you one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
+The spec assistant works as the exploration assistant does, with the same commands. Only the document differs. A spec has these sections: purpose, scope and non-goals, glossary, data, behaviour, failure modes, decisions, acceptance and open questions. The model first judges how big the change is, and sketches the sections that matter for it, drafting what you already said as suggestions. Then it goes into detail one question at a time. It asks for example values of the data before the behaviour, asks what a vague word means here, and suggests each choice for Decisions with its reason and the options rejected.
 
 **The commands** are **Start spec assistant**, `docs/spec.md` by default, and **Exit assistant**, with Suggest next step, Review changes and Review whole document.
 

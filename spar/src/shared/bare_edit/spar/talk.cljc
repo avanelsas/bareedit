@@ -145,6 +145,16 @@
   [session]
   (last (:reviews session)))
 
+(defn whole?
+  "Whether the review call `call` reviewed the whole document, not only its changes."
+  [call]
+  (not= :changes (:call/scope call)))
+
+(defn latest-whole-review
+  "The latest review in `session` of the whole document, see [[whole?]], or `nil`."
+  [session]
+  (last (filter #(whole? (call-of session (:review/call %))) (:reviews session))))
+
 (defn review-of
   "The review that the call `call-id` made in `session`, or `nil`."
   [session call-id]
@@ -287,6 +297,25 @@
   [session]
   {:latest (latest-pending session)
    :exit-question? (= :exit-question (:kind (latest-fact session)))})
+
+(def step-back-moves
+  "The moves that step back from the detail to the whole document."
+  #{:reflect :next-step})
+
+(def step-back-after
+  "How many replies in a row may go without a move of [[step-back-moves]]."
+  4)
+
+(defn pace
+  "The number of assistant replies in `session` since its latest move of [[step-back-moves]].
+  It is `nil` until there are [[step-back-after]] of them, when the next reply must step back."
+  [session]
+  (let [n (->> (:talk session)
+               (filter #(= :assistant (:turn/role %)))
+               reverse
+               (take-while #(not (contains? step-back-moves (:turn/move %))))
+               count)]
+    (when (>= n step-back-after) n)))
 
 (defn last-result
   "What became of the suggestion of the latest reply in `session`, as `{:id :status}`, or `nil`."

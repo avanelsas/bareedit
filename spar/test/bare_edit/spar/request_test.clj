@@ -60,6 +60,7 @@
   "The parts of a talk call."
   {:talk     earlier
    :result   {:id 12 :status :accepted}
+   :pace     nil
    :text     "Maybe only the parts I mark."
    :files    [{:path "notes/idea.md" :text "Cards."}]
    :document "# Exploration\n"
@@ -133,6 +134,19 @@
       (is (= ["Maybe only the parts I mark." "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\nNone.\n</pending-suggestions>"]
              (texts-of built))))))
+
+(deftest a-call-that-must-step-back
+  (testing "the pace comes after what became of the suggestion, and says how many replies went by"
+    (is (= "(Your last 4 replies did not step back. Make this one a reflect or next-step move.)"
+           (second (texts-of (build :spec :talk (assoc talk-parts :pace 4) entry data)))))))
+
+(deftest a-section-not-needed
+  (testing "the talk and the review of a spec name the words of a section not needed"
+    (doseq [recipe [:talk :review]]
+      (let [parts (if (= :review recipe) {:scope "whole" :files [] :document "# Spec\n" :diff nil} talk-parts)
+            system (get-in (build :spec recipe parts entry data) [:body :system 0 :text])]
+        (is (str/includes? system (str "\"" documents/not-needed "\"")))
+        (is (not (str/includes? system "{{")))))))
 
 (deftest a-five-minute-cache
   (is (= {:type "ephemeral"}
@@ -385,7 +399,7 @@
                                  (str/split-lines (slurp (str "spar/test/fixtures/spar/" name ".sse"))))))))
 
 (deftest the-body-is-the-same-as-before
-  (let [first-parts {:talk [] :result nil :text "I want flashcards." :files [] :document "# Exploration\n" :pending []}
+  (let [first-parts {:talk [] :result nil :pace nil :text "I want flashcards." :files [] :document "# Exploration\n" :pending []}
         first-call (build :exploration :talk first-parts entry data)
         reply (recorded-reply :talk "talk")
         session (assoc talk/empty-session

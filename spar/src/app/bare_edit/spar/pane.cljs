@@ -15,6 +15,12 @@
 
 ;; ── The rows of the transcript ─────────────────────────────────────────
 
+(defn- readiness-of
+  "The readiness of the document of the session `a` at its review `review`.
+  See [[bare-edit.spar.documents/readiness]]."
+  [a review]
+  (documents/readiness (assistants/document (:kind a)) (:review/checks review)))
+
 (defn- cut-row
   "The row of the cut line in the session `a`, or `nil` when every turn is still sent."
   [a]
@@ -68,7 +74,7 @@
                     :when (talk/points? (:call/recipe call))
                     :let [reply (talk/reply-of a (:call/id call))
                           review (talk/review-of a (:call/id call))
-                          whole (when (not= :changes (:call/scope call)) review)]
+                          whole (when (talk/whole? call) review)]
                     :when (not (:reply/error reply))]
                 {:row :points :t (:t call) :order 1 :call (:call/id call) :recipe (:call/recipe call)
                  :scope (:call/scope call) :files (:call/files call) :lens (:call/lens call)
@@ -76,7 +82,7 @@
                           (if (:changes so) "changes since the last commit" (threads/about-text so)))
                  :since (count (filter #(< (get-in calls-by-id [(:review/call %) :t]) (:t call)) (:reviews a)))
                  :ids (talk/points-of a (:call/id call))
-                 :checks (when whole (documents/readiness (assistants/document (:kind a)) (:review/checks whole)))
+                 :checks (when whole (readiness-of a whole))
                  :principles (when whole (principles/scorecard (:review/principles whole)))
                  :running? (nil? reply) :stopped? (boolean (:reply/stopped reply)) :via (via-text call reply)
                  :latest? (= (:call/id call) (:call/id (talk/latest-points a)))})
@@ -248,6 +254,34 @@
    (for [{:keys [principle state note]} scores]
      [:div {:class "text"} (str (state-marks state) principle (when (seq note) (str ": " note)))])
    [:div {:class "verdict"} (verdict-text checks scores)]])
+
+(def ^:private progress-marks
+  {:filled "✓" :not-needed "–" :empty "○"})
+
+(defn progress
+  "The map of the document `text` of the session `a`, as `{:sections :checks}`, or `nil`.
+  `:sections` is [[bare-edit.spar.documents/progress]], and `:checks` is `{:held :all}`,
+  the counts of the readiness checks at the latest review of the whole document, or `nil`
+  before one. It is `nil` for an assistant without a document, or a `text` with none of
+  its sections."
+  [a text]
+  (when-let [kind (assistants/document (:kind a))]
+    (let [sections (documents/progress kind text)]
+      (when (seq sections)
+        {:sections sections
+         :checks   (when-let [review (talk/latest-whole-review a)]
+                     (let [checks (readiness-of a review)]
+                       {:held (count (filter :holds checks)) :all (count checks)}))}))))
+
+(defn- progress-view
+  "The line that shows the `progress` of a document, see [[progress]]."
+  [{:keys [sections checks]}]
+  [:div {:class "progress"}
+   (for [{:section/keys [heading state]} sections]
+     [:span {:class (str "section section-" (name state))} (str (progress-marks state) " " heading)])
+   (when-let [{:keys [held all]} checks]
+     [:span {:class "checks" :title "The readiness checks that held at the last review"}
+      (str held "/" all " checks")])])
 
 (defn points-view
   "The view of the points row `r` of the session `a`: its header, its points, and its answers.
@@ -422,11 +456,14 @@
 
 (defn pane-view
   "The pane for BareSpar's value: the transcript, what it waits for, and the input box.
-  It reads the `:session` and the `:pane`'s `:draft` and `:unfolded`. `highlight` takes a
-  text and a language and gives `[piece class]` pairs."
-  [{a :session {:keys [draft unfolded]} :pane} highlight]
+  Above them is the [[progress]] of the document. It reads the `:session` and the
+  `:pane`'s `:draft` and `:unfolded`. `document` is the text of the session's document
+  as the editor holds it, or `nil`. `highlight` takes a text and a language and gives
+  `[piece class]` pairs."
+  [{a :session {:keys [draft unfolded]} :pane} document highlight]
   (let [waiting (awaiting a)]
     [:div {:class "spar"}
+     [:div {:class "slot"} (some-> (progress a document) progress-view)]
      [:div {:class transcript-class}
       (for [r (transcript a)] (row-view a (or unfolded #{}) highlight r))
       (when-let [queued (:queued a)]

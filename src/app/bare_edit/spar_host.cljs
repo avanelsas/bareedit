@@ -89,6 +89,13 @@
   [s path]
   (first (sort (steps/buffer-ids-for s path))))
 
+(defn document-text
+  "The text of the document of BareSpar's session in the state `s`, or `nil`.
+  It is the text of the [[tab-of]] its path, or `nil` when no tab holds it."
+  [s]
+  (when-let [path (get-in s [:spar :session :path])]
+    (some-> (get-in s [:buffers (tab-of s path) :buffer/state]) read-state :text)))
+
 (defn- run-effect
   "Returns the result `r` with BareSpar's effect `fx` done, as the editor's changes and effects.
   An effect it does not know throws."

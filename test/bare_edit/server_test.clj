@@ -127,7 +127,7 @@
     (testing "a call keeps to the project by the server's own rule"
       (let [entry (get-in (ask c (p/request :config 5 {})) [:spar :providers "anthropic"])
             r (ask c (p/request :spar/call 6 {:call 2 :assistant :exploration :recipe :talk :provider entry
-                                              :parts {:talk [] :result nil :text "Hi" :read {:files ["../secret"]}
+                                              :parts {:talk [] :result nil :pace nil :text "Hi" :read {:files ["../secret"]}
                                                       :document "# Exploration\n" :pending []}}))]
         (is (= {:id 6 :status :error :message "Not a file in this project: ../secret"} r))))
     (testing "BareSpar's state is made when the server starts"

@@ -245,10 +245,12 @@
                                             :provider provider})}))))
 
 (defn- talk-parts
-  "The parts of a talk call that says `text`, from what [[call-model]] gives."
+  "The parts of a talk call that says `text`, from what [[call-model]] gives.
+  `:pace` is [[bare-edit.spar.talk/pace]]."
   [text {:keys [a from document files provider]}]
   {:talk     (vec (talk/earlier-turns a (request-of :talk from provider) identity))
    :result   (talk/last-result a)
+   :pace     (talk/pace a)
    :text     text
    :read     {:files files}
    :document document
