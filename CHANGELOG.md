@@ -7,6 +7,15 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **A plan is a recipe.** It has a Goal, Ingredients under Libraries, Code to reuse and
+  New, and Steps, each a name that says what to do and a line that says how to check it.
+  Risks, Decisions, Parked and Open questions are gone. A plan started from a spec opens
+  with the building blocks the feature needs, in the chat, and asks which you build first.
+  You write the plan: the assistant no longer proposes it, and never asks you to justify
+  a choice.
+
 ## [0.9.4] - 2026-12-14
 
 The assistants sketch the whole document before the detail, step back every few replies,

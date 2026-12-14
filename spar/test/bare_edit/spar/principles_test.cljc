@@ -29,7 +29,7 @@
           (is (= (= other stage) (str/includes? text (str "watch for " sign "."))) (str stage " " (:name p) " " other)))))))
 
 (deftest the-labels-of-a-review
-  (is (= (into (principles/names) ["Risk first" "Walking skeleton" "Size" "Coverage" "Checks" "Unknowns" "Order"])
+  (is (= (into (principles/names) ["Walking skeleton" "Size" "Coverage" "Checks" "Ingredients" "Order" "Recipe"])
          (principles/labels :plan)))
   (testing "no practice has the name of a principle"
     (doseq [[stage ps] principles/practices]
@@ -53,7 +53,7 @@
 
 (deftest the-practices-of-each-stage
   (is (= ["Idioms" "Names"] (lenses/practices :coding)))
-  (is (= ["Risk first" "Walking skeleton" "Size" "Coverage" "Checks" "Unknowns" "Order"] (lenses/practices :plan)))
+  (is (= ["Walking skeleton" "Size" "Coverage" "Checks" "Ingredients" "Order" "Recipe"] (lenses/practices :plan)))
   (testing "with the principles, they are every label a review of a document may give"
     (doseq [stage [:exploration :spec :plan]]
       (is (= (principles/labels stage) (into (principles/names) (lenses/practices stage))) stage))))

@@ -40,7 +40,7 @@
              (select-keys (first (plan/steps md)) [:number :name :status])))
       (is (= (plan/step-text plan/example-step) (:text (first (plan/steps md)))))))
   (testing "the template names the statuses the reader knows"
-    (is (str/includes? (:holds (second documents/plan-template)) (plan/statuses-text)))))
+    (is (str/includes? (:holds (first (filter #(= plan/steps-heading (:heading %)) documents/plan-template))) (plan/statuses-text)))))
 
 (deftest a-step-changes-status
   (let [step (plan/step-numbered a-plan 2)]

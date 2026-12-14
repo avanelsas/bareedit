@@ -69,11 +69,6 @@
                             :schema :points
                             :prefix [:talk]
                             :parts  [:request :document :pending]
-                            :stream [{:key :points :send :items :event :spar/point}]}
-               :skeleton   {:prompt [:ref/principles "plan-skeleton.txt"]
-                            :schema :points
-                            :prefix []
-                            :parts  [:files :document]
                             :stream [{:key :points :send :items :event :spar/point}]}}
  :coding      {:review-changes {:prompt [:ref/principles :ref/lens "coding-review-changes-rules.txt"]
                                 :schema :coding-review-changes

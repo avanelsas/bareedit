@@ -317,7 +317,10 @@
                               entry data)]
     (testing "the chat plans the build, and names the plan's sections"
       (is (str/starts-with? (role-prompt :plan (get-in talk [:body :system 0 :text])) "You help a developer plan how to build from their spec."))
-      (is (str/includes? (get-in talk [:body :system 0 :text]) "What is the smallest thing that runs end to end?")))
+      (is (str/includes? (get-in talk [:body :system 0 :text]) "Which do you build first?")))
+    (testing "the words that open a plan from a spec are the ones the prompt answers"
+      (is (str/includes? (get-in talk [:body :system 0 :text])
+                         (str "On \"" (documents/first-words :plan) "\""))))
     (testing "the step the prompt shows is the one the reader reads, with no marker left"
       (is (str/includes? (get-in talk [:body :system 0 :text]) (plan/step-text plan/example-step)))
       (is (not (str/includes? (get-in talk [:body :system 0 :text]) "{{"))))

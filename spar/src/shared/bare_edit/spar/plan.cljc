@@ -19,10 +19,7 @@
   {:number 2
    :name   "Save a document"
    :status :open
-   :lines  ["Delivers: a document written to disk, with conflict detection."
-            "Covers: Acceptance 2 and 3."
-            "Check: save, change the file outside, save again, and see the conflict."
-            "Unknowns: how a disk change during a save shows."]})
+   :lines  ["Check: save, change the file outside, save again, and see the conflict."]})
 
 (defn statuses-text
   "The statuses a step can have, as words, such as `open, doing or done`."

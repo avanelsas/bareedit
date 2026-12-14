@@ -113,6 +113,22 @@
       (is (= [:privacy :spec-opening :starting-empty] (d/notes c2)))
       (is (nil? (d/request-of c2 :spar/call))))))
 
+(deftest a-plan-starts-from-a-spec-with-its-building-blocks
+  (let [spec (documents/markdown :spec)
+        c (d/context (d/view {:open {"docs/spec.md" spec} :active ["docs/spec.md" 0]}))
+        asked-c (d/run c (s/command :spar/start-plan {:start :plan}))
+        c2 (d/run asked-c [:spar/answered (asked asked-c) :start])
+        req (d/request-of c2 :spar/call)
+        words (documents/first-words :plan)]
+    (testing "the model reads the spec, and the talk opens with the plan's first words"
+      (is (= ["docs/spec.md"] (talk/files-now (:reads (d/session c2)))))
+      (is (= [:plan :talk] [(:assistant req) (:recipe req)]))
+      (is (= words (:text (:parts req))))
+      (is (= {:turn/role :developer :turn/text words}
+             (select-keys (first (:talk (d/session c2))) [:turn/role :turn/text]))))
+    (testing "nothing proposes what fills the plan"
+      (is (empty? (:suggestions (d/session c2)))))))
+
 (deftest the-coding-assistant-starts-at-once
   (let [c (d/run (d/context (d/view {:open {"src/a.clj" "(def a 1)"} :active ["src/a.clj" 0]}))
                  (s/command :spar/start-coding {:start :coding}))]

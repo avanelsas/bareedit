@@ -1,6 +1,7 @@
 (ns bare-edit.spar.documents-test
   "Tests that a document, its headings and its prompt text all come from its kind's template."
-  (:require [bare-edit.spar.documents :as documents]
+  (:require [bare-edit.spar.anchors :as anchors]
+            [bare-edit.spar.documents :as documents]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]))
 
@@ -20,7 +21,12 @@
     (testing "it starts with the title and has each heading as a level-two heading, in order"
       (is (str/starts-with? md "# Exploration\n\n"))
       (is (= (documents/headings :exploration)
-             (map second (re-seq #"(?m)^## (.+)$" md)))))))
+             (map second (re-seq #"(?m)^## (.+)$" md))))))
+  (testing "a section's subheadings follow its heading, as level-three headings, in order"
+    (let [md (documents/markdown :plan)
+          [from to] (anchors/section-range md "Ingredients")]
+      (is (= (map :heading documents/ingredient-groups)
+             (map second (re-seq #"(?m)^### (.+)$" (subs md from to))))))))
 
 (deftest sections-text
   (let [text (documents/sections-text :exploration)]
@@ -67,5 +73,11 @@
   (testing "a new document has every section, each empty"
     (is (every? #(= :empty (:section/state %)) (documents/progress :plan (documents/markdown :plan))))
     (is (= (documents/headings :plan) (map :section/heading (documents/progress :plan (documents/markdown :plan))))))
+  (testing "a section that holds only its subheadings is empty, and one with an item under them is not"
+    (let [md (documents/markdown :plan)
+          ingredients (fn [text] (:section/state (first (filter #(= "Ingredients" (:section/heading %))
+                                                                (documents/progress :plan text)))))]
+      (is (= :empty (ingredients md)))
+      (is (= :filled (ingredients (str/replace md "### New\n" "### New\n\n- a.core\n"))))))
   (testing "a text with none of the sections has no progress"
     (is (= [] (documents/progress :spec "# Notes\n\nSome.\n")))))

@@ -105,39 +105,39 @@
    "Each Decision has its reason and the options rejected"
    "Open questions is empty, or each one left is marked as an accepted risk"])
 
+(def ingredient-groups
+  "The subheadings of a plan's Ingredients, in order, each `{:heading :holds}`."
+  [{:heading "Libraries"     :holds "the dependencies the steps need, new or already there"}
+   {:heading "Code to reuse" :holds "the namespaces and functions the steps build on"}
+   {:heading "New"           :holds "the namespaces, files, data shapes and operations the steps add"}])
+
 (def plan-template
   "The sections of a plan, in order, each `{:heading :holds :asks}`.
+  A section whose body starts with level-three headings has them as `:subheadings`.
   Steps is one section, each step a list item, see [[bare-edit.spar.plan/steps]]."
   [{:heading "Goal"
-    :holds   "What the plan delivers, in a sentence or two, from the spec's Purpose."
-    :asks    ["What does done look like for the whole plan?"]}
+    :holds   "What the developer has when the plan is done, in a sentence or two."
+    :asks    ["What do you have when it is done?"]}
+   {:heading     "Ingredients"
+    :holds       (str "What the steps draw on, as lists of names under three subheadings: "
+                      (str/join "; " (map #(str (:heading %) ", " (:holds %)) ingredient-groups))
+                      ".")
+    :asks        ["What does this step need?"]
+    :subheadings (mapv :heading ingredient-groups)}
    {:heading plan/steps-heading
-    :holds   (str "The steps in order, each a list item: its number and name in bold, its status in brackets, "
-                  (plan/statuses-text) ", then on lines under it what it delivers, the Acceptance "
-                  "statements it covers, how to check it is done, and its unknowns.")
-    :asks    ["What is the riskiest or least known part?"
-              "What is the smallest thing that runs end to end?"
-              "How would you check that this step is done?"]}
-   {:heading "Risks"
-    :holds   "Unknowns that span steps, and how each will be found out."
-    :asks    ["What could make a later step fail or change?"]}
-   {:heading "Decisions"
-    :holds   "Why the steps are in this order, and the orders rejected."
-    :asks    ["Why this step first?"]}
-   {:heading "Parked"
-    :holds   "Ideas that came up while working, kept for later."
-    :asks    ["Is this in the spec, or a detour?"]}
-   {:heading "Open questions"
-    :holds   "What is still unclear about the plan itself."
-    :asks    ["What is unclear?"]}])
+    :holds   (str "The steps in the order they are built, each a list item: its number and name in bold, "
+                  "the name saying what to do, its status in brackets, " (plan/statuses-text)
+                  ", then a line under it that says how to check it is done.")
+    :asks    ["Which do you build first?"
+              "How will you see that this step is done?"]}])
 
 (def plan-checks
   "The readiness checks of a plan, in order: when each holds, it is ready to build from."
   ["Every Acceptance statement of the spec is covered by a step"
-   "The first step is the riskiest or least known, or a walking skeleton"
+   "The first step runs end to end"
    "Each step says how to check it is done"
-   "Each unknown belongs to a step or to Risks"
-   "The order of the steps has its reasons in Decisions"])
+   "Each step can be built and checked in a session"
+   "Every ingredient is used by a step"])
 
 (def kinds
   "The kinds of document, by kind. Each is a map of:
@@ -147,7 +147,9 @@
   - `:default-path`, the path the question for a new document starts with
   - `:template`, its sections in order, each `{:heading :holds :asks}`
   - `:checks`, its readiness checks in order, each a sentence
-  - `:starts-from`, for a kind whose new document may start from another kind's, that kind"
+  - `:starts-from`, for a kind whose new document may start from another kind's, that kind
+  - `:first-words`, for such a kind, the developer's words that open the talk on a new
+    document started from the other, in place of a call that proposes what fills it"
   {:exploration {:title        "Exploration"
                  :a-noun       "an exploration"
                  :default-path "docs/exploration.md"
@@ -164,7 +166,8 @@
                  :default-path "docs/plan.md"
                  :template     plan-template
                  :checks       plan-checks
-                 :starts-from  :spec}})
+                 :starts-from  :spec
+                 :first-words  "What are the building blocks?"}})
 
 (defn passed-over-text
   "The sentences that say why Start did not continue the Markdown file `path` at once.
@@ -195,10 +198,13 @@
 
 (defn markdown
   "The text of a new document of the kind `kind`.
-  It holds the kind's title, then each section as an empty level-two heading, in order."
+  It holds the kind's title, then each section as an empty level-two heading, in order,
+  with its empty `:subheadings` under it."
   [kind]
   (str "# " (get-in kinds [kind :title]) "\n\n"
-       (str/join "\n" (map #(str "## " (:heading %) "\n") (template kind)))))
+       (str/join "\n" (for [{:keys [heading subheadings]} (template kind)]
+                        (str "## " heading "\n"
+                             (apply str (map #(str "\n### " % "\n") subheadings)))))))
 
 (defn sections-text
   "The sections of a document of the kind `kind`, described for a prompt, one line each."
@@ -208,6 +214,13 @@
               (str "- " heading ": " holds
                    (when (seq asks)
                      (str " Questions: " (str/join " " asks)))))))
+
+(defn first-words
+  "The developer's words that open the talk on a new document of the kind `kind`, or `nil`.
+  They are sent when it starts from another kind's document. With `nil`, a call proposes
+  what fills it instead."
+  [kind]
+  (get-in kinds [kind :first-words]))
 
 (defn checks
   "The readiness checks of a document of the kind `kind`, in order."
@@ -232,9 +245,10 @@
   "Not needed.")
 
 (defn- section-state
-  "The state of the section body `body`: `:empty`, `:not-needed` or `:filled`."
+  "The state of the section body `body`: `:empty`, `:not-needed` or `:filled`.
+  Its subheadings are not counted, so a body of only subheadings is empty."
   [body]
-  (let [body (str/trim body)]
+  (let [body (str/trim (str/replace body #"(?m)^###.*$" ""))]
     (cond
       (str/blank? body) :empty
       (= (str/lower-case not-needed) (str/lower-case body)) :not-needed
