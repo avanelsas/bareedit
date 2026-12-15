@@ -6,3 +6,7 @@
 (def by-name
   "Each adapter by its name."
   (merge {:anthropic anthropic/adapter} openai/adapters))
+
+(def entry-defaults
+  "The keys of a provider entry that its adapter gives when the entry leaves them out."
+  [:url :max-output :talk-limit :diff-limit])

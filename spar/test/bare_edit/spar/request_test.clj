@@ -72,12 +72,13 @@
     (testing "the newest turn holds the parts in the recipe's order, worded from the data"
       (is (= ["(Your suggestion #12 is accepted.)"
               "Maybe only the parts I mark."
-              "<file path=\"notes/idea.md\">\nCards.\n</file>"
+              "<files>\n<file path=\"notes/idea.md\">\nCards.\n</file>\n</files>"
               "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\n#13 add in Unknowns: - Would I review?\n</pending-suggestions>"]
              (texts-of built))))
     (testing "the earlier turns come first, as their messages, and the newest turn last"
-      (is (= (conj earlier-messages {:role "user" :content (mapv (fn [x] {:type "text" :text x}) (texts-of built))})
+      (is (= (conj (assoc-in earlier-messages [1 :content 1 :cache_control] {:type "ephemeral" :ttl "1h"})
+                   {:role "user" :content (mapv (fn [x] {:type "text" :text x}) (texts-of built))})
              (:messages body))))
     (testing "the reply's schema names the template's headings, with every reference filled in"
       (let [schema (get-in body [:output_config :format :schema])]
@@ -99,34 +100,79 @@
     (testing "it holds the system prompt, the turns with the newest last, the schema and the provider entry"
       (is (= #{:system :turns :schema :provider} (set (keys request))))
       (is (:stable (first (:system request))))
-      (is (= (conj earlier (dissoc asked :names)) (:turns request)))
+      (is (= (conj (assoc-in earlier [1 :stable] true) (dissoc asked :names)) (:turns request)))
       (is (= "claude-opus-5-5" (get-in request [:provider :model])))
       (is (= :anthropic (get-in request [:provider :adapter]))))
-    (testing "its turns hold the neutral keys only"
-      (is (every? #(every? #{:role :texts :text :provider-data} (keys %)) (:turns request))))))
+    (testing "its turns hold the neutral keys only, and the turn before the newest is stable"
+      (is (every? #(every? #{:role :texts :text :provider-data :stable} (keys %)) (:turns request)))
+      (is (= [nil true nil] (map :stable (:turns request)))))))
 
-(deftest each-snapshot-is-sent-once
-  (let [first-asked (:asked (request/build :exploration :talk talk-parts entry data))
+(deftest how-a-part-is-sent
+  (testing "with no earlier copy it is sent whole"
+    (is (= [:full] (request/sent-as nil "a" 0.5))))
+  (testing "the same as its earlier copy, it is sent as the same"
+    (is (= [:same] (request/sent-as "a\nb" "a\nb" 0.5))))
+  (testing "small changes are sent as changes"
+    (let [old (str/join "\n" (map str (range 40)))
+          new (str/replace old "\n20\n" "\ntwenty\n")]
+      (is (= [:changes "  18\n  19\n- 20\n+ twenty\n  21\n  22"] (request/sent-as old new 0.5)))))
+  (testing "changes longer than the limit allows send it whole"
+    (is (= [:full] (request/sent-as "a" "b" 0.5)))
+    (is (= [:full] (request/sent-as (str/join "\n" (range 40)) (str/join "\n" (range 1 41)) 0)))))
+
+(deftest each-snapshot-names-its-own-tag
+  (testing "the wording of every part sent against its last copy opens with the tag its markers name"
+    (doseq [k (:snapshots (:parts data))]
+      (is (some? (request/tag (:parts data) k)) (str k))))
+  (testing "such as the pending suggestions"
+    (is (= "pending-suggestions" (request/tag (:parts data) :pending)))))
+
+(deftest each-snapshot-is-sent-against-its-last-copy
+  (let [document (str "# Exploration\n\n" (str/join "\n" (map #(str "Line " %) (range 40))) "\n")
+        parts (assoc talk-parts :talk [] :document document)
+        first-asked (:asked (request/build :exploration :talk parts entry data))
         reply {:role :assistant :text "{}"}
-        later (assoc talk-parts :talk [first-asked reply] :result nil :text "And then?")
+        later (assoc parts :talk [first-asked reply] :result nil :text "And then?")
         {:keys [request asked]} (request/build :exploration :talk later entry data)
-        [past-turn _ newest] (:turns request)]
+        [first-sent _ newest] (:turns request)]
     (testing "the newest turn names the part of each of its texts"
       (is (= [:result :text :files :document :pending] (:names first-asked)))
       (is (= [:text :files :document :pending] (:names asked))))
-    (testing "an earlier turn keeps what was said, and leaves out the document, the files and the pending suggestions"
-      (is (= ["(Your suggestion #12 is accepted.)"
-              "Maybe only the parts I mark."
-              "<files>(left out here: when the newest message holds it, it is as it is now)</files>"
-              "<document>(left out here: when the newest message holds it, it is as it is now)</document>"
-              "<pending>(left out here: when the newest message holds it, it is as it is now)</pending>"]
-             (:texts past-turn)))
-      (is (= 1 (count (filter #(str/includes? % "# Exploration") (mapcat :texts (:turns request)))))))
-    (testing "the newest turn holds them as they are now"
-      (is (= (:texts asked) (:texts newest)))
-      (is (some #(str/includes? % "# Exploration") (:texts newest))))
+    (testing "an earlier turn is sent as it was asked, the document whole"
+      (is (= (:texts first-asked) (:texts first-sent))))
+    (testing "the newest turn sends what did not change as the same as its last copy"
+      (is (= ["And then?"
+              "<files>(the same as its last copy above)</files>"
+              "<document>(the same as its last copy above)</document>"
+              "<pending-suggestions>(the same as its last copy above)</pending-suggestions>"]
+             (:texts newest))))
+    (testing "and a small change to the document as the changes"
+      (let [edited (assoc later :document (str/replace document "Line 20" "Line twenty"))
+            texts (:texts (peek (:turns (:request (request/build :exploration :talk edited entry data)))))]
+        (is (some #(str/starts-with? % "<document-changes>(its last copy above") texts))
+        (is (some #(str/includes? % "- Line 20\n+ Line twenty") texts))))
+    (testing "the turn it asked holds every part whole, for the calls after it"
+      (is (some #(str/includes? % "Line 39") (:texts asked))))))
+
+(deftest earlier-turns-are-sent-the-same-on-every-call
+  (let [step (fn [talk text document]
+               (let [parts (assoc talk-parts :talk talk :result nil :text text :document document)
+                     {:keys [request asked]} (request/build :exploration :talk parts entry data)]
+                 {:turns (:turns request) :talk (conj talk asked {:role :assistant :text "{}"})}))
+        one (step [] "One." "# A\n\nfirst\n")
+        two (step (:talk one) "Two." "# A\n\nfirst\nsecond\n")
+        three (step (:talk two) "Three." "# B\n")
+        unmarked (fn [turns] (map #(dissoc % :stable) turns))]
+    (testing "each call sends the turns of the call before it byte for byte, then its own"
+      (is (= (unmarked (:turns one)) (unmarked (take 1 (:turns two)))))
+      (is (= (unmarked (:turns two)) (unmarked (take 3 (:turns three))))))
+    (testing "a window that starts later sends its first turn whole"
+      (let [window (drop 2 (:talk two))
+            parts (assoc talk-parts :talk (vec window) :result nil :text "Three." :document "# B\n")
+            first-sent (first (:turns (:request (request/build :exploration :talk parts entry data))))]
+        (is (some #(str/includes? % "first\nsecond") (:texts first-sent)))))
     (testing "a turn made before parts were named keeps its texts"
-      (is (= {:role :user :texts ["Hi"]} (request/past-turn (:parts data) {:role :user :texts ["Hi"]}))))))
+      (is (= [{:role :user :texts ["Hi"]}] (request/as-sent (:parts data) 0.5 [{:role :user :texts ["Hi"]}]))))))
 
 (deftest optional-parts
   (testing "no result, no files and no pending suggestions leave out what they would say"

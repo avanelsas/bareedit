@@ -4,6 +4,7 @@
   in `spar/resources/spar/`, so a new kind of call is a new recipe, not new code."
   (:require [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.blind-spots :as blind-spots]
+            [bare-edit.spar.diff :as diff]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.plan :as plan]
@@ -124,9 +125,9 @@
         :result  (fill template (update v :status name))
         :focus   (fill template (update v :lines #(apply threads/lines-text %)))
         (:files :deps) (when (seq v)
-                         (str/join "\n\n" (map #(fill (:file wording) %) v)))
+                         (fill template {k (str/join "\n\n" (map #(fill (:file wording) %) v))}))
         :evaluations   (when (seq v)
-                         (str/join "\n\n" (map #(fill (:evaluation wording) (evaluation-values %)) v)))
+                         (fill template {k (str/join "\n\n" (map #(fill (:evaluation wording) (evaluation-values %)) v))}))
         :blind-spots-ask (fill template (update v :known #(if (seq %) (str/join ", " %) (:no-known wording))))
         :pending (fill template {:pending (if (seq v)
                                             (str/join "\n" (map #(fill (:pending-item wording)
@@ -150,25 +151,67 @@
 
 (def ^:private neutral-keys
   "The keys of a turn that a request sends to a provider's adapter."
-  [:role :texts :text :provider-data])
+  [:role :texts :text :provider-data :stable])
 
 (defn- neutral-turn
   "The turn `turn` in the [[neutral-keys]] only, as a request sends it."
   [turn]
   (select-keys turn neutral-keys))
 
-(defn past-turn
-  "The turn `turn` as an earlier turn of a call sends it, see [[neutral-turn]].
-  Each text of a part in the `:snapshots` of `wording` is worded by its `:past`, as the
-  newest turn, when it holds that part, holds it as it is now. A turn without `:names` keeps its texts."
-  [wording {:keys [names] :as turn}]
-  (cond-> (neutral-turn turn)
-    (seq names)
-    (assoc :texts (mapv (fn [k text]
-                          (if (contains? (:snapshots wording) k)
-                            (fill (:past wording) {:part (name k)})
-                            text))
-                        names (:texts turn)))))
+(defn sent-as
+  "How a part is sent whose text was `old` in the last earlier turn that held it, and is `new`.
+  It is `[:full]`, `[:same]`, or `[:changes text]` with the changes from `old` to `new`,
+  see [[bare-edit.spar.diff/text]]. `old` is `nil` when no earlier turn held the part.
+  The changes are sent when they are at most `limit` times as long as `new`."
+  [old new limit]
+  (cond
+    (nil? old)  [:full]
+    (= old new) [:same]
+    :else       (let [changes (diff/text old new)]
+                  (if (<= (count changes) (* limit (count new))) [:changes changes] [:full]))))
+
+(defn tag
+  "The tag that the wording of the part `k` in `wording` opens with, such as `\"document\"`.
+  It is `nil` when the wording opens with no tag."
+  [wording k]
+  (second (re-find #"^<([a-z-]+)" (get wording k ""))))
+
+(defn- worded-as-sent
+  "The text `text` of the part `k`, worded by `wording` as `how` and `changes` say.
+  They are what [[sent-as]] gives. The marker of a part that is the same, and of its
+  changes, names its [[tag]]."
+  [wording k text [how changes]]
+  (case how
+    :full    text
+    :same    (fill (:unchanged wording) {:tag (tag wording k)})
+    :changes (fill (:changes wording) {:tag (tag wording k) :changes changes})))
+
+(defn as-sent
+  "The turns `turns` of a call, oldest first, as the call sends them, see [[neutral-turn]].
+  Each text of a part in the `:snapshots` of `wording` is sent as [[sent-as]] says, with
+  `limit`, against the last turn before it in `turns` that held the part. A turn names the
+  part of each text in `:names`, and one without `:names` keeps its texts."
+  [wording limit turns]
+  (let [snapshot? (:snapshots wording)]
+    (first
+     (reduce (fn [[sent held] {:keys [names texts] :as turn}]
+               (if (seq names)
+                 [(conj sent (assoc (neutral-turn turn)
+                                    :texts (mapv (fn [k text]
+                                                   (if (snapshot? k)
+                                                     (worded-as-sent wording k text (sent-as (get held k) text limit))
+                                                     text))
+                                                 names texts)))
+                  (into held (filter (comp snapshot? first)) (map vector names texts))]
+                 [(conj sent (neutral-turn turn)) held]))
+             [[] {}]
+             turns))))
+
+(defn- history-marked
+  "The turns `turns` with the last one before the newest marked `:stable`, when there is one."
+  [turns]
+  (cond-> turns
+    (< 1 (count turns)) (assoc-in [(- (count turns) 2) :stable] true)))
 
 (defn wanted
   "The parts a call of the recipe `recipe` sends, in its order, with the set `requested`.
@@ -193,7 +236,9 @@
   `parts` are the call's values, `provider` the provider entry it goes to, and `data` what
   [[load-data]] gives. Returns `{:request :asked}`, where `:request` is
   `{:system :turns :schema :provider}` and `:asked` the newest turn, see [[asked]], or
-  `{:missing [...]}` when `parts` lacks a part the recipe names."
+  `{:missing [...]}` when `parts` lacks a part the recipe names. The turns are sent as
+  [[as-sent]] says, with the `:diff-limit` of `provider`, and the one before the newest
+  is `:stable`."
   [assistant role parts provider {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)
@@ -207,7 +252,8 @@
         {:asked   newest
          :request {:system   [{:text   (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
                                :stable true}]
-                   :turns    (conj (mapv #(past-turn wording %) (mapcat #(get parts %) (:prefix recipe)))
-                                   (neutral-turn newest))
+                   :turns    (history-marked
+                              (as-sent wording (:diff-limit provider)
+                                       (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest)))
                    :schema   (schema schemas (schema-name recipe parts) call)
                    :provider provider}}))))

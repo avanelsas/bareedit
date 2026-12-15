@@ -20,6 +20,18 @@
     (is (= {:role "assistant" :content [{:type "text" :text "{}"}]}
            (anthropic/message (dissoc reply :provider-data))))))
 
+(deftest a-stable-turn-is-marked-for-the-cache
+  (let [request {:system   [{:text "S" :stable true}]
+                 :turns    [{:role :user :texts ["Hi"]} (assoc reply :stable true) {:role :user :texts ["And?"]}]
+                 :schema   {:type "object"}
+                 :provider {:model "m" :max-output 100 :options {:effort "high" :cache-ttl "1h"}}}
+        [asked answered newest] (:messages (anthropic/body anthropic/adapter request))]
+    (testing "the last text block of a stable turn holds the cache marker, and its thinking does not"
+      (is (= {:type "ephemeral" :ttl "1h"} (get-in answered [:content 1 :cache_control])))
+      (is (not (contains? (get-in answered [:content 0]) :cache_control))))
+    (testing "the other turns hold none"
+      (is (not-any? :cache_control (mapcat :content [asked newest]))))))
+
 (defn- pieces
   [events]
   (second (reduce (fn [[state out] ev]
