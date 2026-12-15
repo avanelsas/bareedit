@@ -112,6 +112,8 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | `yes 12 14`, `no 12` | answers those suggestions. `no` on a point of a review of code dismisses it | every assistant |
 | `yes all`, `no all` | answers the points of the latest review, exit check or skeleton | every assistant |
 | `no stale` | rejects every suggestion that an edit has made stale | every assistant |
+| `dismiss all`, `dismiss 4 5` | dismisses every open blind spot, or those, see Blind spots under [BareSpar](#barespar-the-assistants) | exploration, spec, plan |
+| `talk 4` | talks about blind spot 4 | exploration, spec, plan |
 | `pending` | lists the suggestions still open | every assistant |
 | `read path`, `forget path`, `files` | lets the model read a file of the project too, stops it, lists them | every assistant |
 | `request` | shows the last request exactly as it was sent | every assistant |
@@ -131,6 +133,13 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 
 **The map** at the top of the pane shows each section of the document: `✓` filled, `○` empty, or `–` not needed. Write only "Not needed." in a section that does not apply, and the review counts it as done on purpose. After Review whole document, the map also shows how many of the readiness checks held then, such as `5/8 checks`.
 
+**Blind spots.** **Find blind spots**, in the palette of the exploration, spec and plan assistants, names what the document never touches, such as concurrency or undo in a spec, or rollout in a plan. A blind spot is not a fault: you only need to know it is there. Each run names at most three, the ones that would cost most, under BLIND SPOTS, with what is missing and one question. Answer each:
+
+- `dismiss 4`, or `dismiss all`: you know, and leave it. A line such as `- Concurrency: dismissed` goes into the document's Blind spots section, and later runs, in this session or another, skip that area.
+- `talk 4`: it goes into the chat as your message.
+
+Blind spots you have not answered come back first: a run with three still open sends nothing and says so, and a run with one open looks for two more. When nothing is left worth naming, the run says so. Every document ends with the Blind spots section. One without it gets it at its end on the first run, and the assistants' own edits never touch it.
+
 **The bar** under the pane shows the document's path, when there is one, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back.
 
 ## Exploring an idea
@@ -142,6 +151,7 @@ The exploration assistant helps you think an idea through before you build it. W
 - **Start exploration assistant** opens the pane. When the open tab holds an exploration, it continues that one, and a note says so. The chat starts again from the document. Otherwise it asks for the path of a new one, `docs/exploration.md` by default, and writes it. To start a second exploration, open another tab first.
 - **Suggest next step** asks the model where to go next, as if you typed it.
 - **Review changes** reviews what changed since the last review, and **Review whole document** reviews all of it, ending with a checklist: each check holds (`✓`) or is open (`○`), then each principle, and the verdict follows from them. It is information for you. Nothing closes or blocks the document.
+- **Find blind spots** names up to three areas the document never touches, see Blind spots under [BareSpar](#barespar-the-assistants).
 - **Exit assistant** first asks what the chat found that the document lacks, then closes the pane. The chat is gone after that. Only the document stays.
 
 **What is sent:** the document and the chat so far.

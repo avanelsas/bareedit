@@ -28,9 +28,9 @@
 (defn parse
   "What the line `line` says, as data, whatever the moment, or `nil` for an empty line.
   It is an answer, `{:answer :accepted}` or `:rejected` with the `:ids`, `:which` or
-  `:bare` it answers, a `{:control k}` of the pane, `{:discard true}`, or `{:talk t}`, with
-  `t` the trimmed line. A result with `:bare`, `:discard` or `:levels` waits for
-  [[in-context]]. Answers and controls ignore case and the white space around words."
+  `:bare` it answers, and `:only` when only blind spots may take it, a `{:control k}` of
+  the pane, `{:discard true}`, or `{:talk t}`, with `t` the trimmed line. A result with
+  `:bare`, `:discard` or `:levels` waits for [[in-context]]. Answers and controls ignore case and the white space around words."
   [line]
   (let [text (str/trim line)
         words (str/split (str/lower-case text) #"\s+")
@@ -51,6 +51,15 @@
 
       (and (#{"yes" "no"} w) (seq more) (ids more))
       {:answer verdict :ids (ids more)}
+
+      (and (= w "dismiss") (= more ["all"]))
+      {:answer :accepted :which :blind-spots}
+
+      (and (= w "dismiss") (seq more) (ids more))
+      {:answer :accepted :ids (ids more) :only :blind-spots}
+
+      (and (= w "talk") (= 1 (count more)) (ids more))
+      {:control :talk-about :id (first (ids more))}
 
       (= words ["discard"])
       {:discard true :text text}

@@ -7,6 +7,7 @@
   touches neither the page nor the socket."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.blind-spots :as blind-spots]
             [bare-edit.spar.diff :as diff]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.input :as input]
@@ -723,6 +724,60 @@
                       (fn [{:keys [files]}] {:read {:files files} :buffers texts})
                       {:call/code {plan plan-text} :call/plan {:path plan :text plan-text}})))))
 
+(defn- with-edits
+  "Returns the result `r` with `edits` made in `file`, whose text was `before`, as one change.
+  `file` is a project path, or `:document` for the session's document, and `by` is who
+  made the change, see [[bare-edit.spar.anchors]]. The editor gets the edits, and the
+  session watches the text they make."
+  [{spar :spar :as r} file before edits by]
+  (let [a (:session spar)
+        text (anchors/apply-edits before edits)
+        path (if (= :document file) (:path a) file)]
+    (-> r
+        (effect [:edit path edits])
+        (with-written-text path text)
+        (change-session assoc-in [:seen file] text)
+        (add :changes {:change/path file :change/version (talk/next-version a)
+                       :change/by by :change/edits edits}))))
+
+(defn- with-blind-spots-section
+  "Returns the result `r` with an empty Blind spots section added to a document without one.
+  It goes at the end of the document, as one change, see
+  [[bare-edit.spar.blind-spots/section-edit]]."
+  [{spar :spar v :view :as r}]
+  (let [a (:session spar)
+        before (session/text-in a (:open v) :document)]
+    (if-let [edit (blind-spots/section-edit before)]
+      (with-edits r :document before [edit] :blind-spots)
+      r)))
+
+(defn- find-blind-spots
+  "Returns the result `r` with a call that names the blind spots of the document.
+  It asks for as many as are left up to [[bare-edit.spar.blind-spots/limit]], counting the
+  open ones, and tells it the areas known already. With none left, a note says so instead.
+  The document gets its Blind spots section first, so that a dismissal has a place."
+  [{spar :spar v :view :as r}]
+  (let [open (talk/open-blind-spots (:session spar))
+        n (- blind-spots/limit (count open))
+        ids (mapv :suggestion/id open)]
+    (if-let [[kind values] (cannot-call spar v)]
+      (note r kind values)
+      (if (<= n 0)
+        (note r :blind-spots-open {:ids ids})
+        (let [r (with-blind-spots-section r)
+              doc (session/text-in (:session (:spar r)) (:open (:view r)) :document)
+              known (vec (sort (into (blind-spots/dismissed doc) (map :suggestion/why) open)))]
+          (-> r
+              (cond-> (seq open) (note :blind-spots-open {:ids ids :more n}))
+              (call-model :blind-spots
+                          (fn [{:keys [files document]}]
+                            {:read {:files files} :document document
+                             :blind-spots-ask {:count n :known known}})
+                          {:call/known known :call/count n})))))))
+
+(defmethod run-command :spar/find-blind-spots [r command]
+  (with-session-in r document-assistants (:label command) find-blind-spots))
+
 (defmethod run-command :spar/review-changes [r command]
   (with-session-in r document-assistants (:label command) #(review % :changes)))
 
@@ -939,6 +994,12 @@
                            :edit  (assoc (plan/status-edit propose :done) :op "replace" :path path)}))
         (note :what-next (assoc facts :text text)))))
 
+(defmethod completed :blind-spots [r call value stopped?]
+  (let [found (blind-spots/fresh (mapv blind-spots/from-reply (:blind-spots value))
+                                 (set (:call/known call)) (:call/count call))]
+    (cond-> (reduce #(add-point %1 call (blind-spots/point %2)) r found)
+      (and (empty? found) (not stopped?)) (note :blind-spots-none {:text (:text value)}))))
+
 (defmethod completed :skeleton [r call value _stopped?]
   (with-points r call value))
 
@@ -1061,22 +1122,21 @@
 
 (defn- accept-in
   "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
-  Each of `ready` is `{:suggestion :range}`, and the effect is `[:edit path edits]`.
-  Without a tab of the file, a note says so."
+  Each of `ready` is `{:suggestion :range}`, and the effect is `[:edit path edits]`. A
+  blind spot accepted is dismissed, and its note says so. Without a tab of the file, a
+  note says so."
   [{spar :spar v :view :as r} file ready]
   (if-let [before (session/text-in (:session spar) (:open v) file)]
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
           {:keys [edits ids skipped]} (anchors/edits-for before ready language)
-          text (anchors/apply-edits before edits)
+          blind-spot-ids (set (keep #(when (talk/blind-spot? (:suggestion %)) (:suggestion/id (:suggestion %)))
+                                    ready))
+          {dismissed true accepted false} (group-by (comp boolean blind-spot-ids) ids)
           version (talk/next-version (:session spar))
-          path (if (= :document file) (:path (:session spar)) file)
-          r (-> r
-                (effect [:edit path edits])
-                (with-written-text path text)
-                (change-session assoc-in [:seen file] text)
-                (add :changes {:change/path file :change/version version :change/by ids :change/edits edits}))]
+          r (with-edits r file before edits ids)]
       (cond-> (reduce #(add %1 :decisions (talk/decision %2 :accepted version)) r ids)
-        (seq ids)     (note :accepted {:ids ids})
+        (seq accepted)  (note :accepted {:ids accepted})
+        (seq dismissed) (note :dismissed {:ids dismissed})
         (seq skipped) (note :skipped {:ids skipped})))
     (note r :closed {:path (if (= :document file) (:path (:session spar)) file) :for :accept})))
 
@@ -1100,12 +1160,30 @@
       (seq edits)  (note :rejected {:ids (vec edits)})
       (seq points) (note :dismissed {:ids (vec points)}))))
 
+(defn- talk-about
+  "Returns the result `r` with the blind spot `id` taken into the talk.
+  It is answered, and the developer's message asks about it. Any other id gets a note."
+  [{spar :spar :as r} id]
+  (let [a (:session spar)
+        s (talk/suggestion a id)
+        why (cond
+              (nil? s)                                   {:id id :reason :unknown}
+              (not (talk/blind-spot? s))                 {:id id :reason :not-blind-spot}
+              :else (why-not id (talk/suggestion-status a s) (:suggestion/op s) :rejected))]
+    (if why
+      (note r :not-answered why)
+      (-> r
+          (add :decisions (talk/decision id :rejected (talk/version a)))
+          (say (str "Let's talk about the blind spot " (:suggestion/why s) ". "
+                    (:suggestion/point s)))))))
+
 (defn- answer-ids
   "The ids that the answer `meaning` names, given the session `a`, or the kind of a note.
   The note says why there are none to answer."
   [a {:keys [ids which]}]
   (case which
     :latest  (if-let [call (talk/latest-points a)] (talk/points-of a (:call/id call)) :no-review)
+    :blind-spots (or (not-empty (mapv :suggestion/id (talk/open-blind-spots a))) :no-blind-spots)
     :stale   (let [stale (for [s (:suggestions a)
                                :when (= :stale (:status (talk/suggestion-status a s)))]
                            (:suggestion/id s))]
@@ -1115,18 +1193,22 @@
 
 (defn- answered
   "What the answer `meaning` does in the session `a`, as data.
-  `meaning` is `{:answer :ids}` or `{:answer :which}`. It returns `{:note kind}` when it
+  `meaning` is `{:answer :ids}` or `{:answer :which}`, with `:only` `:blind-spots` when
+  only blind spots may take it. It returns `{:note kind}` when it
   names no suggestion, or else `{:refused :rejected :edits :runs}`, each a vector: the
   `:not-answered` notes of the ids that cannot take it, the ids it rejects, the edits it
   accepts, each `{:suggestion :range}`, and the experiments it accepts."
-  [a {:keys [answer] :as meaning}]
+  [a {:keys [answer only] :as meaning}]
   (let [ids (answer-ids a meaning)]
     (if (keyword? ids)
       {:note ids}
       (let [checked (for [id ids
                           :let [sugg (talk/suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
-                      {:id id :suggestion sugg :status st :why (why-not id st (:suggestion/op sugg) answer)})
+                      {:id id :suggestion sugg :status st
+                       :why (if (and sugg only (not (talk/blind-spot? sugg)))
+                              {:id id :reason :not-blind-spot}
+                              (why-not id st (:suggestion/op sugg) answer))})
             ok (remove :why checked)
             accepted (if (= :accepted answer) ok [])
             {runs true edits false} (group-by #(= :run (:suggestion/op (:suggestion %))) accepted)]
@@ -1192,6 +1274,7 @@
                    (review-changes r (:lens meaning))
                    (review-code r (:scope meaning) (:lens meaning))))
       :advice  (advice r (:id meaning))
+      :talk-about (talk-about r (:id meaning))
       :send    (send-result r)
       :principles (note r :principles {:stage (assistants/stage (:kind a))})
       :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]

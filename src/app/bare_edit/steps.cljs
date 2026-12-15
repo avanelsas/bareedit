@@ -470,6 +470,7 @@
     {:id :spar/suggest-next-step    :group :explore :label "Suggest next step"}
     {:id :spar/review-changes       :group :explore :label "Review changes"}
     {:id :spar/review-document      :group :explore :label "Review whole document"}
+    {:id :spar/find-blind-spots     :group :explore :label "Find blind spots"}
     {:id :spar/show-principles      :group :explore :label "Show the design principles"}
     {:id :spar/exit                 :group :explore :label assistants/exit-title}
     {:id :open-settings             :group :settings :label "Open settings"}

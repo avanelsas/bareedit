@@ -2,6 +2,7 @@
   "Tests building the requests to the model from the recipes and the parts of a call."
   (:require [bare-edit.spar.anthropic :as anthropic]
             [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.blind-spots :as blind-spots]
             [bare-edit.spar.config :as spar-config]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
@@ -81,7 +82,7 @@
     (testing "the reply's schema names the template's headings, with every reference filled in"
       (let [schema (get-in body [:output_config :format :schema])]
         (is (= "json_schema" (get-in body [:output_config :format :type])))
-        (is (= (documents/headings :exploration)
+        (is (= (documents/required-headings :exploration)
                (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum])))
         (is (not (str/includes? (pr-str schema) ":ref/")))))
     (testing "the system prompt has the sections, and both cache marks keep an hour"
@@ -179,7 +180,7 @@
   (let [{:keys [body]} (build :spec :talk talk-parts entry data)
         schema (get-in body [:output_config :format :schema])]
     (testing "a spec's suggestion can name only a spec's sections"
-      (is (= (documents/headings :spec)
+      (is (= (documents/required-headings :spec)
              (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum]))))
     (testing "its prompt is the spec's, with the spec's sections and their questions"
       (is (str/includes? (get-in body [:system 0 :text]) "write a spec"))
@@ -325,7 +326,7 @@
       (is (str/includes? (get-in talk [:body :system 0 :text]) (plan/step-text plan/example-step)))
       (is (not (str/includes? (get-in talk [:body :system 0 :text]) "{{"))))
     (testing "a suggestion can name only a plan's sections, and a review only its checks"
-      (is (= (documents/headings :plan)
+      (is (= (documents/required-headings :plan)
              (get-in talk [:body :output_config :format :schema :properties :suggestion :anyOf 0 :properties :section :enum])))
       (is (= (documents/checks :plan)
              (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
@@ -420,3 +421,21 @@
       (is (= (fixture "exit-check-next")
              (body-text :exit-check {:talk (vec (talk/earlier-turns session {:prompt :exit-check :from 1 :provider "anthropic" :model "claude-opus-5-5"} identity))
                                      :document "# Exploration\n" :pending []}))))))
+
+(deftest a-blind-spots-call
+  (doseq [assistant [:exploration :spec :plan]
+          :let [stage (assistants/stage assistant)
+                built (build assistant :blind-spots {:read {:files []} :files [] :document "# Doc\n"
+                                                     :blind-spots-ask {:count 2 :known ["Undo" "Edges"]}}
+                             entry data)
+                system (get-in built [:body :system 0 :text])
+                item (get-in built [:body :output_config :format :schema :properties :blind-spots :items])]]
+    (testing (str assistant ": the prompt lists the stage's areas, with no marker left")
+      (is (str/includes? system (blind-spots/areas-text stage)))
+      (is (not (str/includes? system "{{"))))
+    (testing (str assistant ": a blind spot names one of the stage's areas")
+      (is (= (blind-spots/names stage) (get-in item [:properties :area :enum]))))
+    (testing (str assistant ": the message asks for the count, and names what is known")
+      (is (= "Name at most 2 blind spots. Known already, do not name: Undo, Edges." (last (texts-of built))))
+      (is (= "Name at most 3 blind spots. Known already, do not name: none."
+             (request/part-text (:parts data) :blind-spots-ask {:count 3 :known []}))))))

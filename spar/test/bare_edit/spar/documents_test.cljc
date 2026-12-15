@@ -72,7 +72,8 @@
                                           "## Glossary\n\nnot needed.\n")))))
   (testing "a new document has every section, each empty"
     (is (every? #(= :empty (:section/state %)) (documents/progress :plan (documents/markdown :plan))))
-    (is (= (documents/headings :plan) (map :section/heading (documents/progress :plan (documents/markdown :plan))))))
+    (is (= (documents/required-headings :plan)
+           (map :section/heading (documents/progress :plan (documents/markdown :plan))))))
   (testing "a section that holds only its subheadings is empty, and one with an item under them is not"
     (let [md (documents/markdown :plan)
           ingredients (fn [text] (:section/state (first (filter #(= "Ingredients" (:section/heading %))

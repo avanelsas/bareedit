@@ -3,6 +3,7 @@
   The recipes, the reply schemas, the wording of each part and the system prompts are data
   in `spar/resources/spar/`, so a new kind of call is a new recipe, not new code."
   (:require [bare-edit.spar.assistants :as assistants]
+            [bare-edit.spar.blind-spots :as blind-spots]
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.plan :as plan]
@@ -52,10 +53,11 @@
   [schemas schema-name {:keys [kind stage lens] :as call}]
   (walk/prewalk (fn [x]
                   (cond
-                    (= x :ref/headings) (documents/headings kind)
+                    (= x :ref/headings) (documents/required-headings kind)
                     (= x :ref/checks) (documents/checks kind)
                     (= x :ref/labels) (principles/labels stage)
                     (= x :ref/principles) (principles/names)
+                    (= x :ref/areas) (blind-spots/names stage)
                     (= x :ref/whys) (lenses/names lens)
                     (and (keyword? x) (= "ref" (namespace x))) (schema schemas (keyword (name x)) call)
                     :else x))
@@ -80,6 +82,7 @@
       (str/replace "{{NOT-NEEDED}}" documents/not-needed)
       (str/replace "{{FIRST-WORDS}}" (str (documents/first-words kind)))
       (str/replace "{{PRACTICES}}" (principles/practices-text stage))
+      (str/replace "{{AREAS}}" (blind-spots/areas-text stage))
       (str/replace "{{LEVELS}}" (threads/levels-text))
       (str/replace "{{STEP}}" (plan/step-text plan/example-step))
       (str/replace "{{STATUSES}}" (plan/statuses-text))
@@ -124,6 +127,7 @@
                          (str/join "\n\n" (map #(fill (:file wording) %) v)))
         :evaluations   (when (seq v)
                          (str/join "\n\n" (map #(fill (:evaluation wording) (evaluation-values %)) v)))
+        :blind-spots-ask (fill template (update v :known #(if (seq %) (str/join ", " %) (:no-known wording))))
         :pending (fill template {:pending (if (seq v)
                                             (str/join "\n" (map #(fill (:pending-item wording)
                                                                        (update % :op name))

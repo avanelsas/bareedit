@@ -187,3 +187,14 @@
     (is (= "ac" (anchors/apply-edits "abc" [[1 2 ""]]))))
   (testing "no edits leave the text"
     (is (= "abc" (anchors/apply-edits "abc" [])))))
+
+(deftest additions-at-one-empty-place-do-not-conflict
+  (let [add (fn [id at] {:suggestion/id id :suggestion/op :add :suggestion/at at})
+        replace (fn [id at] {:suggestion/id id :suggestion/op :replace :suggestion/at at})]
+    (testing "two additions at the same empty place go in one after the other"
+      (is (= :pending (:status (anchors/status-at (add 2 [5 5]) nil {:range [5 5]} [(add 1 [5 5])])))))
+    (testing "an addition after the same text, or a replacement there, still conflicts"
+      (is (= {:status :conflicting :with 1}
+             (anchors/status-at (add 2 [3 5]) nil {:range [3 5]} [(add 1 [3 5])])))
+      (is (= {:status :conflicting :with 1}
+             (anchors/status-at (replace 2 [3 5]) nil {:range [3 5]} [(replace 1 [3 5])]))))))

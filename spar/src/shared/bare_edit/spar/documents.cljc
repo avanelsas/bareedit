@@ -139,13 +139,27 @@
    "Each step can be built and checked in a session"
    "Every ingredient is used by a step"])
 
+(def blind-spots-heading
+  "The heading of the section that lists the blind spots the developer dismissed."
+  "Blind spots")
+
+(def ^:private blind-spots-section
+  "The section every kind of document ends with, which only Find blind spots adds to.
+  It is `:optional?`: a document without it is still of its kind."
+  {:heading   blind-spots-heading
+   :holds     (str "The blind spots the developer dismissed, one line each, such as "
+                   "\"- Concurrency: dismissed\". Only Find blind spots adds to it, so leave it as it is.")
+   :asks      []
+   :optional? true})
+
 (def kinds
   "The kinds of document, by kind. Each is a map of:
   
   - `:title`, the level-one heading of a new document
   - `:a-noun`, how a sentence names a document of the kind, with its article
   - `:default-path`, the path the question for a new document starts with
-  - `:template`, its sections in order, each `{:heading :holds :asks}`
+  - `:template`, its sections in order, each `{:heading :holds :asks}`, the last one the
+    optional Blind spots
   - `:checks`, its readiness checks in order, each a sentence
   - `:starts-from`, for a kind whose new document may start from another kind's, that kind
   - `:first-words`, for such a kind, the developer's words that open the talk on a new
@@ -153,18 +167,18 @@
   {:exploration {:title        "Exploration"
                  :a-noun       "an exploration"
                  :default-path "docs/exploration.md"
-                 :template     exploration-template
+                 :template     (conj exploration-template blind-spots-section)
                  :checks       exploration-checks}
    :spec        {:title        "Spec"
                  :a-noun       "a spec"
                  :default-path "docs/spec.md"
-                 :template     spec-template
+                 :template     (conj spec-template blind-spots-section)
                  :checks       spec-checks
                  :starts-from  :exploration}
    :plan        {:title        "Plan"
                  :a-noun       "a plan"
                  :default-path "docs/plan.md"
-                 :template     plan-template
+                 :template     (conj plan-template blind-spots-section)
                  :checks       plan-checks
                  :starts-from  :spec
                  :first-words  "What are the building blocks?"}})
@@ -181,11 +195,6 @@
   [path]
   (str path " is no longer open, so it was not continued."))
 
-(defn of-kind?
-  "Whether the Markdown text `text` has every section of the kind `kind`, judged by its headings."
-  [kind text]
-  (every? #(anchors/section-range (str text) %) (map :heading (get-in kinds [kind :template]))))
-
 (defn template
   "The sections of a document of the kind `kind`, in order."
   [kind]
@@ -195,6 +204,19 @@
   "The section headings of a document of the kind `kind`, in order."
   [kind]
   (mapv :heading (template kind)))
+
+(defn required-headings
+  "The headings of the sections every document of the kind `kind` has, in order.
+  An `:optional?` section is left out. They are what a model's edit may name, since only
+  BareSpar writes an optional section."
+  [kind]
+  (mapv :heading (remove :optional? (template kind))))
+
+(defn of-kind?
+  "Whether the Markdown text `text` has every section of the kind `kind`, judged by its headings.
+  An `:optional?` section may be missing."
+  [kind text]
+  (every? #(anchors/section-range (str text) %) (required-headings kind)))
 
 (defn markdown
   "The text of a new document of the kind `kind`.
@@ -257,10 +279,10 @@
 (defn progress
   "The state of each section of the kind `kind` in the Markdown text `text`, in order.
   Each is `{:section/heading :section/state}`, the state `:empty`, `:not-needed` or
-  `:filled`. A section `text` does not have is left out."
+  `:filled`. A section `text` does not have is left out, and so is an `:optional?` one."
   [kind text]
   (let [text (str text)]
-    (vec (for [heading (headings kind)
+    (vec (for [heading (required-headings kind)
                :let [at (anchors/section-range text heading)]
                :when at]
            {:section/heading heading :section/state (section-state (apply subs text at))}))))
