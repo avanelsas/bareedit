@@ -233,8 +233,7 @@
   (let [a (:session spar)
         id (next-call spar)
         provider (provider-now spar)
-        limit (:talk-limit provider)
-        from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a limit id) id)
+        from (if (get-in talk/roles [recipe :sends-talk?]) (talk/next-from a provider id) id)
         document (session/text-in a (:open v) :document)
         files (talk/files-now (:reads a))]
     (-> r

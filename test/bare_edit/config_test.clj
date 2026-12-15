@@ -86,7 +86,7 @@
 (def ^:private anthropic
   "The default provider entry, as a call carries it."
   {:name "anthropic" :adapter :anthropic :url "https://api.anthropic.com/v1/messages"
-   :max-output 64000 :talk-limit 100000 :diff-limit 0.5 :model "claude-opus-5-5" :key-env "ANTHROPIC_API_KEY"
+   :max-output 64000 :talk-limit 100000 :talk-drop 0.5 :diff-limit 0.5 :model "claude-opus-5-5" :key-env "ANTHROPIC_API_KEY"
    :options {:effort "high" :cache-ttl "1h"}
    :by-role {:talk {:options {:effort "medium"}}
              :skeleton {:model "claude-sonnet-5-5" :options {:effort "medium"}}
@@ -116,7 +116,7 @@
     (testing "the provider names the entry in use, and an entry sets its own address and talk limit"
       (is (= "local" (:provider spar)))
       (is (= {:name "local" :adapter :anthropic :model "m" :url "http://localhost:8080/v1/messages"
-              :max-output 64000 :talk-limit 30000 :diff-limit 0.5}
+              :max-output 64000 :talk-limit 30000 :talk-drop 0.5 :diff-limit 0.5}
              (get-in spar [:providers "local"]))))
     (testing "an entry of a default's name is laid over it: options and prices by model are added"
       (is (= {:effort "medium" :cache-ttl "1h"} (get-in spar [:providers "anthropic" :options])))
@@ -189,6 +189,12 @@
       (is (= anthropic (get-in spar [:providers "anthropic"])))
       (is (= [[:unknown-key [:spar :model]]] (map (juxt :problem :path) problems))))))
 
+(deftest the-share-a-cut-drops
+  (testing "it is a share above 0 and below 1"
+    (doseq [[v ok?] [[0.5 true] [0.25 true] [0 false] [1 false] ["half" false]]]
+      (let [{:keys [problems]} (config/check (str "{:spar {:providers {\"anthropic\" {:talk-drop " (pr-str v) "}}}}"))]
+        (is (= ok? (empty? problems)) (pr-str v))))))
+
 (deftest wrong-values-fall-back
   (testing "an entry's options and prices are checked by the rules of its adapter"
     (let [{:keys [problems]}
@@ -213,7 +219,7 @@
                              " \"own\" {:adapter :openai-compatible :model \"m\" :url \"http://localhost:8000/v1/chat/completions\"}}}}"))]
       (is (= [[:incomplete [:spar :providers "vllm"]]] (map (juxt :problem :path) problems)))
       (is (= {:name "local" :adapter :ollama :model "qwen3" :url "http://localhost:11434/v1/chat/completions"
-              :max-output 16384 :talk-limit 30000 :diff-limit 0.5}
+              :max-output 16384 :talk-limit 30000 :talk-drop 0.5 :diff-limit 0.5}
              (get-in spar [:providers "local"])))
       (is (= "http://localhost:8000/v1/chat/completions" (get-in spar [:providers "own" :url])))))
   (testing "a provider that names no entry falls back to the default one"

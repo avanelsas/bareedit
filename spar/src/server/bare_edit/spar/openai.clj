@@ -70,6 +70,7 @@
    :done             "[DONE]"
    :max-output       16384
    :talk-limit       100000
+   :talk-drop        0.5
    :diff-limit       0.5
    :usage-kinds      #{:input :cache-read :output}
    :field/max-output "max_tokens"

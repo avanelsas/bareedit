@@ -110,6 +110,7 @@
    :done                     nil
    :max-output               64000
    :talk-limit               100000
+   :talk-drop                0.5
    :diff-limit               0.5
    :usage-kinds              #{:input :cache-read :cache-write :cache-write-1h :output}
    :field/max-output         "max_tokens"
