@@ -1,0 +1,102 @@
+;; BareEdit settings, for every project.
+;; Save to apply. A wrong value is ignored and named in a warning.
+;;
+;; The lines below that start with ;; show the values of the preset "default".
+;; Remove the ;; to change one. A colour you set stays when you change
+;; the preset, so set only the ones you want to differ.
+{:theme
+ {;; One of: "aurora" "default" "forest" "mono-ai" "neo-brutalist"
+  ;;         "ocean" "sunset" "warm-mineral"
+  :preset "default"
+
+  ;; The size of the interface, in pixels, from 12 to 24. Without it, the
+  ;; browser's default, normally 16. Code keeps its own :font-size.
+  ;; :ui-font-size 16
+
+  ;; The column of the guide line in the editor, from 40 to 200, or false for none.
+  ;; :ruler 80
+
+  ;; The font of the editor and the results.
+  ;; :font-family "ui-monospace,'SF Mono',monospace"
+  ;; :font-size   16
+
+  ;; The colours of code, for light and dark mode.
+  ;; :syntax {:light {:comment  "#6a737d"
+  ;;                  :keyword  "#cf222e"
+  ;;                  :string   "#0a7d33"
+  ;;                  :constant "#0550ae"
+  ;;                  :function "#8250df"
+  ;;                  :type     "#953800"
+  ;;                  :tag      "#0e7490"}
+  ;;          :dark  {:comment  "#8b949e"
+  ;;                  :keyword  "#ff7b72"
+  ;;                  :string   "#7ee787"
+  ;;                  :constant "#79c0ff"
+  ;;                  :function "#d2a8ff"
+  ;;                  :type     "#ffa657"
+  ;;                  :tag      "#56d4dd"}}
+  }
+
+ ;; In a git repository, the file list leaves out what .gitignore ignores. Name an
+ ;; ignored folder under :show to list its files anyway, such as "drafts", which
+ ;; matches wherever it is, or "./drafts", which matches only at the root.
+ ;; :files {:show []}
+
+ ;; BareSpar, BareEdit's sparring partner: the assistants for explorations, specs,
+ ;; plans and code. Its calls go to the entry of the providers that :provider names,
+ ;; so changing it switches the model. Each entry names its :adapter, the way its API
+ ;; is spoken to, and its :model. The adapter :anthropic is supported. Those for the
+ ;; Chat Completions API are experimental: :openai, :openrouter, :ollama
+ ;; and :lm-studio, and also :openai-compatible, which needs its own :url. The key is
+ ;; read from the environment variable that :key-env names, never from this file, and
+ ;; an entry without :key-env sends no key. An entry may also set :url, :max-output,
+ ;; the :talk-limit, the input tokens the chat may send before its oldest turns are
+ ;; left out, the :talk-drop, the share of them left out at once, and the
+ ;; largest change to a document or file, as a share of its text, that the chat
+ ;; sends as the changes, the :diff-limit, where 0 always sends the whole text. Each
+ ;; is over its adapter's own. The options of :anthropic
+ ;; are :effort, one of low, medium, high, xhigh or max, :cache-ttl, "5m" or "1h",
+ ;; and :fallbacks, false for a model with no fallback on refusal, such as Haiku.
+ ;; The others take :reasoning_effort and :temperature. The prices are dollars per
+ ;; million tokens, by model, for the cost line, and the ones you set are added to
+ ;; these. The files in :never-send are never sent to the model: each is a pattern
+ ;; matched against a file's name, where * stands for any characters.
+ ;; Cost and quality. Each kind of call has its own model and effort. In an entry, :by-role
+ ;; sets a :model and :options for a role in every assistant: the chat :talk, the reviews :review
+ ;; and :review-changes, :exit-check, the spec's :skeleton, :blind-spots, or :what-next,
+ ;; such as {:talk {:options {:effort "low"}}}. Then :by-assistant sets them for one
+ ;; assistant's role, such as {:coding {:talk {:model "claude-opus-5-5"}}}. The most
+ ;; specific wins: :by-assistant over :by-role, and :by-role over the entry. The defaults
+ ;; are what held up best for their cost in tests:
+ ;;   The exploration, spec and plan chats: claude-opus-5-5 at medium effort. At low
+ ;;     effort they cost about half, and the replies held in a test. On Sonnet they cost
+ ;;     about a third, but missed tensions and judged where they should only ask, so Opus
+ ;;     is advised.
+ ;;   The coding chat: claude-sonnet-5-5 at medium effort. On Opus it costs about three
+ ;;     times as much, and its replies were no better in a test. Low effort saves nothing
+ ;;     here, since its replies are short.
+ ;;   The reviews: claude-opus-5-5 at high effort. On Sonnet they cost about half and came
+ ;;     close in a test. Haiku is not advised: its reviews were long and weak.
+ ;;   The exit check: claude-sonnet-5-5 at low effort. On Opus it costs about twice as
+ ;;     much, with points no better in a test. Haiku held up, at a twentieth of the cost.
+ ;;   The spec's skeleton: claude-sonnet-5-5 at medium effort. On Opus it costs about
+ ;;     twice as much, no better in a test. Haiku added what the exploration did not say.
+ ;;   What next: claude-sonnet-5-5 at medium effort. On Opus it costs about twice as much,
+ ;;     no better in a test. Haiku held up, at a tenth of the cost.
+ ;;   The blind spots: claude-sonnet-5-5 at high effort. On Opus they cost about twice as
+ ;;     much, no better in a test. Haiku held up, at a tenth of the cost.
+ ;; Each reply shows the model and options that answered, and the cost line adds them up.
+ ;; A long chat costs more with each message until it reaches its :talk-limit, and then
+ ;; leaves out the share :talk-drop of its oldest turns. The cache keeps a chat for an
+ ;; hour, so a pause between messages costs nothing extra. Set :cache-ttl to "5m" only
+ ;; when you answer within minutes.
+ ;; :spar {:provider   "anthropic"
+ ;;        :providers  {"anthropic" {:adapter      :anthropic
+ ;;                                  :model        "claude-opus-5-5"
+ ;;                                  :key-env      "ANTHROPIC_API_KEY"
+ ;;                                  :options      {:effort "high", :cache-ttl "1h"}
+ ;;                                  :by-role      {:talk {:options {:effort "medium"}}, :skeleton {:model "claude-sonnet-5-5", :options {:effort "medium"}}, :what-next {:model "claude-sonnet-5-5", :options {:effort "medium"}}, :exit-check {:model "claude-sonnet-5-5", :options {:effort "low"}}, :blind-spots {:model "claude-sonnet-5-5"}}
+ ;;                                  :by-assistant {:coding {:talk {:model "claude-sonnet-5-5"}}}
+ ;;                                  :prices       {"claude-opus-5-5" {:input 4, :output 20, :cache-read 0.2, :cache-write 5, :cache-write-1h 8}, "claude-sonnet-5-5" {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5, :cache-write-1h 4}, "claude-haiku-5-5" {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125, :cache-write-1h 0.2}}}}
+ ;;        :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*" "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore" ".netrc" ".npmrc" ".pgpass" "*.kdbx"]}
+}

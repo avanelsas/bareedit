@@ -258,6 +258,20 @@
       (is (< (Math/abs (- (/ (* 3 304) 1e6) (:dollars (talk/spent own)))) 1e-12))
       (is (false? (:partial? (talk/spent own)))))))
 
+(deftest an-assistant-of-its-own-model-is-priced-as-that-model
+  (let [own (fn [kind]
+              (-> session
+                  (assoc :kind kind)
+                  (update :calls (fn [cs] (mapv #(-> %
+                                                     (assoc-in [:call/provider :by-assistant :coding (:call/recipe %) :model] "small")
+                                                     (assoc-in [:call/provider :prices "small"] {:input 1.0 :output 1.0}))
+                                                cs)))
+                  (update :replies (fn [rs] (mapv #(assoc % :reply/model "small-2026-12-01" :reply/usage {:input 4 :output 300}) rs)))))]
+    (testing "a coding session's replies are priced as the coding assistant's model, a dated snapshot of it too"
+      (is (< (Math/abs (- (/ (* 3 304) 1e6) (:dollars (talk/spent (own :coding))))) 1e-12)))
+    (testing "the same calls in another assistant's session went to the entry's model, so the snapshot has no price"
+      (is (nil? (talk/spent (own :exploration)))))))
+
 (deftest exit
   (testing "with a suggestion pending, the exit asks, and counts the new ones"
     (let [checked (-> session

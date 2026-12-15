@@ -9,6 +9,9 @@
   cljs-test {:doc "Run the shared tests under ClojureScript (Node)"
              :task (do (shell "npx shadow-cljs compile test")
                        (shell "node out/test.js"))}
+  default-config {:doc "Write docs/default-config.edn, the text of a new settings file, and run the shared tests"
+                  :task (do (shell "npx shadow-cljs compile test")
+                            (shell {:extra-env {"WRITE_DEFAULT_CONFIG" "1"}} "node out/test.js"))}
   build {:doc "Build the browser bundle into resources/public/js"
          :task (shell "npx shadow-cljs release app")}
   jar {:doc "Build the jar for Clojars into target, with the version of the tag on HEAD"

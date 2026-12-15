@@ -80,7 +80,7 @@ How to use them, what you can type and what is sent are in [docs/usage.md](docs/
 
 ## Settings
 
-Run **Open settings** from the command palette. It opens `~/.config/bareedit/config.edn`, which lists every setting with its default as a comment. Saving applies it at once. What each setting does is in [docs/usage.md](docs/usage.md#settings).
+Run **Open settings** from the command palette. It opens `~/.config/bareedit/config.edn`, which lists every setting with its default as a comment. Saving applies it at once. A file you already have keeps its text; [docs/default-config.edn](docs/default-config.edn) holds the text of a new one, to copy from. What each setting does is in [docs/usage.md](docs/usage.md#settings).
 
 ## Development
 

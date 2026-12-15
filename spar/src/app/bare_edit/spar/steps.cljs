@@ -202,12 +202,14 @@
     (get providers provider)))
 
 (defn- request-of
-  "What a new request of the role `role` sends of the past, for the rule on provider data.
-  `from` is its cut and `provider` the entry it goes to. Its `:prompt` is `role`, which
-  names the system prompt, and its `:model` the one `provider` has for `role`, see
-  [[bare-edit.spar.protocol/for-role]]. See [[bare-edit.spar.talk/earlier-turns]]."
-  [role from provider]
-  {:prompt role :from from :provider (:name provider) :model (:model (sp/for-role provider role))})
+  "What a new request of the assistant `assistant` in the role `role` sends of the past.
+  It is for the rule on provider data. `from` is its cut and `provider` the entry it goes
+  to. Its `:prompt` is `role`, which names the system prompt, and its `:model` the one
+  `provider` has for them, see [[bare-edit.spar.protocol/for-role]]. See
+  [[bare-edit.spar.talk/earlier-turns]]."
+  [assistant role from provider]
+  {:prompt role :from from :provider (:name provider)
+   :model (:model (sp/for-role provider assistant role))})
 
 (defn- cannot-call
   "Why no call can be sent now, as `[kind values]` of a note, or `nil`.
@@ -249,7 +251,7 @@
   "The parts of a talk call that says `text`, from what [[call-model]] gives.
   `:pace` is [[bare-edit.spar.talk/pace]]."
   [text {:keys [a from document files provider]}]
-  {:talk     (vec (talk/earlier-turns a (request-of :talk from provider) identity))
+  {:talk     (vec (talk/earlier-turns a (request-of (:kind a) :talk from provider) identity))
    :result   (talk/last-result a)
    :pace     (talk/pace a)
    :text     text
@@ -353,7 +355,7 @@
   [v text scope {:keys [a from files provider]}]
   (let [thread (threads/current a)
         level (threads/level-info (threads/current-level a))]
-    (merge {:talk        (vec (talk/earlier-turns a (request-of :talk from provider) identity))
+    (merge {:talk        (vec (talk/earlier-turns a (request-of (:kind a) :talk from provider) identity))
             :result      (talk/last-result a)
             :text        text
             :level       (:title level)
@@ -811,7 +813,7 @@
           :else
           (call-model r :exit-check
                       (fn [{:keys [a from document provider]}]
-                        {:talk     (vec (talk/earlier-turns a (request-of :exit-check from provider) identity))
+                        {:talk     (vec (talk/earlier-turns a (request-of (:kind a) :exit-check from provider) identity))
                          :document document
                          :pending  (pending-part a)})
                       nil))))))
