@@ -66,14 +66,6 @@
                     :else x))
                 (get schemas schema-name)))
 
-(defn schema-name
-  "The name of the reply schema for a call of `recipe` with `parts`.
-  It is the recipe's `:schema`, unless its `:schema-by` names another for the value of a
-  part, as `{:part :level :schemas {\"Code\" :coding-code-reply}}`."
-  [recipe parts]
-  (let [{:keys [part schemas]} (:schema-by recipe)]
-    (or (get schemas (get parts part)) (:schema recipe))))
-
 (defn system-prompt
   "The system prompt `text` for the call `call`, its markers filled in.
   `call` is as for [[schema]]. Each marker, such as `{{SECTIONS}}` or `{{ASKS}}`, becomes
@@ -258,5 +250,5 @@
                    :turns    (cond-> (as-sent wording (:diff-limit provider)
                                               (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest))
                                (get-in talk/roles [role :cache-turns?]) cache-marked)
-                   :schema   (schema schemas (schema-name recipe parts) call)
+                   :schema   (schema schemas (:schema recipe) call)
                    :provider (sp/for-role provider role)}}))))

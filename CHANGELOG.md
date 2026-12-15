@@ -35,6 +35,9 @@ the command's options and the keys may still change.
 
 ### Changed
 
+- **A coding chat costs less when it moves into Code and back.** Its replies have one shape
+  at every level, so the API keeps its cache. An edit a reply gives below Code is refused
+  with a note, and its code is not shown.
 - **A chat costs fewer tokens.** The earlier messages of a chat are sent as they were,
   so the API reads them from its cache. A document or file the model has already seen is
   sent as the same as its last copy, or as the changes to it when they are small. The new
@@ -52,6 +55,8 @@ the command's options and the keys may still change.
 
 ### Fixed
 
+- **A refused experiment is noted once.** An experiment refused below Code was noted twice,
+  as it arrived and again when the reply ended.
 - **What next checks a step as the plan now writes it**: its name and its check, and the
   spec's Acceptance statements it makes true. It still asked for what a step delivers and
   which statements it covers, which a step no longer lists.

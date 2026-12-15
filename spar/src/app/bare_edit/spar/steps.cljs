@@ -830,28 +830,30 @@
   "Returns the result `r` with `value`, an edit that the call `call` suggests.
   `value` is `{:op :section :find :text :principle :path}`, and a point's has `:why` and
   `:point`. It is placed against what the call sent. One that cannot be placed is kept
-  without `:suggestion/at`, and a note says why."
+  without `:suggestion/at`, and a note says why. An edit from a coding call below Code is
+  refused with a note, so its code is never shown."
   [{spar :spar :as r} call value]
-  (let [code (:call/code call)
-        path (when code (or (:path value) (first (keys code))))
-        text (get code path)
-        given (into {} (remove (comp nil? val)) (select-keys value (keys suggested-keys)))
-        sugg (assoc (set/rename-keys given suggested-keys)
-                    :suggestion/id (talk/next-suggestion-id (:session spar))
-                    :suggestion/call (:call/id call)
-                    :suggestion/source (get-in talk/roles [(:call/recipe call) :source])
-                    :suggestion/op (keyword (:op value))
-                    :suggestion/path (if code path :document)
-                    :suggestion/version (:call/version call))
-        placed (cond
-                 (and (nil? code) (:call/document call)) (anchors/place (:call/document call) sugg)
-                 (some-> (:call/level call) (not= :code)) {:problem {:reason :not-at-code :count 0}}
-                 (nil? text)  {:problem {:reason :no-file :count 0}}
-                 :else        (anchors/place-in text (or (:call/range call) [0 (count text)]) sugg))]
-    (cond-> (add r :suggestions (assoc sugg :suggestion/at (:at placed)))
-      (:problem placed) (note :unplaced (merge (select-keys value [:section :find])
-                                                        (when code {:path path})
-                                                        (:problem placed))))))
+  (if (some-> (:call/level call) (not= :code))
+    (note r :edit-below-code {:level (:call/level call)})
+    (let [code (:call/code call)
+          path (when code (or (:path value) (first (keys code))))
+          text (get code path)
+          given (into {} (remove (comp nil? val)) (select-keys value (keys suggested-keys)))
+          sugg (assoc (set/rename-keys given suggested-keys)
+                      :suggestion/id (talk/next-suggestion-id (:session spar))
+                      :suggestion/call (:call/id call)
+                      :suggestion/source (get-in talk/roles [(:call/recipe call) :source])
+                      :suggestion/op (keyword (:op value))
+                      :suggestion/path (if code path :document)
+                      :suggestion/version (:call/version call))
+          placed (cond
+                   (and (nil? code) (:call/document call)) (anchors/place (:call/document call) sugg)
+                   (nil? text)  {:problem {:reason :no-file :count 0}}
+                   :else        (anchors/place-in text (or (:call/range call) [0 (count text)]) sugg))]
+      (cond-> (add r :suggestions (assoc sugg :suggestion/at (:at placed)))
+        (:problem placed) (note :unplaced (merge (select-keys value [:section :find])
+                                                 (when code {:path path})
+                                                 (:problem placed)))))))
 
 (def ^:private defining
   "The heads of the forms that define something, which an experiment below Code may not hold."
@@ -928,9 +930,10 @@
   (on-call r event #(scratch! %1 %2 assoc :follows? true)))
 
 (defmethod on-event :spar/suggestion [r event]
-  (on-call r event #(if (contains? (:suggestion event) :code)
-                      (add-experiment %1 %2 (:suggestion event))
-                      (add-suggestion %1 %2 (:suggestion event)))))
+  (on-call r event #(-> (if (contains? (:suggestion event) :code)
+                          (add-experiment %1 %2 (:suggestion event))
+                          (add-suggestion %1 %2 (:suggestion event)))
+                        (scratch! %2 assoc :suggested? true))))
 
 (defn- add-point
   "Returns the result `r` with `point`, a suggestion of the call `call`.
@@ -958,9 +961,9 @@
 
 (defmethod completed :talk [r call value _stopped?]
   (let [id (:call/id call)
-        proposed (or (:suggestion value) (:experiment value))
+        proposed (:suggestion value)
         r (cond-> r
-            (and proposed (empty? (talk/move-suggestions (:session (:spar r)) id)))
+            (and proposed (not (get-in r [:spar :session :scratch id :suggested?])))
             (#(if (contains? proposed :code)
                 (add-experiment % call proposed)
                 (add-suggestion % call proposed))))
