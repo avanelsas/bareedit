@@ -182,6 +182,15 @@
     (or (and (< a d) (< c b))
         (= a b c d))))
 
+(defn- clash?
+  "Whether the placed edits `s1` and `s2` cannot both be accepted as they are.
+  They clash where they overlap, except two additions at the same empty place, which go
+  in one after the other."
+  [s1 s2]
+  (let [[a b :as r1] (:suggestion/at s1)]
+    (and (overlap? r1 (:suggestion/at s2))
+         (not (and (= a b) (= :add (:suggestion/op s1) (:suggestion/op s2)))))))
+
 (defn status-at
   "What the suggestion `s` is now, as [[status]] says, from `now`, what [[anchor-now]] gives.
   `now` is not needed with a `decision`. `earlier` are the suggestions its call made before
@@ -190,7 +199,7 @@
   (let [at :suggestion/at
         edit? #(not= :point (:suggestion/op %))
         clash (when (and (at s) (edit? s))
-                (first (filter #(and (at %) (edit? %) (overlap? (at %) (at s))) earlier)))]
+                (first (filter #(and (at %) (edit? %) (clash? % s)) earlier)))]
     (cond
       decision        {:status (:decision/answer decision)}
       (:unplaced now) {:status :unplaced}

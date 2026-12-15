@@ -1,11 +1,12 @@
 ;; The shape of each reply, as JSON schema written in EDN.
 ;; :ref/edit, :ref/point, :ref/code-edit and :ref/experiment stand for the shapes of the same
 ;; name below. :ref/headings
-;; stands for the section headings of the template of the call's kind of document, and
+;; stands for the section headings a model's edit may name in the call's kind of document, and
 ;; :ref/checks for its readiness checks. :ref/labels stands for the names a point of a
 ;; review of that kind may give: the design principles and the kind's practices. :ref/whys
 ;; stands for the names of the entries of the lens of a review of code. :ref/principles
-;; stands for the names of the design principles. :talk-edit repeats the fields of :edit and
+;; stands for the names of the design principles, and :ref/areas for the areas a blind spot
+;; of the call's stage may name. :talk-edit repeats the fields of :edit and
 ;; adds :principle, since JSON schema cannot extend an object that allows no other fields.
 {:edit   {:type "object" :additionalProperties false
           :required ["section" "op" "find" "text"]
@@ -105,4 +106,12 @@
  :points {:type "object" :additionalProperties false
           :required ["points" "text"]
           :properties {:points {:type "array" :items :ref/point}
-                       :text   {:type "string"}}}}
+                       :text   {:type "string"}}} :blind-spot {:type "object" :additionalProperties false
+              :required ["area" "missing" "question"]
+              :properties {:area     {:type "string" :enum :ref/areas}
+                           :missing  {:type "string"}
+                           :question {:type "string"}}}
+ :blind-spots {:type "object" :additionalProperties false
+               :required ["blind-spots" "text"]
+               :properties {:blind-spots {:type "array" :items :ref/blind-spot}
+                            :text        {:type "string"}}}}

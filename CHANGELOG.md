@@ -7,6 +7,14 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Find blind spots.** The exploration, spec and plan assistants name up to three areas
+  the document never touches, the most costly first, such as concurrency in a spec or
+  rollout in a plan. `dismiss` writes one down in the document's new Blind spots section,
+  so it is not named again, and `talk` takes one into the chat. Blind spots left open come
+  back first.
+
 ## [0.9.5] - 2026-12-14
 
 A plan is a recipe: Goal, Ingredients and Steps, written by you, opened with the

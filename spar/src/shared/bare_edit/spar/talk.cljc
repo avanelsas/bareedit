@@ -178,6 +178,8 @@
                 :waiting {:pane "Checking the chat before you go …" :bar "checking"}}
    :skeleton   {:sends-talk? false :source :skeleton   :points? true
                 :waiting {:pane "Reading the files …"               :bar "reading"}}
+   :blind-spots {:sends-talk? false :source :blind-spots :points? true
+                 :waiting {:pane "Looking for blind spots …"        :bar "looking"}}
    :review-changes {:sends-talk? false :source :review :points? true
                     :waiting {:pane "Reviewing the changes …"       :bar "reviewing"}}
    :what-next  {:sends-talk? false :source :what-next :points? true
@@ -264,6 +266,18 @@
         :let [st (suggestion-status session s)]
         :when (= :pending (:status st))]
     {:suggestion s :range (:range st)}))
+
+(defn blind-spot?
+  "Whether the suggestion `s` is a blind spot, made by Find blind spots."
+  [s]
+  (= :blind-spots (:suggestion/source s)))
+
+(defn open-blind-spots
+  "The blind spots of `session` that are still pending, as suggestions, in order."
+  [session]
+  (for [{s :suggestion} (pending session)
+        :when (blind-spot? s)]
+    s))
 
 (defn- latest-assistant
   [session]

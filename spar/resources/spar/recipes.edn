@@ -28,7 +28,11 @@
                             :schema :points
                             :prefix [:talk]
                             :parts  [:request :document :pending]
-                            :stream [{:key :points :send :items :event :spar/point}]}}
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :blind-spots {:prompt [:ref/principles "blind-spots.txt"]
+                             :schema :blind-spots
+                             :prefix []
+                             :parts  [:files :document :blind-spots-ask]}}
  :spec        {:talk       {:prompt [:ref/principles "spec-talk.txt" "talk-rules.txt"]
                             :schema :reply
                             :prefix [:talk]
@@ -47,6 +51,10 @@
                             :prefix [:talk]
                             :parts  [:request :document :pending]
                             :stream [{:key :points :send :items :event :spar/point}]}
+               :blind-spots {:prompt [:ref/principles "blind-spots.txt"]
+                             :schema :blind-spots
+                             :prefix []
+                             :parts  [:files :document :blind-spots-ask]}
                :skeleton   {:prompt [:ref/principles "spec-skeleton.txt"]
                             :schema :points
                             :prefix []
@@ -69,7 +77,11 @@
                             :schema :points
                             :prefix [:talk]
                             :parts  [:request :document :pending]
-                            :stream [{:key :points :send :items :event :spar/point}]}}
+                            :stream [{:key :points :send :items :event :spar/point}]}
+               :blind-spots {:prompt [:ref/principles "blind-spots.txt"]
+                             :schema :blind-spots
+                             :prefix []
+                             :parts  [:files :document :blind-spots-ask]}}
  :coding      {:review-changes {:prompt [:ref/principles :ref/lens "coding-review-changes-rules.txt"]
                                 :schema :coding-review-changes
                                 :prefix []

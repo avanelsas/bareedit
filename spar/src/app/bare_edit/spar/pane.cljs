@@ -222,6 +222,7 @@
                     (str n (if (= 1 n) " point" " points"))]
       :exit-check ["BEFORE YOU GO" (str n (if (= 1 n) " thing" " things") " from the chat")]
       :skeleton   [(str "SKELETON · from " (str/join ", " files)) (str n (if (= 1 n) " section" " sections"))]
+      :blind-spots ["BLIND SPOTS" (if (zero? n) "none worth naming" (str n (if (= 1 n) " blind spot" " blind spots")))]
       :what-next  ["WHAT NEXT" (if (zero? n) "no step to mark done" "a step to mark done")]
       [(str "REVIEW · " (if (= :changes scope) (str "changes since review " since) "whole document"))
        (str n (if (= 1 n) " point" " points"))])))
@@ -306,8 +307,13 @@
        (readiness-view checks principles))
      (when (and latest? (not running?) (seq pending))
        [:div {:class "points-foot"}
-        (if (:lens r)
+        (cond
+          (:lens r)
           (str "advice and a number, such as advice " (first pending) " · no all · or no and numbers")
+          (= :blind-spots (:recipe r))
+          (str "dismiss all · dismiss and numbers, such as dismiss " (first pending)
+               " · or talk and a number, such as talk " (first pending))
+          :else
           (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending))))])]))
 
 (defn- asks-view
@@ -405,15 +411,19 @@
   "What the session `a` waits for the developer to answer, or `nil`.
   In this order: `{:kind :exit :count n}`, the question at exit, `{:kind :suggestion :id
   :op :section :file}`, the latest reply's suggestion, or `{:kind :points :ids}`, or
-  `:code-points`, the open points of the latest review or exit check."
+  `:code-points`, the open points of the latest review or exit check, or `:blind-spots`,
+  every open blind spot when the latest call with points looked for them."
   [a]
   (let [{:keys [latest exit-question?]} (talk/input-context a)
         pending (talk/pending a)
         points-call (talk/latest-points a)
+        open-blind-spots (talk/open-blind-spots a)
         open-points (when (and points-call (talk/reply-of a (:call/id points-call)))
                       (for [{s :suggestion} pending :when (= (:call/id points-call) (:suggestion/call s))] (:suggestion/id s)))]
     (cond
       exit-question?     {:kind :exit :count (count pending)}
+      (and (nil? latest) (= :blind-spots (:call/recipe points-call)) (seq open-blind-spots))
+      {:kind :blind-spots :ids (mapv :suggestion/id open-blind-spots)}
       latest             (let [s (talk/suggestion a latest)]
                            (assoc (set/rename-keys (select-keys s (keys awaited-keys)) awaited-keys)
                                   :kind :suggestion))
@@ -435,6 +445,9 @@
     :code-points (str (count ids) (if (= 1 (count ids)) " point is" " points are")
                       " open: type advice and a number for help, such as advice " (first ids)
                       ", or no all to dismiss them")
+    :blind-spots (str (count ids) (if (= 1 (count ids)) " blind spot is" " blind spots are")
+                      " open: type dismiss all, dismiss and numbers, or talk and a number, such as talk "
+                      (first ids))
     :exit       (str n (if (= 1 n) " suggestion is" " suggestions are")
                      " open: type discard to exit anyway, or answer them first")))
 
@@ -444,6 +457,7 @@
    :suggestion "yes or no, or type to talk"
    :points     "yes all, no all, or yes and numbers"
    :code-points "advice and a number, or no all"
+   :blind-spots "dismiss all, dismiss and numbers, or talk and a number"
    :exit       "discard, or an answer"})
 
 (defn layout

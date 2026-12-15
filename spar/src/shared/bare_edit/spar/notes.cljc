@@ -25,6 +25,7 @@
   [by]
   (case by
     :developer "your edit changed this text."
+    :blind-spots "adding the Blind spots section changed this text."
     :disk      "the file changed on disk."
     (str "accepting " (ids-text by) " changed this text.")))
 
@@ -39,6 +40,7 @@
       :stale       (str tag " is stale: " (stale-text by))
       :conflicting (str tag " conflicts with #" with ". Answer that one first.")
       :unplaced    (str tag " could not be placed.")
+      :not-blind-spot (str tag " is not a blind spot. Answer it with yes or no.")
       :point       (str tag " is a point, with no edit to apply. Type advice " id
                         " for help with it, or no " id " to dismiss it."))))
 
@@ -117,6 +119,15 @@
     :not-answered  (not-answered-text note)
     :no-review     "There is no review or exit check to answer."
     :none-stale    "No suggestion is stale."
+    :no-blind-spots "No blind spot is open."
+    :blind-spots-open (let [n (count ids)
+                            are (if (= 1 n) " is" " are")]
+                        (if-let [more (:more note)]
+                          (str (ids-text ids) are " still open, so this looks for " more " more.")
+                          (str (ids-text ids) are " still open. Answer them first: dismiss all, "
+                               "dismiss and numbers, or talk and a number.")))
+    :blind-spots-none (str "No blind spots left that seem worth naming."
+                           (when-let [t (not-empty (str/trim (str (:text note))))] (str " " t)))
     :no-changes    "Nothing changed since the last review."
     :unplaced      (case reason
                      :no-section (str "Could not place a suggestion: there is no section " section ".")
