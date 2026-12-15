@@ -160,6 +160,23 @@
   (testing "a reply that runs keeps the session open"
     (is (some? (d/session (d/run (s/started) [:spar/send "Hi"] exit))))))
 
+(deftest a-talk-of-its-own-model-keeps-its-reasoning
+  (let [entry-model (fn [c] (assoc-in c [:spar :settings :providers "anthropic" :model] "m0"))
+        talk-model (fn [c] (assoc-in c [:spar :settings :providers "anthropic" :by-role] {:talk {:model "m"}}))
+        answered-by-m (fn [c] (let [c (d/run c [:spar/send "Hi"])
+                                    req (d/request-of c :spar/call)]
+                                (d/run c (d/reply-to req :ok {:value {:move "ask" :text "Who?"} :model "m"
+                                                              :asked {:role :user :texts []}
+                                                              :answered {:role :assistant :text "{}" :provider-data thinking}
+                                                              :usage d/reply-usage :stop-reason :end :sent d/reply-sent}))))
+        sent-back (fn [c] (let [c (d/run c [:spar/send "Me."])]
+                            (filter #(= :assistant (:role %)) (get-in (d/request-of c :spar/call) [:parts :talk]))))]
+    (testing "the next talk sends back what the talk's own model wrote"
+      (is (some :provider-data (sent-back (answered-by-m (talk-model (entry-model (s/started))))))))
+    (testing "a talk of the entry's model leaves out what another model wrote"
+      (is (seq (sent-back (answered-by-m (entry-model (s/started))))))
+      (is (not-any? :provider-data (sent-back (answered-by-m (entry-model (s/started)))))))))
+
 (deftest exiting-after-a-talk
   (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"} thinking) exit)
         req (d/request-of c :spar/call)

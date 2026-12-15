@@ -7,7 +7,6 @@
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.notes :as notes]
             [bare-edit.spar.principles :as principles]
-            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.session :as session]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
@@ -39,11 +38,11 @@
 
 (defn via-text
   "Who answered the call `call`, as words: the model, the call's options and where it went.
-  The options are those of the call's role, see [[bare-edit.spar.protocol/for-role]]. The
+  The options are those of the call's role, see [[bare-edit.spar.talk/call-entry]]. The
   model is the one in `reply`, or the one asked for while it runs. Returns `nil` for a call
   with no provider entry."
   [call reply]
-  (when-let [{:keys [model options url]} (some-> (:call/provider call) (sp/for-role (:call/recipe call)))]
+  (when-let [{:keys [model options url]} (talk/call-entry call)]
     (str/join " · " (concat [(or (:reply/model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
 
 (defn transcript

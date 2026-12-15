@@ -77,7 +77,7 @@
      :diff-limit diff-limit-rule
      :key-env    key-env-rule
      :options    options
-     :by-role    {:keys (zipmap (keys talk/roles) (repeat {:keys {:options options}}))}
+     :by-role    {:keys (zipmap (keys talk/roles) (repeat {:keys {:model model-rule :options options}}))}
      :prices     (prices-rule (or (:usage-kinds adapter) #{}))}))
 
 (def rules

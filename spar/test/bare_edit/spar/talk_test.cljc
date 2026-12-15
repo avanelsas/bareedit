@@ -244,6 +244,17 @@
            (talk/usage {:replies [{:reply/usage {:input 1 :output 2}} {:reply/usage {:input 2 :output 2 :reasoning 2}}
                                   {:reply/call 9 :reply/error "busy"}]})))))
 
+(deftest a-role-of-its-own-model-is-priced-as-that-model
+  (let [own (-> session
+                (update :calls (fn [cs] (mapv (fn [c] (-> c
+                                                          (assoc-in [:call/provider :by-role (:call/recipe c) :model] "small")
+                                                          (assoc-in [:call/provider :prices "small"] {:input 1.0 :output 1.0})))
+                                              cs)))
+                (update :replies (fn [rs] (mapv #(assoc % :reply/model "small-2026-12-01" :reply/usage {:input 4 :output 300}) rs))))]
+    (testing "each reply is priced as its role's model, a dated snapshot of it too"
+      (is (< (Math/abs (- (/ (* 3 304) 1e6) (:dollars (talk/spent own)))) 1e-12))
+      (is (false? (:partial? (talk/spent own)))))))
+
 (deftest exit
   (testing "with a suggestion pending, the exit asks, and counts the new ones"
     (let [checked (-> session

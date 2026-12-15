@@ -88,9 +88,14 @@
   {:name "anthropic" :adapter :anthropic :url "https://api.anthropic.com/v1/messages"
    :max-output 64000 :talk-limit 100000 :diff-limit 0.5 :model "claude-opus-5-5" :key-env "ANTHROPIC_API_KEY"
    :options {:effort "high" :cache-ttl "1h"}
-   :by-role {:talk {:options {:effort "medium"}} :skeleton {:options {:effort "medium"}}
-             :what-next {:options {:effort "medium"}} :exit-check {:options {:effort "low"}}}
-   :prices {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}}})
+   :by-role {:talk {:options {:effort "medium"}}
+             :skeleton {:model "claude-sonnet-5-5" :options {:effort "medium"}}
+             :what-next {:model "claude-sonnet-5-5" :options {:effort "medium"}}
+             :exit-check {:model "claude-sonnet-5-5" :options {:effort "low"}}
+             :blind-spots {:model "claude-sonnet-5-5"}}
+   :prices {"claude-opus-5-5"   {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}
+            "claude-sonnet-5-5" {:input 2.00 :output 10.00 :cache-read 0.10 :cache-write 2.50 :cache-write-1h 4.00}
+            "claude-haiku-5-5"  {:input 0.10 :output 0.50 :cache-read 0.01 :cache-write 0.125 :cache-write-1h 0.20}}})
 
 (deftest spar-defaults
   (testing "with nothing set, calls go to the default entry, filled in from its adapter"
@@ -106,7 +111,7 @@
                            " :providers {\"local\" {:adapter :anthropic :model \"m\" :url \"http://localhost:8080/v1/messages\""
                            "                          :talk-limit 30000}"
                            "             \"anthropic\" {:options {:effort \"medium\"}"
-                           "                              :prices {\"claude-sonnet-5-5\" {:input 2.0 :output 10.0}}}}}}"))]
+                           "                              :prices {\"claude-opus-5\" {:input 5.0 :output 25.0}}}}}}"))]
     (is (= [] problems))
     (testing "the provider names the entry in use, and an entry sets its own address and talk limit"
       (is (= "local" (:provider spar)))
@@ -115,7 +120,7 @@
              (get-in spar [:providers "local"]))))
     (testing "an entry of a default's name is laid over it: options and prices by model are added"
       (is (= {:effort "medium" :cache-ttl "1h"} (get-in spar [:providers "anthropic" :options])))
-      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5"} (set (keys (get-in spar [:providers "anthropic" :prices]))))))
+      (is (= #{"claude-opus-5-5" "claude-sonnet-5-5" "claude-haiku-5-5" "claude-opus-5"} (set (keys (get-in spar [:providers "anthropic" :prices]))))))
     (testing "an entry that names no adapter is checked by the adapter of the default entry of its name"
       (let [{:keys [problems]} (config/check "{:spar {:providers {\"anthropic\" {:options {:effort \"huge\"}}}}}")]
         (is (= [[:invalid [:spar :providers "anthropic" :options :effort]]] (map (juxt :problem :path) problems)))))))
@@ -126,7 +131,7 @@
                            "                                              :exit-check {:options {:cache-ttl \"5m\"}}}}}}}"))]
     (testing "an entry may set options for a role of call, over the default's for that role"
       (is (= [] problems))
-      (is (= {:talk {:options {:effort "xhigh"}} :exit-check {:options {:effort "low" :cache-ttl "5m"}}}
+      (is (= {:talk {:options {:effort "xhigh"}} :exit-check {:model "claude-sonnet-5-5" :options {:effort "low" :cache-ttl "5m"}}}
              (select-keys (get-in spar [:providers "anthropic" :by-role]) [:talk :exit-check]))))
     (testing "a call of that role uses them over the entry's, and a call of another role the entry's"
       (let [entry (get-in spar [:providers "anthropic"])]
@@ -140,6 +145,23 @@
       (is (= #{[:unknown-key [:spar :providers "anthropic" :by-role :chat]]
                [:unknown-key [:spar :providers "anthropic" :by-role :talk :talk-limit]]
                [:invalid [:spar :providers "anthropic" :by-role :talk :options :effort]]}
+             (set (map (juxt :problem :path) problems)))))))
+
+(deftest a-model-by-role
+  (let [{:keys [spar problems]}
+        (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:exit-check {:model \"claude-haiku-5-5\""
+                           " :options {:fallbacks false}}}}}}}"))
+        entry (get-in spar [:providers "anthropic"])]
+    (testing "a role may name its own model, and turn off the fallback on refusal"
+      (is (= [] problems))
+      (is (= "claude-haiku-5-5" (:model (sp/for-role entry :exit-check))))
+      (is (= {:effort "low" :cache-ttl "1h" :fallbacks false} (:options (sp/for-role entry :exit-check))))
+      (is (= "claude-opus-5-5" (:model (sp/for-role entry :talk))))))
+  (testing "a role's model must be a name, and fallbacks \"default\" or false"
+    (let [{:keys [problems]}
+          (config/check "{:spar {:providers {\"anthropic\" {:by-role {:talk {:model \"\" :options {:fallbacks true}}}}}}}")]
+      (is (= #{[:invalid [:spar :providers "anthropic" :by-role :talk :model]]
+               [:invalid [:spar :providers "anthropic" :by-role :talk :options :fallbacks]]}
              (set (map (juxt :problem :path) problems)))))))
 
 (deftest an-entry-is-laid-over-its-default-all-the-way-down

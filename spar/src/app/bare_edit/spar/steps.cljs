@@ -202,11 +202,12 @@
     (get providers provider)))
 
 (defn- request-of
-  "What a new request sends of the past, for the rule on provider data.
-  `prompt` is the system prompt of its recipe, `from` its cut, and `provider` the entry it
-  goes to. See [[bare-edit.spar.talk/earlier-turns]]."
-  [prompt from provider]
-  {:prompt prompt :from from :provider (:name provider) :model (:model provider)})
+  "What a new request of the role `role` sends of the past, for the rule on provider data.
+  `from` is its cut and `provider` the entry it goes to. Its `:prompt` is `role`, which
+  names the system prompt, and its `:model` the one `provider` has for `role`, see
+  [[bare-edit.spar.protocol/for-role]]. See [[bare-edit.spar.talk/earlier-turns]]."
+  [role from provider]
+  {:prompt role :from from :provider (:name provider) :model (:model (sp/for-role provider role))})
 
 (defn- cannot-call
   "Why no call can be sent now, as `[kind values]` of a note, or `nil`.

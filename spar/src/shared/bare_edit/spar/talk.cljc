@@ -31,6 +31,7 @@
   The running call, the cut, the files read, the usage and the latest review are computed,
   never stored."
   (:require [bare-edit.spar.anchors :as anchors]
+            [bare-edit.spar.protocol :as sp]
             [clojure.set :as set]
             [clojure.string :as str]))
 
@@ -101,6 +102,12 @@
                          :clj  (.put ^java.util.Map changes-by-file changes g))
                       g))]
     (or (get by-file file) [])))
+
+(defn call-entry
+  "The provider entry the call `call` went to, as its role used it.
+  See [[bare-edit.spar.protocol/for-role]]. Returns `nil` for a call with no provider entry."
+  [call]
+  (some-> (:call/provider call) (sp/for-role (:call/recipe call))))
 
 (defn reply-of
   "The reply of the call with the id `call-id` in `session`, or `nil` while it runs.
@@ -451,8 +458,9 @@
 
 (defn- prices-for
   "The prices in the provider entry `provider` for the model `model` that answered.
-  A dated snapshot, such as `gpt-5-2025-08-07`, has the prices of the model asked for,
-  `gpt-5`. Any other model has none."
+  `provider` is the entry the call went to, see [[call-entry]], so its `:model` is the one
+  asked for. A dated snapshot, such as `gpt-5-2025-08-07`, has the prices of the model
+  asked for, `gpt-5`. Any other model has none."
   [provider model]
   (let [{asked :model prices :prices} provider]
     (or (get prices model)
@@ -466,7 +474,7 @@
   (let [calls (into {} (map (juxt :call/id identity)) (:calls session))
         priced (for [{:reply/keys [call model usage]} (:replies session)
                      :when (seq usage)
-                     :let [prices (prices-for (get-in calls [call :call/provider]) model)]]
+                     :let [prices (some-> (get calls call) call-entry (prices-for model))]]
                  {:dollars  (cost usage prices)
                   :partial? (or (nil? prices)
                                 (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]

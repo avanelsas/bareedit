@@ -12,12 +12,17 @@
                              :model   "claude-opus-5-5"
                              :key-env "ANTHROPIC_API_KEY"
                              :options {:effort "high" :cache-ttl "1h"}
-                             :by-role {:talk       {:options {:effort "medium"}}
-                                       :skeleton   {:options {:effort "medium"}}
-                                       :what-next  {:options {:effort "medium"}}
-                                       :exit-check {:options {:effort "low"}}}
-                             :prices  {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
-                                                          :cache-write 5.00 :cache-write-1h 8.00}}}}
+                             :by-role {:talk        {:options {:effort "medium"}}
+                                       :skeleton    {:model "claude-sonnet-5-5" :options {:effort "medium"}}
+                                       :what-next   {:model "claude-sonnet-5-5" :options {:effort "medium"}}
+                                       :exit-check  {:model "claude-sonnet-5-5" :options {:effort "low"}}
+                                       :blind-spots {:model "claude-sonnet-5-5"}}
+                             :prices  {"claude-opus-5-5"   {:input 4.00 :output 20.00 :cache-read 0.20
+                                                            :cache-write 5.00 :cache-write-1h 8.00}
+                                       "claude-sonnet-5-5" {:input 2.00 :output 10.00 :cache-read 0.10
+                                                            :cache-write 2.50 :cache-write-1h 4.00}
+                                       "claude-haiku-5-5"  {:input 0.10 :output 0.50 :cache-read 0.01
+                                                            :cache-write 0.125 :cache-write-1h 0.20}}}}
    :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*"
                 "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore"
                 ".netrc" ".npmrc" ".pgpass" "*.kdbx"]})
