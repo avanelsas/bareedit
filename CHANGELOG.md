@@ -7,6 +7,13 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+The assistants name a document's blind spots, and cost much less for the same answers:
+each kind of call has its own model and effort, the coding chat and the short checks answer
+on Sonnet 5.5, a chat sends only what changed and keeps its cache, and the settings file
+advises on cost against quality.
+
 ### Added
 
 - **A model for one assistant's chat, and advice on cost in the settings.** A provider entry's
@@ -20,7 +27,6 @@ the command's options and the keys may still change.
   rollout in a plan. `dismiss` writes one down in the document's new Blind spots section,
   so it is not named again, and `talk` takes one into the chat. Blind spots left open come
   back first.
-
 - **Options by kind of call.** A provider entry's `:by-role` sets options for one kind of
   call, laid over the entry's own, such as a lower `:effort` for the exit check:
   `{:exit-check {:options {:effort "low"}}}`. Each reply shows the options its call went with.
@@ -28,14 +34,13 @@ the command's options and the keys may still change.
   and the exit check at low, so they cost less and answer sooner. Reviews stay at high.
   An `:effort` already set in `:options` no longer reaches these four kinds of call: set
   theirs under `:by-role`.
-
 - **A model by kind of call.** `:by-role` may also set a `:model`, such as Sonnet 5.5 for
   the exit check. The reply line and the cost line follow the model each call went to, and
   a chat still sends back its earlier reasoning when the talk has a model of its own. The
   Anthropic entry's new option `:fallbacks false` is for a model with no fallback on
   refusal, such as Haiku 5.5, and the entry has the prices of Sonnet 5.5 and Haiku 5.5.
   The default Anthropic entry sends the exit check, a spec's skeleton, What next and blind
-  spots to Sonnet 5.5, at half the price or less. A chat and the reviews stay on Opus 5.5.
+  spots to Sonnet 5.5, at half the price or less. The reviews stay on Opus 5.5.
   A `:model` already set in the entry no longer reaches these four kinds of call: set
   theirs under `:by-role`.
 
@@ -51,12 +56,10 @@ the command's options and the keys may still change.
   sent as the same as its last copy, or as the changes to it when they are small. The new
   `:diff-limit` of a provider entry sets how small, as a share of the whole text: 0.5 by
   default, and 0 to always send the whole text.
-
 - **Calls other than a chat cost less.** Only a chat writes its messages to the API's
   cache, since only the chat's next message reads them back. The exit check, a skeleton,
   What next, blind spots and the reviews cache only their instructions, and send the rest
   at the plain input price instead of the higher price of a cache write.
-
 - **A long chat costs less.** When a chat reaches its limit, half of its earlier turns
   are left out at once instead of a quarter, so the API rebuilds its cache half as often.
   The new `:talk-drop` of a provider entry sets the share.
@@ -393,7 +396,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.10.0
 [0.9.5]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.5
 [0.9.4]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.4
 [0.9.3]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.3
