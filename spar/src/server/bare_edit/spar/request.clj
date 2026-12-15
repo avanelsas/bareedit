@@ -10,6 +10,7 @@
             [bare-edit.spar.plan :as plan]
             [bare-edit.spar.principles :as principles]
             [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -152,7 +153,7 @@
 
 (def ^:private neutral-keys
   "The keys of a turn that a request sends to a provider's adapter."
-  [:role :texts :text :provider-data :stable])
+  [:role :texts :text :provider-data :cached])
 
 (defn- neutral-turn
   "The turn `turn` in the [[neutral-keys]] only, as a request sends it."
@@ -208,11 +209,10 @@
              [[] {}]
              turns))))
 
-(defn- history-marked
-  "The turns `turns` with the last one before the newest marked `:stable`, when there is one."
+(defn- cache-marked
+  "The turns `turns` with the newest and the one before it marked `:cached`, to be cached."
   [turns]
-  (cond-> turns
-    (< 1 (count turns)) (assoc-in [(- (count turns) 2) :stable] true)))
+  (reduce #(assoc-in %1 [%2 :cached] true) turns (take-last 2 (range (count turns)))))
 
 (defn wanted
   "The parts a call of the recipe `recipe` sends, in its order, with the set `requested`.
@@ -239,8 +239,9 @@
   `{:system :turns :schema :provider}` and `:asked` the newest turn, see [[asked]], or
   `{:missing [...]}` when `parts` lacks a part the recipe names. The request's provider is
   `provider` as a call of `role` uses it, see [[bare-edit.spar.protocol/for-role]]. The
-  turns are sent as [[as-sent]] says, with the `:diff-limit` of `provider`, and the one
-  before the newest is `:stable`."
+  turns are sent as [[as-sent]] says, with the `:diff-limit` of `provider`. The system
+  prompt is `:cached`, and so are the newest turn and the one before it in a call of a role
+  whose calls are gone on from, see [[bare-edit.spar.talk/roles]]."
   [assistant role parts provider {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)
@@ -253,9 +254,9 @@
       (let [newest (asked (wanted recipe (:requested parts)) parts wording)]
         {:asked   newest
          :request {:system   [{:text   (system-prompt (prompt-text recipe parts (:stage call) prompts) call)
-                               :stable true}]
-                   :turns    (history-marked
-                              (as-sent wording (:diff-limit provider)
-                                       (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest)))
+                               :cached true}]
+                   :turns    (cond-> (as-sent wording (:diff-limit provider)
+                                              (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest))
+                               (get-in talk/roles [role :cache-turns?]) cache-marked)
                    :schema   (schema schemas (schema-name recipe parts) call)
                    :provider (sp/for-role provider role)}}))))
