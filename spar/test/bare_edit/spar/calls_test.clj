@@ -177,7 +177,7 @@
   (testing "an entry with no key variable sends no key, and needs none"
     (let [sent (atom [])
           local {:adapter :anthropic :model "m" :url "http://127.0.0.1:1/v1/messages"}
-          resolved (assoc (merge {:max-output 64000 :talk-limit 100000} local) :name "local")
+          resolved (assoc (merge {:max-output 64000 :talk-limit 100000 :diff-limit 0.5} local) :name "local")
           [spar ctx] (context sent nil (assoc settings :provider "local" :providers {"local" resolved}))]
       (spar/handle spar ctx (assoc talk-request :provider resolved))
       (is (= "Could not reach the API." (:message (wait-for-reply sent 7)))))))

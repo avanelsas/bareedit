@@ -15,6 +15,14 @@ the command's options and the keys may still change.
   so it is not named again, and `talk` takes one into the chat. Blind spots left open come
   back first.
 
+### Changed
+
+- **A chat costs fewer tokens.** The earlier messages of a chat are sent as they were,
+  so the API reads them from its cache. A document or file the model has already seen is
+  sent as the same as its last copy, or as the changes to it when they are small. The new
+  `:diff-limit` of a provider entry sets how small, as a share of the whole text: 0.5 by
+  default, and 0 to always send the whole text.
+
 ## [0.9.5] - 2026-12-14
 
 A plan is a recipe: Goal, Ingredients and Steps, written by you, opened with the

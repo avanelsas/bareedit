@@ -45,6 +45,11 @@
   {:valid? #(and (int? %) (<= 1000 % 1000000))
    :must   "a number of tokens from 1000 to 1000000, such as 100000"})
 
+(def ^:private diff-limit-rule
+  "The rule for the largest changes to a part, as a share of its whole text, sent as changes."
+  {:valid? #(and (number? %) (<= 0 % 1))
+   :must   "a share of the whole text from 0 to 1, such as 0.5, where 0 always sends the whole text"})
+
 (def ^:private adapter-rule
   "The rule for the adapter an entry names, see [[bare-edit.spar.adapters/by-name]]."
   {:valid? #(contains? adapters/by-name %)
@@ -67,6 +72,7 @@
      :model      model-rule
      :max-output {:valid? pos-int? :must "a number of tokens, such as 64000"}
      :talk-limit talk-limit-rule
+     :diff-limit diff-limit-rule
      :key-env    key-env-rule
      :options    {:keys (or (:option-rules adapter) {})}
      :prices     (prices-rule (or (:usage-kinds adapter) #{}))}))
@@ -94,9 +100,9 @@
 
 (defn resolved
   "The provider entry `entry` named `name`, as a call carries it.
-  The adapter's `:url`, `:max-output` and `:talk-limit` fill in what the entry leaves out."
+  The adapter's [[bare-edit.spar.adapters/entry-defaults]] fill in what the entry leaves out."
   [name entry]
-  (merge (select-keys (get adapters/by-name (:adapter entry)) [:url :max-output :talk-limit])
+  (merge (select-keys (get adapters/by-name (:adapter entry)) adapters/entry-defaults)
          entry
          {:name name}))
 

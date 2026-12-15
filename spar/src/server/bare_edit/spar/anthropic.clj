@@ -20,10 +20,18 @@
     :user      {:role "user" :content (mapv (fn [t] {:type "text" :text t}) texts)}
     :assistant {:role "assistant" :content (or (:content provider-data) [{:type "text" :text text}])}))
 
+(defn- marked
+  "The API message `message` with its last text block marked for the cache with `mark`.
+  A message with no text block is left as it is."
+  [message mark]
+  (if-let [i (last (keep-indexed #(when (= "text" (:type %2)) %1) (:content message)))]
+    (assoc-in message [:content i :cache_control] mark)
+    message))
+
 (defn body
   "The body the API takes for the neutral request `request`, spoken to as `adapter` says.
-  `request` is `{:system :turns :schema :provider}`, and the whole request and each
-  `:stable` part of the system prompt are marked for the cache."
+  `request` is `{:system :turns :schema :provider}`. The whole request, each `:stable`
+  part of the system prompt and each `:stable` turn are marked for the cache."
   [adapter {:keys [system turns schema provider]}]
   (let [{:keys [model max-output options]} provider
         mark (cache-mark (:cache-ttl options))]
@@ -37,7 +45,7 @@
      :system                             (mapv (fn [{:keys [text stable]}]
                                                  (cond-> {:type "text" :text text} stable (assoc :cache_control mark)))
                                                system)
-     :messages                           (mapv message turns)}))
+     :messages                           (mapv #(cond-> (message %) (:stable %) (marked mark)) turns)}))
 
 (defn- usage
   "The usage the API reports in `u`, under the kinds of tokens the prices use."
@@ -89,7 +97,7 @@
 
 (def adapter
   "How Anthropic's Messages API is spoken to.
-  `:url`, `:max-output` and `:talk-limit` are the defaults of a provider entry, and
+  Its keys of [[bare-edit.spar.adapters/entry-defaults]] are the defaults of a provider entry, and
   `:option-rules` check the entry's options."
   {:url                      "https://api.anthropic.com/v1/messages"
    :key-header               "x-api-key"
@@ -101,6 +109,7 @@
    :done                     nil
    :max-output               64000
    :talk-limit               100000
+   :diff-limit               0.5
    :usage-kinds              #{:input :cache-read :cache-write :cache-write-1h :output}
    :field/max-output         "max_tokens"
    :option-rules             {:effort    {:valid? efforts
