@@ -297,14 +297,12 @@
                :spec nil :files []}
         {:keys [body] :as built} (build :coding :talk parts entry data)
         text (str/join "\n" (texts-of built))]
-    (testing "below Code the reply holds text and maybe an experiment, never an edit"
-      (is (= ["text" "experiment"] (get-in body [:output_config :format :schema :required])))
-      (is (nil? (get-in body [:output_config :format :schema :properties :suggestion]))))
-    (testing "at Code the reply may hold one edit, with no section"
-      (let [schema (get-in (build :coding :talk (assoc parts :level "Code") entry data)
-                           [:body :output_config :format :schema])]
+    (testing "the reply has one schema at every level, so a change of level keeps the cache"
+      (let [schema (get-in body [:output_config :format :schema])]
         (is (= ["text" "suggestion"] (:required schema)))
-        (is (= ["op" "find" "text" "principle"] (get-in schema [:properties :suggestion :anyOf 0 :required])))))
+        (is (= ["op" "find" "text" "principle"] (get-in schema [:properties :suggestion :anyOf 0 :required])))
+        (is (= schema (get-in (build :coding :talk (assoc parts :level "Code") entry data)
+                              [:body :output_config :format :schema])))))
     (testing "the newest turn holds the dependencies, the file, the form asked about and the level"
       (is (str/includes? text "<file path=\"deps.edn\">"))
       (is (str/includes? text "<source path=\"src/a.clj\">"))

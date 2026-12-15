@@ -408,12 +408,17 @@
   (testing "an edit whose code is not in the form asked about is not placed"
     (let [c (d/talked (s/at-code) "Again." {:text "No." :suggestion {:op "replace" :find "(slurp path)" :text "x"}})]
       (is (= :unplaced (:kind (d/last-note c))))))
-  (testing "an edit a reply below Code holds anyway is kept unplaced, with a note"
+  (testing "an edit a reply below Code holds anyway is refused, so its code is never shown"
     (let [c (d/run (s/coding) [:spar/send "How?"])
-          c2 (d/run c (d/event (:call (d/request-of c :spar/call)) :spar/suggestion {:suggestion s/merge-one-level-down}))
-          a (d/session c2)]
-      (is (= :unplaced (:status (talk/suggestion-status a (last (:suggestions a))))))
-      (is (= :not-at-code (:reason (d/last-note c2)))))))
+          c2 (d/run c (d/event (:call (d/request-of c :spar/call)) :spar/suggestion {:suggestion s/merge-one-level-down}))]
+      (is (empty? (:suggestions (d/session c2))))
+      (is (= {:kind :edit-below-code :level :direction} (d/last-note c2)))))
+  (testing "a reply below Code that ends with an edit keeps its text, and refuses the edit"
+    (let [c (d/talked (s/coding) "How?" {:text "Merge one level down." :suggestion s/merge-one-level-down})
+          a (d/session c)]
+      (is (empty? (:suggestions a)))
+      (is (= "Merge one level down." (:turn/text (last (:talk a)))))
+      (is (= [:edit-below-code] (filterv #{:edit-below-code} (d/notes c)))))))
 
 ;; ── C. Answers ─────────────────────────────────────────────────────────
 
@@ -464,7 +469,7 @@
 
 (def ^:private experiment
   "A reply that proposes an experiment on merge-settings."
-  {:text "Try it." :experiment {:code "(merge-settings {:ruler 100} {})" :why "Shows it."}})
+  {:text "Try it." :suggestion {:code "(merge-settings {:ruler 100} {})" :why "Shows it."}})
 
 (defn- proposed
   "A coding session on `path` whose reply proposes [[experiment]], and its suggestion's id.
@@ -489,7 +494,7 @@
   "A coding session on `path` whose experiment ran well, in the REPL of its file."
   [path]
   (let [[c id] (running path)]
-    (d/run c [:spar/evaluated {:path path :repl (get-in c [:view :open path :repl]) :form (:code (:experiment experiment))
+    (d/run c [:spar/evaluated {:path path :repl (get-in c [:view :open path :repl]) :form (:code (:suggestion experiment))
                                :status :ok :value "{:ruler 100}" :experiment id}])))
 
 (deftest an-experiment-runs-only-after-run
@@ -557,11 +562,13 @@
 
 (deftest experiments-that-are-refused
   (testing "below Code, one that defines something, with a note"
-    (let [c (d/talked (s/coding) "Show me." {:text "Try it." :experiment {:code "(defn merge2 [a b] (merge a b))" :why "w"}})]
+    (let [c (d/talked (s/coding) "Show me." {:text "Try it." :suggestion {:code "(defn merge2 [a b] (merge a b))" :why "w"}})]
       (is (empty? (:suggestions (d/session c))))
-      (is (= {:kind :experiment-defines :name "merge2" :level :direction} (d/last-note c)))))
+      (is (= {:kind :experiment-defines :name "merge2" :level :direction} (d/last-note c)))
+      (is (= [:experiment-defines] (filterv #{:experiment-defines} (d/notes c)))
+          "refused once, as it arrives, not again when the reply ends")))
   (testing "one that names a secret, since its result would go to the model"
-    (let [c (d/talked (s/at-code) "Show me." {:text "Try it." :experiment {:code "(count (slurp \".ENV\"))" :why "w"}})]
+    (let [c (d/talked (s/at-code) "Show me." {:text "Try it." :suggestion {:code "(count (slurp \".ENV\"))" :why "w"}})]
       (is (empty? (:suggestions (d/session c))))
       (is (= {:kind :experiment-never-send :name ".ENV" :pattern ".env"} (d/last-note c))))))
 

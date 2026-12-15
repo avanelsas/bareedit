@@ -414,7 +414,7 @@
 
 (def ^:private experiment
   "A reply that proposes an experiment on merge-settings that calls a function with side effects."
-  {:text "Try it." :experiment {:code "(merge-settings {:ruler (swap! a inc)} {})" :why "Shows it."}})
+  {:text "Try it." :suggestion {:code "(merge-settings {:ruler (swap! a inc)} {})" :why "Shows it."}})
 
 (deftest an-experiment-in-the-pane
   (let [c (d/talked (s/coding) "Show me." experiment)

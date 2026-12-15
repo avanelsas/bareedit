@@ -92,6 +92,7 @@
                                                                      (if (= 1 (count left)) " is" " are")
                                                                      " not done yet."))])))
     :offer-send    "Evaluation failed. Type send to share it with the assistant."
+    :edit-below-code "An edit was refused: it waits for Code."
     :experiment-defines (str "An experiment was refused: it defines " (:name note) ", which waits for Code.")
     :experiment-never-send (str "An experiment was refused: it names " (:name note)
                                 ", which is never sent, since it matches " (:pattern note) ".")
@@ -132,7 +133,6 @@
     :unplaced      (case reason
                      :no-section (str "Could not place a suggestion: there is no section " section ".")
                      :no-file    (str "Could not place a point: " path " is not one of the files the review saw.")
-                     :not-at-code "Could not place a suggestion: an edit comes only at the Code level, and this reply was not."
                      (str "Could not place a suggestion for " (or section path) ": \"" find "\" occurs "
                           (:count note) (if (= 1 (:count note)) " time." " times.")))
     :pending       (if (seq ids) (str "Pending: " (ids-text ids) ".") "Nothing is pending.")
@@ -169,5 +169,5 @@
     (:error :closed :not-connected)                       :error
     (:problem :unusable :not-answered :unplaced :skipped :no-file
      :not-reading :never-send :renamed-away
-     :experiment-defines :experiment-never-send)          :problem
+     :edit-below-code :experiment-defines :experiment-never-send) :problem
     :info))
