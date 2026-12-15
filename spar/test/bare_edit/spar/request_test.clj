@@ -395,6 +395,10 @@
       (is (= {:effort "low" :cache-ttl "1h"} (get-in talk [:request :provider :options]))))
     (testing "a call of another role sends the entry's"
       (is (= "high" (get-in review [:body :output_config :effort]))))
+    (testing "a role's overlay may name its own model"
+      (is (= "claude-haiku-5-5"
+             (get-in (build :exploration :talk talk-parts (assoc entry :by-role {:talk {:model "claude-haiku-5-5"}}) data)
+                     [:body :model]))))
     (testing "the request's provider holds no overlays"
       (is (not (contains? (get-in talk [:request :provider]) :by-role))))))
 

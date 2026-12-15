@@ -65,3 +65,12 @@
 (deftest an-error-in-the-stream
   (is (= [[:problem "The API reported an error: Overloaded"]]
          (pieces [{:type "error" :error {:type "overloaded_error" :message "Overloaded"}}]))))
+
+(deftest fallbacks-on-refusal
+  (let [request {:system [{:text "S"}] :turns [{:role :user :texts ["Hi"]}] :schema {:type "object"}
+                 :provider {:model "m" :max-output 100 :options {:effort "high"}}}
+        body #((:body anthropic/adapter) anthropic/adapter (assoc-in request [:provider :options :fallbacks] %))]
+    (testing "a refusal falls back to the API's default models, unless the options say false"
+      (is (= "default" (:fallbacks (body nil))))
+      (is (= "default" (:fallbacks (body "default"))))
+      (is (not (contains? (body false) :fallbacks))))))

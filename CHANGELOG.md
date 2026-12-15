@@ -23,6 +23,16 @@ the command's options and the keys may still change.
   An `:effort` already set in `:options` no longer reaches these four kinds of call: set
   theirs under `:by-role`.
 
+- **A model by kind of call.** `:by-role` may also set a `:model`, such as Sonnet 5.5 for
+  the exit check. The reply line and the cost line follow the model each call went to, and
+  a chat still sends back its earlier reasoning when the talk has a model of its own. The
+  Anthropic entry's new option `:fallbacks false` is for a model with no fallback on
+  refusal, such as Haiku 5.5, and the entry has the prices of Sonnet 5.5 and Haiku 5.5.
+  The default Anthropic entry sends the exit check, a spec's skeleton, What next and blind
+  spots to Sonnet 5.5, at half the price or less. A chat and the reviews stay on Opus 5.5.
+  A `:model` already set in the entry no longer reaches these four kinds of call: set
+  theirs under `:by-role`.
+
 ### Changed
 
 - **A chat costs fewer tokens.** The earlier messages of a chat are sent as they were,

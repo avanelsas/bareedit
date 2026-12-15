@@ -31,20 +31,22 @@
 (defn body
   "The body the API takes for the neutral request `request`, spoken to as `adapter` says.
   `request` is `{:system :turns :schema :provider}`. Each `:cached` part of the system
-  prompt and each `:cached` turn are marked for the cache."
+  prompt and each `:cached` turn are marked for the cache. Refusals fall back to the API's
+  default models unless the option `:fallbacks` is `false`."
   [adapter {:keys [system turns schema provider]}]
   (let [{:keys [model max-output options]} provider
         mark (cache-mark (:cache-ttl options))]
-    {:model                              model
+    (cond->
+     {:model                              model
      (keyword (:field/max-output adapter)) max-output
      :stream                             true
      :output_config                      {:effort (:effort options)
                                           :format {:type "json_schema" :schema schema}}
-     :fallbacks                          "default"
      :system                             (mapv (fn [{:keys [text cached]}]
                                                  (cond-> {:type "text" :text text} cached (assoc :cache_control mark)))
                                                system)
-     :messages                           (mapv #(cond-> (message %) (:cached %) (marked mark)) turns)}))
+     :messages                           (mapv #(cond-> (message %) (:cached %) (marked mark)) turns)}
+      (not (false? (:fallbacks options))) (assoc :fallbacks "default"))))
 
 (defn- usage
   "The usage the API reports in `u`, under the kinds of tokens the prices use."
@@ -114,6 +116,8 @@
    :option-rules             {:effort    {:valid? efforts
                                           :must   (str "one of " (str/join ", " (map pr-str (sort efforts))))}
                               :cache-ttl {:valid? #{"5m" "1h"}
-                                          :must   "\"5m\" or \"1h\""}}
+                                          :must   "\"5m\" or \"1h\""}
+                              :fallbacks {:valid? #(contains? #{"default" false} %)
+                                          :must   "\"default\", or false for a model with no fallback on refusal, such as \"claude-haiku-5-5\""}}
    :body                     body
    :read                     read-event})
