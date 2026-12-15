@@ -39,7 +39,7 @@
 
 (def ^:private request
   "A neutral request with one earlier exchange and the newest turn."
-  {:system   [{:text "Be brief." :stable true} {:text "Answer in JSON."}]
+  {:system   [{:text "Be brief." :cached true} {:text "Answer in JSON."}]
    :turns    [{:role :user :texts ["Hi" "<document>"]}
               {:role :assistant :text "{}" :provider-data {:content ["ignored"]}}
               {:role :user :texts ["Go on."]}]

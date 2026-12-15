@@ -30,8 +30,8 @@
 
 (defn body
   "The body the API takes for the neutral request `request`, spoken to as `adapter` says.
-  `request` is `{:system :turns :schema :provider}`. The whole request, each `:stable`
-  part of the system prompt and each `:stable` turn are marked for the cache."
+  `request` is `{:system :turns :schema :provider}`. Each `:cached` part of the system
+  prompt and each `:cached` turn are marked for the cache."
   [adapter {:keys [system turns schema provider]}]
   (let [{:keys [model max-output options]} provider
         mark (cache-mark (:cache-ttl options))]
@@ -41,11 +41,10 @@
      :output_config                      {:effort (:effort options)
                                           :format {:type "json_schema" :schema schema}}
      :fallbacks                          "default"
-     :cache_control                      mark
-     :system                             (mapv (fn [{:keys [text stable]}]
-                                                 (cond-> {:type "text" :text text} stable (assoc :cache_control mark)))
+     :system                             (mapv (fn [{:keys [text cached]}]
+                                                 (cond-> {:type "text" :text text} cached (assoc :cache_control mark)))
                                                system)
-     :messages                           (mapv #(cond-> (message %) (:stable %) (marked mark)) turns)}))
+     :messages                           (mapv #(cond-> (message %) (:cached %) (marked mark)) turns)}))
 
 (defn- usage
   "The usage the API reports in `u`, under the kinds of tokens the prices use."

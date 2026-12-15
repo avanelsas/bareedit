@@ -76,20 +76,22 @@
               "<document>\n# Exploration\n\n</document>"
               "<pending-suggestions>\n#13 add in Unknowns: - Would I review?\n</pending-suggestions>"]
              (texts-of built))))
-    (testing "the earlier turns come first, as their messages, and the newest turn last"
-      (is (= (conj (assoc-in earlier-messages [1 :content 1 :cache_control] {:type "ephemeral" :ttl "1h"})
-                   {:role "user" :content (mapv (fn [x] {:type "text" :text x}) (texts-of built))})
-             (:messages body))))
+    (testing "the earlier turns come first, as their messages, and the newest turn last, both marked for the cache"
+      (let [texts (mapv (fn [x] {:type "text" :text x}) (texts-of built))]
+        (is (= (conj (assoc-in earlier-messages [1 :content 1 :cache_control] {:type "ephemeral" :ttl "1h"})
+                     {:role "user" :content (assoc-in texts [(dec (count texts)) :cache_control] {:type "ephemeral" :ttl "1h"})})
+               (:messages body)))))
     (testing "the reply's schema names the template's headings, with every reference filled in"
       (let [schema (get-in body [:output_config :format :schema])]
         (is (= "json_schema" (get-in body [:output_config :format :type])))
         (is (= (documents/required-headings :exploration)
                (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum])))
         (is (not (str/includes? (pr-str schema) ":ref/")))))
-    (testing "the system prompt has the sections, and both cache marks keep an hour"
+    (testing "the system prompt has the sections, and its cache mark keeps an hour"
       (is (str/includes? (get-in body [:system 0 :text]) "What would make it fail?"))
       (is (not (str/includes? (get-in body [:system 0 :text]) "{{SECTIONS}}")))
-      (is (= {:type "ephemeral" :ttl "1h"} (:cache_control body) (get-in body [:system 0 :cache_control]))))
+      (is (= {:type "ephemeral" :ttl "1h"} (get-in body [:system 0 :cache_control])))
+      (is (not (contains? body :cache_control))))
     (testing "the settings set the model and the effort of a talk, and there are no tools"
       (is (= "claude-opus-5-5" (:model body)))
       (is (= "medium" (get-in body [:output_config :effort])))
@@ -99,13 +101,19 @@
   (let [{:keys [request asked]} (request/build :exploration :talk talk-parts entry data)]
     (testing "it holds the system prompt, the turns with the newest last, the schema and the provider entry"
       (is (= #{:system :turns :schema :provider} (set (keys request))))
-      (is (:stable (first (:system request))))
-      (is (= (conj (assoc-in earlier [1 :stable] true) (dissoc asked :names)) (:turns request)))
+      (is (:cached (first (:system request))))
+      (is (= (conj (assoc-in earlier [1 :cached] true) (assoc (dissoc asked :names) :cached true)) (:turns request)))
       (is (= "claude-opus-5-5" (get-in request [:provider :model])))
       (is (= :anthropic (get-in request [:provider :adapter]))))
-    (testing "its turns hold the neutral keys only, and the turn before the newest is stable"
-      (is (every? #(every? #{:role :texts :text :provider-data :stable} (keys %)) (:turns request)))
-      (is (= [nil true nil] (map :stable (:turns request)))))))
+    (testing "its turns hold the neutral keys only, and the newest and the one before it are cached"
+      (is (every? #(every? #{:role :texts :text :provider-data :cached} (keys %)) (:turns request)))
+      (is (= [nil true true] (map :cached (:turns request)))))))
+
+(deftest only-a-call-that-is-gone-on-from-caches-its-turns
+  (let [exit (request/build :exploration :exit-check {:talk earlier :document "# E\n" :pending []} entry data)]
+    (testing "an exit check sends the talk, with no turn marked for the cache"
+      (is (:cached (first (get-in exit [:request :system]))))
+      (is (not-any? :cached (get-in exit [:request :turns]))))))
 
 (deftest how-a-part-is-sent
   (testing "with no earlier copy it is sent whole"
@@ -162,7 +170,7 @@
         one (step [] "One." "# A\n\nfirst\n")
         two (step (:talk one) "Two." "# A\n\nfirst\nsecond\n")
         three (step (:talk two) "Three." "# B\n")
-        unmarked (fn [turns] (map #(dissoc % :stable) turns))]
+        unmarked (fn [turns] (map #(dissoc % :cached) turns))]
     (testing "each call sends the turns of the call before it byte for byte, then its own"
       (is (= (unmarked (:turns one)) (unmarked (take 1 (:turns two)))))
       (is (= (unmarked (:turns two)) (unmarked (take 3 (:turns three))))))
@@ -197,7 +205,8 @@
 
 (deftest a-five-minute-cache
   (is (= {:type "ephemeral"}
-         (:cache_control (:body (build :exploration :talk talk-parts (assoc-in entry [:options :cache-ttl] "5m") data))))))
+         (get-in (build :exploration :talk talk-parts (assoc-in entry [:options :cache-ttl] "5m") data)
+                 [:body :system 0 :cache_control]))))
 
 (deftest review
   (let [{:keys [body] :as built} (build :exploration :review {:scope "changes" :files [] :document "# E\n" :diff "+ x"}

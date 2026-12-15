@@ -167,10 +167,11 @@
 
 (def roles
   "What each role of a call is, by role.
-  `:sends-talk?` says whether its calls send the earlier talk, `:source` is the source of
+  `:sends-talk?` says whether its calls send the earlier talk, `:cache-turns?` whether the
+  next call goes on from its turns, so they are cached, `:source` is the source of
   its suggestions, `:points?` whether it answers with points, and `:waiting` the words
   that say it runs, in the `:pane` and the `:bar`."
-  {:talk       {:sends-talk? true  :source :move       :points? false
+  {:talk       {:sends-talk? true  :cache-turns? true :source :move :points? false
                 :waiting {:pane "Thinking …"                        :bar "thinking"}}
    :review     {:sends-talk? false :source :review     :points? true
                 :waiting {:pane "Reviewing …"                       :bar "reviewing"}}

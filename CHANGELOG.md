@@ -31,6 +31,11 @@ the command's options and the keys may still change.
   `:diff-limit` of a provider entry sets how small, as a share of the whole text: 0.5 by
   default, and 0 to always send the whole text.
 
+- **Calls other than a chat cost less.** Only a chat writes its messages to the API's
+  cache, since only the chat's next message reads them back. The exit check, a skeleton,
+  What next, blind spots and the reviews cache only their instructions, and send the rest
+  at the plain input price instead of the higher price of a cache write.
+
 ### Fixed
 
 - **What next checks a step as the plan now writes it**: its name and its check, and the
