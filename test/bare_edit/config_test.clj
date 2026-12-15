@@ -93,6 +93,7 @@
              :what-next {:model "claude-sonnet-5-5" :options {:effort "medium"}}
              :exit-check {:model "claude-sonnet-5-5" :options {:effort "low"}}
              :blind-spots {:model "claude-sonnet-5-5"}}
+   :by-assistant {:coding {:talk {:model "claude-sonnet-5-5"}}}
    :prices {"claude-opus-5-5"   {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}
             "claude-sonnet-5-5" {:input 2.00 :output 10.00 :cache-read 0.10 :cache-write 2.50 :cache-write-1h 4.00}
             "claude-haiku-5-5"  {:input 0.10 :output 0.50 :cache-read 0.01 :cache-write 0.125 :cache-write-1h 0.20}}})
@@ -135,9 +136,9 @@
              (select-keys (get-in spar [:providers "anthropic" :by-role]) [:talk :exit-check]))))
     (testing "a call of that role uses them over the entry's, and a call of another role the entry's"
       (let [entry (get-in spar [:providers "anthropic"])]
-        (is (= {:effort "xhigh" :cache-ttl "1h"} (:options (sp/for-role entry :talk))))
-        (is (= {:effort "high" :cache-ttl "1h"} (:options (sp/for-role entry :review))))
-        (is (not (contains? (sp/for-role entry :talk) :by-role))))))
+        (is (= {:effort "xhigh" :cache-ttl "1h"} (:options (sp/for-role entry :exploration :talk))))
+        (is (= {:effort "high" :cache-ttl "1h"} (:options (sp/for-role entry :exploration :review))))
+        (is (not (contains? (sp/for-role entry :exploration :talk) :by-role))))))
   (testing "an unknown role, a key other than :options, and an option the adapter has not are ignored"
     (let [{:keys [problems]}
           (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:chat {:options {:effort \"low\"}}"
@@ -147,6 +148,34 @@
                [:invalid [:spar :providers "anthropic" :by-role :talk :options :effort]]}
              (set (map (juxt :problem :path) problems)))))))
 
+(deftest a-model-by-assistant
+  (let [entry (get-in (:spar (config/check "{}")) [:providers "anthropic"])]
+    (testing "the coding chat goes to Sonnet by default, every other chat to the entry's model"
+      (is (= "claude-sonnet-5-5" (:model (sp/for-role entry :coding :talk))))
+      (is (= {:effort "medium" :cache-ttl "1h"} (:options (sp/for-role entry :coding :talk))))
+      (is (= "claude-opus-5-5" (:model (sp/for-role entry :exploration :talk))))
+      (is (= "claude-opus-5-5" (:model (sp/for-role entry :coding :review))))
+      (is (not-any? #(contains? (sp/for-role entry :coding :talk) %) [:by-role :by-assistant]))))
+  (testing "an overlay for one assistant's role lies over the role's, so the most specific wins"
+    (let [{:keys [spar problems]}
+          (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:talk {:options {:effort \"low\"}}}"
+                             " :by-assistant {:coding {:talk {:model \"claude-opus-5-5\" :options {:effort \"high\"}}}"
+                             " :spec {:review {:model \"claude-sonnet-5-5\"}}}}}}}"))
+          entry (get-in spar [:providers "anthropic"])]
+      (is (= [] problems))
+      (is (= ["claude-opus-5-5" "high"] ((juxt :model (comp :effort :options)) (sp/for-role entry :coding :talk))))
+      (is (= ["claude-opus-5-5" "low"] ((juxt :model (comp :effort :options)) (sp/for-role entry :plan :talk))))
+      (is (= "claude-sonnet-5-5" (:model (sp/for-role entry :spec :review))))
+      (is (= "claude-opus-5-5" (:model (sp/for-role entry :plan :review))))))
+  (testing "an unknown assistant, a role the assistant has not, and a wrong value are ignored"
+    (let [{:keys [problems]}
+          (config/check (str "{:spar {:providers {\"anthropic\" {:by-assistant {:codng {:talk {:model \"m\"}}"
+                             " :coding {:skeleton {:model \"m\"} :talk {:model \"\"}}}}}}}"))]
+      (is (= #{[:unknown-key [:spar :providers "anthropic" :by-assistant :codng]]
+               [:unknown-key [:spar :providers "anthropic" :by-assistant :coding :skeleton]]
+               [:invalid [:spar :providers "anthropic" :by-assistant :coding :talk :model]]}
+             (set (map (juxt :problem :path) problems)))))))
+
 (deftest a-model-by-role
   (let [{:keys [spar problems]}
         (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:exit-check {:model \"claude-haiku-5-5\""
@@ -154,9 +183,9 @@
         entry (get-in spar [:providers "anthropic"])]
     (testing "a role may name its own model, and turn off the fallback on refusal"
       (is (= [] problems))
-      (is (= "claude-haiku-5-5" (:model (sp/for-role entry :exit-check))))
-      (is (= {:effort "low" :cache-ttl "1h" :fallbacks false} (:options (sp/for-role entry :exit-check))))
-      (is (= "claude-opus-5-5" (:model (sp/for-role entry :talk))))))
+      (is (= "claude-haiku-5-5" (:model (sp/for-role entry :exploration :exit-check))))
+      (is (= {:effort "low" :cache-ttl "1h" :fallbacks false} (:options (sp/for-role entry :exploration :exit-check))))
+      (is (= "claude-opus-5-5" (:model (sp/for-role entry :exploration :talk))))))
   (testing "a role's model must be a name, and fallbacks \"default\" or false"
     (let [{:keys [problems]}
           (config/check "{:spar {:providers {\"anthropic\" {:by-role {:talk {:model \"\" :options {:fallbacks true}}}}}}}")]

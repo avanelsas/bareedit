@@ -368,13 +368,17 @@
     (is (= "local" (pane/where-text "http://[::1]:8080/v1")))
     (is (= "openrouter.ai" (pane/where-text "https://openrouter.ai/api/v1/chat/completions"))))
   (testing "the model that answered comes first, then the options as they are, then where"
-    (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} {:reply/model "m2"})))
-    (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} nil)))
-    (is (nil? (pane/via-text {} nil))))
+    (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text :exploration {:call/provider fixtures/entry} {:reply/model "m2"})))
+    (is (= "m · 1h · high · api.anthropic.com" (pane/via-text :exploration {:call/provider fixtures/entry} nil)))
+    (is (nil? (pane/via-text :exploration {} nil))))
   (testing "the options are those of the call's role"
     (let [entry (assoc fixtures/entry :by-role {:talk {:options {:effort "low"}}})]
-      (is (= "m · 1h · low · api.anthropic.com" (pane/via-text {:call/provider entry :call/recipe :talk} nil)))
-      (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:call/provider entry :call/recipe :review} nil))))))
+      (is (= "m · 1h · low · api.anthropic.com" (pane/via-text :exploration {:call/provider entry :call/recipe :talk} nil)))
+      (is (= "m · 1h · high · api.anthropic.com" (pane/via-text :exploration {:call/provider entry :call/recipe :review} nil)))))
+  (testing "the model is the one the call's assistant has for its role"
+    (let [entry (assoc fixtures/entry :by-assistant {:coding {:talk {:model "s"}}})]
+      (is (= "s · 1h · high · api.anthropic.com" (pane/via-text :coding {:call/provider entry :call/recipe :talk} nil)))
+      (is (= "m · 1h · high · api.anthropic.com" (pane/via-text :spec {:call/provider entry :call/recipe :talk} nil))))))
 
 (deftest the-verdict
   (are [checks scores words] (= words (pane/verdict-text checks scores))

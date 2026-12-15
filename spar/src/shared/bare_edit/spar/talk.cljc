@@ -104,10 +104,10 @@
     (or (get by-file file) [])))
 
 (defn call-entry
-  "The provider entry the call `call` went to, as its role used it.
+  "The provider entry the call `call` of the assistant `assistant` went to, as its role used it.
   See [[bare-edit.spar.protocol/for-role]]. Returns `nil` for a call with no provider entry."
-  [call]
-  (some-> (:call/provider call) (sp/for-role (:call/recipe call))))
+  [assistant call]
+  (some-> (:call/provider call) (sp/for-role assistant (:call/recipe call))))
 
 (defn reply-of
   "The reply of the call with the id `call-id` in `session`, or `nil` while it runs.
@@ -475,7 +475,7 @@
   (let [calls (into {} (map (juxt :call/id identity)) (:calls session))
         priced (for [{:reply/keys [call model usage]} (:replies session)
                      :when (seq usage)
-                     :let [prices (some-> (get calls call) call-entry (prices-for model))]]
+                     :let [prices (some-> (get calls call) (->> (call-entry (:kind session))) (prices-for model))]]
                  {:dollars  (cost usage prices)
                   :partial? (or (nil? prices)
                                 (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]

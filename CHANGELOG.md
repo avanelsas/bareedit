@@ -9,6 +9,12 @@ the command's options and the keys may still change.
 
 ### Added
 
+- **A model for one assistant's chat, and advice on cost in the settings.** A provider entry's
+  `:by-assistant` sets a model and options for one assistant's kind of call, over `:by-role`,
+  such as `{:coding {:talk {:model "claude-opus-5-5"}}}`. The settings file now says, for
+  each kind of call, its default model and effort and what a cheaper or a stronger choice
+  did to it in tests. A settings file you already have keeps its text:
+  `docs/default-config.edn` holds the text of a new one, to copy from.
 - **Find blind spots.** The exploration, spec and plan assistants name up to three areas
   the document never touches, the most costly first, such as concurrency in a spec or
   rollout in a plan. `dismiss` writes one down in the document's new Blind spots section,
@@ -35,6 +41,8 @@ the command's options and the keys may still change.
 
 ### Changed
 
+- **The coding chat answers on Sonnet 5.5.** It costs about a third of Opus 5.5, with
+  replies as good in a test. The exploration, spec and plan chats stay on Opus 5.5.
 - **A coding chat costs less when it moves into Code and back.** Its replies have one shape
   at every level, so the API keeps its cache. An edit a reply gives below Code is refused
   with a note, and its code is not shown.

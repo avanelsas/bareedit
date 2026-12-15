@@ -29,6 +29,18 @@
       (doseq [nm ["aurora" "default" "forest" "mono-ai" "neo-brutalist" "ocean" "sunset" "warm-mineral"]]
         (is (str/includes? text (pr-str nm)) nm)))))
 
+(def ^:private copy-path
+  "The copy of a new settings file's text in the repository, for users who have a file already."
+  "docs/default-config.edn")
+
+(deftest the-copy-in-docs
+  (let [fs (js/require "fs")
+        text (settings/default-text)]
+    (when (= "1" (.. js/process -env -WRITE_DEFAULT_CONFIG))
+      (.writeFileSync fs copy-path text))
+    (testing "the repository's copy is the text of a new settings file; bb default-config writes it"
+      (is (= text (.readFileSync fs copy-path "utf8"))))))
+
 (deftest every-colour-in-each-mode
   (is (= (set (map first settings/colour-tokens)) p/syntax-tokens))
   (doseq [mode [:light :dark]]

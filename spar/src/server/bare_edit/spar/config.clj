@@ -5,6 +5,7 @@
   own problems hold `:owner :spar`."
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.request :as request]
             [bare-edit.spar.talk :as talk]
             [clojure.string :as str]
             [clojure.walk :as walk]))
@@ -68,11 +69,17 @@
   (get adapters/by-name (:adapter entry)
        (get adapters/by-name (get-in sp/default-settings [:providers name :adapter]))))
 
+(def ^:private roles-by-assistant
+  "The roles each assistant has, as its recipes name them."
+  (into {} (for [[assistant by-role] (request/recipes)]
+             [assistant (keys by-role)])))
+
 (defn- entry-rules
   "The rules of the provider entry `entry` named `name`, by its adapter, see [[adapter-of]]."
   [name entry]
   (let [adapter (adapter-of name entry)
-        options {:keys (or (:option-rules adapter) {})}]
+        options {:keys (or (:option-rules adapter) {})}
+        overlay {:keys {:model model-rule :options options}}]
     {:adapter    adapter-rule
      :url        {:valid? #(and (string? %) (re-matches #"https?://\S+" %))
                   :must   "an http or https address, such as \"http://localhost:11434/v1/chat/completions\""}
@@ -83,7 +90,9 @@
      :diff-limit diff-limit-rule
      :key-env    key-env-rule
      :options    options
-     :by-role    {:keys (zipmap (keys talk/roles) (repeat {:keys {:model model-rule :options options}}))}
+     :by-role    {:keys (zipmap (keys talk/roles) (repeat overlay))}
+     :by-assistant {:keys (into {} (for [[assistant roles] roles-by-assistant]
+                                     [assistant {:keys (zipmap roles (repeat overlay))}]))}
      :prices     (prices-rule (or (:usage-kinds adapter) #{}))}))
 
 (def rules

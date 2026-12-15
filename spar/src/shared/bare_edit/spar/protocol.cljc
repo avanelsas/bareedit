@@ -17,6 +17,7 @@
                                        :what-next   {:model "claude-sonnet-5-5" :options {:effort "medium"}}
                                        :exit-check  {:model "claude-sonnet-5-5" :options {:effort "low"}}
                                        :blind-spots {:model "claude-sonnet-5-5"}}
+                             :by-assistant {:coding {:talk {:model "claude-sonnet-5-5"}}}
                              :prices  {"claude-opus-5-5"   {:input 4.00 :output 20.00 :cache-read 0.20
                                                             :cache-write 5.00 :cache-write-1h 8.00}
                                        "claude-sonnet-5-5" {:input 2.00 :output 10.00 :cache-read 0.10
@@ -35,10 +36,14 @@
   (merge-with (fn [a b] (if (and (map? a) (map? b)) (over a b) b)) base top))
 
 (defn for-role
-  "The provider entry `entry` as a call of the role `role` uses it, without its `:by-role`.
-  The overlay that `:by-role` holds for `role` is laid [[over]] the entry."
-  [entry role]
-  (over (dissoc entry :by-role) (get-in entry [:by-role role])))
+  "The provider entry `entry` as a call of the assistant `assistant` in the role `role` uses it.
+  The overlay that `:by-role` holds for `role` is laid [[over]] the entry, and then the one
+  `:by-assistant` holds for `assistant` and `role`, so the most specific wins. The result
+  has neither key."
+  [entry assistant role]
+  (-> (dissoc entry :by-role :by-assistant)
+      (over (get-in entry [:by-role role]))
+      (over (get-in entry [:by-assistant assistant role]))))
 
 (def ops
   "BareSpar's operations, each with its request keys and their kinds, and its reply keys.

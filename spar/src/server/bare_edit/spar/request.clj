@@ -22,12 +22,16 @@
   [name]
   (slurp (io/resource (str "spar/" name))))
 
+(defn recipes
+  "The recipes of the calls, keyed by the assistant, then the role of the call."
+  []
+  (edn/read-string (resource-text "recipes.edn")))
+
 (defn load-data
   "The data that requests are built from: `{:recipes :schemas :parts :prompts}`.
-  `:recipes` is keyed by the assistant, then the role of the call, and `:prompts` maps
-  each prompt file to its text."
+  `:recipes` are the [[recipes]], and `:prompts` maps each prompt file to its text."
   []
-  (let [recipes (edn/read-string (resource-text "recipes.edn"))]
+  (let [recipes (recipes)]
     {:recipes recipes
      :schemas (edn/read-string (resource-text "schemas.edn"))
      :parts   (edn/read-string (resource-text "parts.edn"))
@@ -230,7 +234,7 @@
   [[load-data]] gives. Returns `{:request :asked}`, where `:request` is
   `{:system :turns :schema :provider}` and `:asked` the newest turn, see [[asked]], or
   `{:missing [...]}` when `parts` lacks a part the recipe names. The request's provider is
-  `provider` as a call of `role` uses it, see [[bare-edit.spar.protocol/for-role]]. The
+  `provider` as a call of `assistant` in `role` uses it, see [[bare-edit.spar.protocol/for-role]]. The
   turns are sent as [[as-sent]] says, with the `:diff-limit` of `provider`. The system
   prompt is `:cached`, and so are the newest turn and the one before it in a call of a role
   whose calls are gone on from, see [[bare-edit.spar.talk/roles]]."
@@ -251,4 +255,4 @@
                                               (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest))
                                (get-in talk/roles [role :cache-turns?]) cache-marked)
                    :schema   (schema schemas (:schema recipe) call)
-                   :provider (sp/for-role provider role)}}))))
+                   :provider (sp/for-role provider assistant role)}}))))

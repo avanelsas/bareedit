@@ -37,12 +37,12 @@
     (if (#{"localhost" "127.0.0.1" "[::1]"} host) "local" host)))
 
 (defn via-text
-  "Who answered the call `call`, as words: the model, the call's options and where it went.
+  "Who answered the call `call` of the assistant `assistant`, as words: model, options, place.
   The options are those of the call's role, see [[bare-edit.spar.talk/call-entry]]. The
   model is the one in `reply`, or the one asked for while it runs. Returns `nil` for a call
   with no provider entry."
-  [call reply]
-  (when-let [{:keys [model options url]} (talk/call-entry call)]
+  [assistant call reply]
+  (when-let [{:keys [model options url]} (talk/call-entry assistant call)]
     (str/join " · " (concat [(or (:reply/model reply) model)] (map (comp str val) (sort-by key options)) [(where-text url)]))))
 
 (defn transcript
@@ -65,12 +65,12 @@
                   {:row :said :t t :text text}
                   {:row :reply :t (get-in calls-by-id [call :t] t) :order 1 :call call :move move :text text
                    :suggestions (talk/move-suggestions a call) :stopped? (boolean (stopped? call))
-                   :via (via-text (calls-by-id call) (talk/reply-of a call))}))
+                   :via (via-text (:kind a) (calls-by-id call) (talk/reply-of a call))}))
               (when (and running (= :talk (:call/recipe running)))
                 (let [{:keys [move text follows?]} (get-in a [:scratch (:call/id running)])]
                   [{:row :reply :t (:t running) :order 1 :call (:call/id running) :move move :text (or text "")
                     :suggestions (talk/move-suggestions a (:call/id running))
-                    :streaming? true :follows? (boolean follows?) :via (via-text running nil)}]))
+                    :streaming? true :follows? (boolean follows?) :via (via-text (:kind a) running nil)}]))
               (for [call (:calls a)
                     :when (talk/points? (:call/recipe call))
                     :let [reply (talk/reply-of a (:call/id call))
@@ -85,7 +85,7 @@
                  :ids (talk/points-of a (:call/id call))
                  :checks (when whole (readiness-of a whole))
                  :principles (when whole (principles/scorecard (:review/principles whole)))
-                 :running? (nil? reply) :stopped? (boolean (:reply/stopped reply)) :via (via-text call reply)
+                 :running? (nil? reply) :stopped? (boolean (:reply/stopped reply)) :via (via-text (:kind a) call reply)
                  :latest? (= (:call/id call) (:call/id (talk/latest-points a)))})
               (for [n (:notes a)]
                 {:row :note :t (:t n) :note n})
