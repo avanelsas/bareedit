@@ -385,18 +385,19 @@
 
 (defn next-from
   "The cut for the new talk call `id` in `session`: the first talk call whose turns it sends.
-  It is `id` with no earlier call. It stays while the last call's input was at most `limit`
-  tokens, and else moves on by a quarter of the calls after it, keeping the last."
-  [session limit id]
+  It is `id` with no earlier call. It stays while the last call's input was at most
+  `talk-limit` tokens, and else moves on by the share `talk-drop` of the calls after it, at
+  least one, keeping the last. Both come from the provider entry the call goes to."
+  [session {:keys [talk-limit talk-drop]} id]
   (let [calls (vec (talk-calls session))
         last-call (peek calls)]
     (if-not last-call
       id
       (let [k (count calls)
             from (index-of calls (:call/from last-call))]
-        (:call/id (nth calls (if (<= (input-tokens (:reply/usage (reply-of session (:call/id last-call)))) limit)
+        (:call/id (nth calls (if (<= (input-tokens (:reply/usage (reply-of session (:call/id last-call)))) talk-limit)
                           from
-                          (min (dec k) (+ from (max 1 (quot (- k from) 4)))))))))))
+                          (min (dec k) (+ from (max 1 (int (* talk-drop (- k from)))))))))))))
 
 (defn same-past?
   "Whether a reply's past is the same in a request: the same system prompt and first call.

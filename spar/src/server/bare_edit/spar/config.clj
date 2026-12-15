@@ -46,6 +46,11 @@
   {:valid? #(and (int? %) (<= 1000 % 1000000))
    :must   "a number of tokens from 1000 to 1000000, such as 100000"})
 
+(def ^:private talk-drop-rule
+  "The rule for the share of the chat's earlier turns left out at once when it reaches its limit."
+  {:valid? #(and (number? %) (< 0 % 1))
+   :must   "a share of the turns, above 0 and below 1, such as 0.5"})
+
 (def ^:private diff-limit-rule
   "The rule for the largest changes to a part, as a share of its whole text, sent as changes."
   {:valid? #(and (number? %) (<= 0 % 1))
@@ -74,6 +79,7 @@
      :model      model-rule
      :max-output {:valid? pos-int? :must "a number of tokens, such as 64000"}
      :talk-limit talk-limit-rule
+     :talk-drop  talk-drop-rule
      :diff-limit diff-limit-rule
      :key-env    key-env-rule
      :options    options

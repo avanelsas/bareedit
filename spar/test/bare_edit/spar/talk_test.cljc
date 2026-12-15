@@ -147,20 +147,23 @@
       (is (= :pending (:status (talk/suggestion-status s p3)))))))
 
 (deftest the-cut
-  (testing "it is the id of a call, and stays while the last call's input is under the limit"
-    (is (= 1 (talk/next-from session 10000 4))))
-  (testing "past the limit it moves a quarter of the calls after it, at least one"
-    (is (= 2 (talk/next-from session 3000 4))))
-  (testing "it always keeps the last call"
-    (let [one (-> session (update :calls subvec 2) (update :replies subvec 2))]
-      (is (= 3 (talk/next-from one 10 4)))))
-  (testing "with many calls it moves by a quarter"
-    (let [many (assoc session
-                      :calls (mapv #(call % 1) (range 1 13))
-                      :replies (mapv #(reply % 99999) (range 1 13)))]
-      (is (= 4 (talk/next-from many 1000 13)))))
-  (testing "with no earlier call the cut is the new call itself"
-    (is (= 1 (talk/next-from talk/empty-session 10 1)))))
+  (let [entry (fn [limit drop] {:talk-limit limit :talk-drop drop})
+        many (assoc session
+                    :calls (mapv #(call % 1) (range 1 13))
+                    :replies (mapv #(reply % 99999) (range 1 13)))]
+    (testing "it is the id of a call, and stays while the last call's input is under the limit"
+      (is (= 1 (talk/next-from session (entry 10000 0.5) 4))))
+    (testing "past the limit it moves on by the entry's share of the calls after it, at least one"
+      (is (= 2 (talk/next-from session (entry 3000 0.25) 4)))
+      (is (= 2 (talk/next-from session (entry 3000 0.5) 4))))
+    (testing "it always keeps the last call"
+      (let [one (-> session (update :calls subvec 2) (update :replies subvec 2))]
+        (is (= 3 (talk/next-from one (entry 10 0.5) 4)))))
+    (testing "with many calls it moves by the share: a quarter of twelve is three, a half six"
+      (is (= 4 (talk/next-from many (entry 1000 0.25) 13)))
+      (is (= 7 (talk/next-from many (entry 1000 0.5) 13))))
+    (testing "with no earlier call the cut is the new call itself"
+      (is (= 1 (talk/next-from talk/empty-session (entry 10 0.5) 1))))))
 
 (deftest the-same-past
   (are [made request ok] (= ok (talk/same-past? made request))

@@ -10,6 +10,7 @@
    :model      "m"
    :max-output 64000
    :talk-limit 100000
+   :talk-drop  0.5
    :diff-limit 0.5
    :key-env    "ANTHROPIC_API_KEY"
    :options    {:effort "high" :cache-ttl "1h"}
