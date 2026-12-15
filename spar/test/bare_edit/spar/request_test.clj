@@ -390,8 +390,20 @@
       (is (str/includes? (str (:messages body)) "What should I implement next?")))
     (testing "BareSpar names the current step, so the model judges only that one"
       (is (str/includes? (str (:messages body)) "<current-step-of-the-plan path=\\\"docs/plan.md\\\">")))
+    (testing "it shows a step as the plan writes one, from the same example as the plan talk"
+      (is (str/includes? (get-in body [:system 0 :text]) (plan/step-text plan/example-step)))
+      (is (not (str/includes? (get-in body [:system 0 :text]) "{{"))))
     (testing "the reply names a done step and the next one by number, or null"
       (is (= ["done" "next" "text"] (:required schema))))))
+
+(deftest the-exploration-review-names-what-it-sets-aside
+  (let [system (get-in (build :exploration :review {:scope "whole" :files [] :document "# E\n" :diff nil} entry data)
+                       [:body :system 0 :text])
+        [_ quoted] (re-find #"The principles' \"([^\"]+)\" above is for the talk\." system)]
+    (testing "the review says that the principles' words against judging are for the talk"
+      (is (some? quoted)))
+    (testing "and the principles of an exploration still say those words, so the exception points at them"
+      (is (str/includes? (principles/block :exploration) quoted)))))
 
 (deftest every-prompt-opens-with-the-principles
   (doseq [[assistant by-role] (:recipes data)

@@ -23,6 +23,14 @@ the command's options and the keys may still change.
   `:diff-limit` of a provider entry sets how small, as a share of the whole text: 0.5 by
   default, and 0 to always send the whole text.
 
+### Fixed
+
+- **What next checks a step as the plan now writes it**: its name and its check, and the
+  spec's Acceptance statements it makes true. It still asked for what a step delivers and
+  which statements it covers, which a step no longer lists.
+- **An exploration review gives its verdicts plainly.** It no longer gets the talk's
+  "never to judge" without saying that the review is where it judges.
+
 ## [0.9.5] - 2026-12-14
 
 A plan is a recipe: Goal, Ingredients and Steps, written by you, opened with the
