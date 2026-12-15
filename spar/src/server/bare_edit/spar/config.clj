@@ -5,6 +5,7 @@
   own problems hold `:owner :spar`."
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.protocol :as sp]
+            [bare-edit.spar.talk :as talk]
             [clojure.string :as str]
             [clojure.walk :as walk]))
 
@@ -65,7 +66,8 @@
 (defn- entry-rules
   "The rules of the provider entry `entry` named `name`, by its adapter, see [[adapter-of]]."
   [name entry]
-  (let [adapter (adapter-of name entry)]
+  (let [adapter (adapter-of name entry)
+        options {:keys (or (:option-rules adapter) {})}]
     {:adapter    adapter-rule
      :url        {:valid? #(and (string? %) (re-matches #"https?://\S+" %))
                   :must   "an http or https address, such as \"http://localhost:11434/v1/chat/completions\""}
@@ -74,7 +76,8 @@
      :talk-limit talk-limit-rule
      :diff-limit diff-limit-rule
      :key-env    key-env-rule
-     :options    {:keys (or (:option-rules adapter) {})}
+     :options    options
+     :by-role    {:keys (zipmap (keys talk/roles) (repeat {:keys {:options options}}))}
      :prices     (prices-rule (or (:usage-kinds adapter) #{}))}))
 
 (def rules
@@ -91,13 +94,6 @@
   "Keys of the settings file that are no longer read, each with the problem that says so."
   {:assistant {:owner :spar :problem :old-name}})
 
-(defn- over
-  "The provider entry `entry` laid over the entry `base` of the same name.
-  Its options and its prices by model are added to the base's, and every other key replaces
-  the base's."
-  [base entry]
-  (merge-with (fn [a b] (if (and (map? a) (map? b)) (merge a b) b)) base entry))
-
 (defn resolved
   "The provider entry `entry` named `name`, as a call carries it.
   The adapter's [[bare-edit.spar.adapters/entry-defaults]] fill in what the entry leaves out."
@@ -107,12 +103,12 @@
          {:name name}))
 
 (defn- providers
-  "The checked provider entries `entries`, each laid over its default.
+  "The checked provider entries `entries`, each laid [[bare-edit.spar.protocol/over]] its default.
   Returns `{:value :problems}`. An entry with no adapter, model or address once
   [[resolved]] is left out, with a problem."
   [entries]
   (reduce (fn [acc [name entry]]
-            (let [merged (over (get-in sp/default-settings [:providers name]) entry)
+            (let [merged (sp/over (get-in sp/default-settings [:providers name]) entry)
                   whole (resolved name merged)]
               (if (and (adapter-of name entry) (:model whole) (:url whole))
                 (assoc-in acc [:value name] merged)

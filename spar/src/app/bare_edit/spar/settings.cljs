@@ -4,7 +4,7 @@
 
 (def ^:private entry-keys
   "The keys of a provider entry, in the order the settings file shows them."
-  [:adapter :model :key-env :options :prices])
+  [:adapter :model :key-env :options :by-role :prices])
 
 (defn lines
   "The lines of the settings file that show BareSpar's default settings, as comments."
@@ -29,6 +29,11 @@
       " ;; share of its text, that the chat sends as the changes, where 0 always sends the"
       " ;; whole text. Each is over its adapter's own. The options of :anthropic"
       " ;; are :effort, one of low, medium, high, xhigh or max, and :cache-ttl, \"5m\" or \"1h\"."
+      " ;; An entry's :by-role sets options over its own for one kind of call: :talk,"
+      " ;; the reviews :review and :review-changes, :exit-check, :skeleton, :blind-spots"
+      " ;; or :what-next, such as {:exit-check {:options {:effort \"low\"}}}. An :effort"
+      " ;; in :options covers only the kinds :by-role leaves alone, so a chat's effort"
+      " ;; is set under :by-role, in :talk."
       " ;; The others take :reasoning_effort and :temperature. The prices are dollars per"
       " ;; million tokens, by model, for the cost line, and the ones you set are added to"
       " ;; these. The files in :never-send are never sent to the model: each is a pattern"
