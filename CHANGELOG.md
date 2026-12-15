@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-14
+
+A plan is a recipe: Goal, Ingredients and Steps, written by you, opened with the
+building blocks of the spec.
+
 ### Changed
 
 - **A plan is a recipe.** It has a Goal, Ingredients under Libraries, Code to reuse and
@@ -324,7 +329,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.5
 [0.9.4]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.4
 [0.9.3]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.3
 [0.9.2]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.2
