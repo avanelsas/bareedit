@@ -12,11 +12,28 @@
                              :model   "claude-opus-5-5"
                              :key-env "ANTHROPIC_API_KEY"
                              :options {:effort "high" :cache-ttl "1h"}
+                             :by-role {:talk       {:options {:effort "medium"}}
+                                       :skeleton   {:options {:effort "medium"}}
+                                       :what-next  {:options {:effort "medium"}}
+                                       :exit-check {:options {:effort "low"}}}
                              :prices  {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20
                                                           :cache-write 5.00 :cache-write-1h 8.00}}}}
    :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*"
                 "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore"
                 ".netrc" ".npmrc" ".pgpass" "*.kdbx"]})
+
+(defn over
+  "The map `top` laid over the map `base`, all the way down.
+  A key whose value is a map in both is laid over the same way, and any other value of
+  `top` replaces the base's."
+  [base top]
+  (merge-with (fn [a b] (if (and (map? a) (map? b)) (over a b) b)) base top))
+
+(defn for-role
+  "The provider entry `entry` as a call of the role `role` uses it, without its `:by-role`.
+  The overlay that `:by-role` holds for `role` is laid [[over]] the entry."
+  [entry role]
+  (over (dissoc entry :by-role) (get-in entry [:by-role role])))
 
 (def ops
   "BareSpar's operations, each with its request keys and their kinds, and its reply keys.

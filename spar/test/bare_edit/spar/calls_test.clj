@@ -96,6 +96,23 @@
           (is (empty? @(:calls spar)))))
       (finally (hk/server-stop! api)))))
 
+(deftest a-call-goes-with-the-options-of-its-role
+  (let [seen (atom nil)
+        api (hk/run-server (fn [req] (reset! seen (slurp (:body req)))
+                             {:status 200 :headers {"content-type" "text/event-stream"} :body talk-stream})
+                           {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        sent (atom [])
+        [s] (api-at (hk/server-port api))
+        s (assoc-in s [:providers "anthropic" :by-role] {:talk {:options {:effort "low"}}})
+        [spar ctx] (context sent "k" s)]
+    (try
+      (spar/handle spar ctx (talk-request-to (get-in s [:providers "anthropic"])))
+      (is (= :ok (:status (wait-for-reply sent 7))))
+      (testing "a talk call sends the effort its role sets, and the entry's other options"
+        (is (str/includes? @seen "\"effort\":\"low\""))
+        (is (str/includes? @seen "\"ttl\":\"1h\"")))
+      (finally (hk/server-stop! api)))))
+
 (deftest a-call-that-fails-at-once-is-not-left-running
   (let [api (hk/run-server (fn [_] {:status 401 :body "no"}) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
         sent (atom [])

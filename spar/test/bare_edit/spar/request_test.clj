@@ -90,9 +90,9 @@
       (is (str/includes? (get-in body [:system 0 :text]) "What would make it fail?"))
       (is (not (str/includes? (get-in body [:system 0 :text]) "{{SECTIONS}}")))
       (is (= {:type "ephemeral" :ttl "1h"} (:cache_control body) (get-in body [:system 0 :cache_control]))))
-    (testing "the settings set the model and the effort, and there are no tools"
+    (testing "the settings set the model and the effort of a talk, and there are no tools"
       (is (= "claude-opus-5-5" (:model body)))
-      (is (= "high" (get-in body [:output_config :effort])))
+      (is (= "medium" (get-in body [:output_config :effort])))
       (is (not (contains? body :tools))))))
 
 (deftest a-neutral-request
@@ -376,6 +376,18 @@
              (get-in talk [:body :output_config :format :schema :properties :suggestion :anyOf 0 :properties :section :enum])))
       (is (= (documents/checks :plan)
              (get-in review [:body :output_config :format :schema :properties :checks :items :properties :check :enum]))))))
+
+(deftest a-call-goes-with-its-roles-options
+  (let [by-role (assoc entry :by-role {:talk {:options {:effort "low"}}})
+        talk (build :exploration :talk talk-parts by-role data)
+        review (build :exploration :review {:scope "whole" :files [] :document "# E\n" :diff nil} by-role data)]
+    (testing "a call of a role with an overlay sends its options over the entry's"
+      (is (= "low" (get-in talk [:body :output_config :effort])))
+      (is (= {:effort "low" :cache-ttl "1h"} (get-in talk [:request :provider :options]))))
+    (testing "a call of another role sends the entry's"
+      (is (= "high" (get-in review [:body :output_config :effort]))))
+    (testing "the request's provider holds no overlays"
+      (is (not (contains? (get-in talk [:request :provider]) :by-role))))))
 
 (deftest a-what-next-call
   (let [{:keys [body]} (build :coding :what-next

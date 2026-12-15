@@ -370,7 +370,11 @@
   (testing "the model that answered comes first, then the options as they are, then where"
     (is (= "m2 · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} {:reply/model "m2"})))
     (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:call/provider fixtures/entry} nil)))
-    (is (nil? (pane/via-text {} nil)))))
+    (is (nil? (pane/via-text {} nil))))
+  (testing "the options are those of the call's role"
+    (let [entry (assoc fixtures/entry :by-role {:talk {:options {:effort "low"}}})]
+      (is (= "m · 1h · low · api.anthropic.com" (pane/via-text {:call/provider entry :call/recipe :talk} nil)))
+      (is (= "m · 1h · high · api.anthropic.com" (pane/via-text {:call/provider entry :call/recipe :review} nil))))))
 
 (deftest the-verdict
   (are [checks scores words] (= words (pane/verdict-text checks scores))

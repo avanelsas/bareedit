@@ -88,6 +88,8 @@
   {:name "anthropic" :adapter :anthropic :url "https://api.anthropic.com/v1/messages"
    :max-output 64000 :talk-limit 100000 :diff-limit 0.5 :model "claude-opus-5-5" :key-env "ANTHROPIC_API_KEY"
    :options {:effort "high" :cache-ttl "1h"}
+   :by-role {:talk {:options {:effort "medium"}} :skeleton {:options {:effort "medium"}}
+             :what-next {:options {:effort "medium"}} :exit-check {:options {:effort "low"}}}
    :prices {"claude-opus-5-5" {:input 4.00 :output 20.00 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}}})
 
 (deftest spar-defaults
@@ -117,6 +119,38 @@
     (testing "an entry that names no adapter is checked by the adapter of the default entry of its name"
       (let [{:keys [problems]} (config/check "{:spar {:providers {\"anthropic\" {:options {:effort \"huge\"}}}}}")]
         (is (= [[:invalid [:spar :providers "anthropic" :options :effort]]] (map (juxt :problem :path) problems)))))))
+
+(deftest options-by-role
+  (let [{:keys [spar problems]}
+        (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:talk       {:options {:effort \"xhigh\"}}"
+                           "                                              :exit-check {:options {:cache-ttl \"5m\"}}}}}}}"))]
+    (testing "an entry may set options for a role of call, over the default's for that role"
+      (is (= [] problems))
+      (is (= {:talk {:options {:effort "xhigh"}} :exit-check {:options {:effort "low" :cache-ttl "5m"}}}
+             (select-keys (get-in spar [:providers "anthropic" :by-role]) [:talk :exit-check]))))
+    (testing "a call of that role uses them over the entry's, and a call of another role the entry's"
+      (let [entry (get-in spar [:providers "anthropic"])]
+        (is (= {:effort "xhigh" :cache-ttl "1h"} (:options (sp/for-role entry :talk))))
+        (is (= {:effort "high" :cache-ttl "1h"} (:options (sp/for-role entry :review))))
+        (is (not (contains? (sp/for-role entry :talk) :by-role))))))
+  (testing "an unknown role, a key other than :options, and an option the adapter has not are ignored"
+    (let [{:keys [problems]}
+          (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:chat {:options {:effort \"low\"}}"
+                             "                                              :talk {:talk-limit 5000 :options {:effort \"huge\"}}}}}}}"))]
+      (is (= #{[:unknown-key [:spar :providers "anthropic" :by-role :chat]]
+               [:unknown-key [:spar :providers "anthropic" :by-role :talk :talk-limit]]
+               [:invalid [:spar :providers "anthropic" :by-role :talk :options :effort]]}
+             (set (map (juxt :problem :path) problems)))))))
+
+(deftest an-entry-is-laid-over-its-default-all-the-way-down
+  (let [{:keys [spar]} (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:talk {:options {:cache-ttl \"5m\"}}}"
+                                          " :prices {\"claude-opus-5-5\" {:input 5.0}}}}}}"))
+        entry (get-in spar [:providers "anthropic"])]
+    (testing "an option set for a role keeps the default's other options for that role"
+      (is (= {:options {:effort "medium" :cache-ttl "5m"}} (get-in entry [:by-role :talk]))))
+    (testing "a price set for a model keeps the default's other prices for that model"
+      (is (= {:input 5.0 :output 20.0 :cache-read 0.20 :cache-write 5.00 :cache-write-1h 8.00}
+             (get-in entry [:prices "claude-opus-5-5"]))))))
 
 (deftest the-old-name
   (testing ":assistant is not read, and a problem asks to rename it"

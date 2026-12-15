@@ -15,6 +15,14 @@ the command's options and the keys may still change.
   so it is not named again, and `talk` takes one into the chat. Blind spots left open come
   back first.
 
+- **Options by kind of call.** A provider entry's `:by-role` sets options for one kind of
+  call, laid over the entry's own, such as a lower `:effort` for the exit check:
+  `{:exit-check {:options {:effort "low"}}}`. Each reply shows the options its call went with.
+  The default Anthropic entry sends a chat, a spec's skeleton and What next at medium effort,
+  and the exit check at low, so they cost less and answer sooner. Reviews stay at high.
+  An `:effort` already set in `:options` no longer reaches these four kinds of call: set
+  theirs under `:by-role`.
+
 ### Changed
 
 - **A chat costs fewer tokens.** The earlier messages of a chat are sent as they were,

@@ -9,6 +9,7 @@
             [bare-edit.spar.lenses :as lenses]
             [bare-edit.spar.plan :as plan]
             [bare-edit.spar.principles :as principles]
+            [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.threads :as threads]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -236,9 +237,10 @@
   `parts` are the call's values, `provider` the provider entry it goes to, and `data` what
   [[load-data]] gives. Returns `{:request :asked}`, where `:request` is
   `{:system :turns :schema :provider}` and `:asked` the newest turn, see [[asked]], or
-  `{:missing [...]}` when `parts` lacks a part the recipe names. The turns are sent as
-  [[as-sent]] says, with the `:diff-limit` of `provider`, and the one before the newest
-  is `:stable`."
+  `{:missing [...]}` when `parts` lacks a part the recipe names. The request's provider is
+  `provider` as a call of `role` uses it, see [[bare-edit.spar.protocol/for-role]]. The
+  turns are sent as [[as-sent]] says, with the `:diff-limit` of `provider`, and the one
+  before the newest is `:stable`."
   [assistant role parts provider {:keys [recipes schemas prompts] :as data}]
   (let [recipe (get-in recipes [assistant role])
         call {:kind  (assistants/document assistant)
@@ -256,4 +258,4 @@
                               (as-sent wording (:diff-limit provider)
                                        (conj (vec (mapcat #(get parts %) (:prefix recipe))) newest)))
                    :schema   (schema schemas (schema-name recipe parts) call)
-                   :provider provider}}))))
+                   :provider (sp/for-role provider role)}}))))
