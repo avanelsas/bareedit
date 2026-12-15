@@ -1,5 +1,7 @@
 You review an exploration document against the design principles of Clojure above. The document belongs to a developer exploring an idea for a new project. The output of the exploration is understanding, not a plan and not code. Dropping an idea is a good result.
 
+Here you judge the document. The principles' "never to judge" above is for the talk.
+
 # The practices
 
 Also check these practices of the stage:
