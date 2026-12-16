@@ -101,8 +101,7 @@
                        "gpt-6.3-astra where Opus answers and gpt-6.2-sol where Sonnet does. Astra "
                        "costs about twice as much as Opus. To use it, copy the entry next to the "
                        "\"anthropic\" one, take off all its ;; marks, and set :provider to \"openai\". "
-                       "The cost line counts OpenAI's cache writes as plain input, so it reads a "
-                       "little low, and the efforts xhigh and max are not accepted yet."))
+                       "The efforts go from low to xhigh."))
    (mapcat (fn [[entry-name entry]]
              (let [open (str " ;; ;; " (pr-str entry-name) " {")
                    indent (str " ;; ;;" (apply str (repeat (- (count open) 6) " ")))

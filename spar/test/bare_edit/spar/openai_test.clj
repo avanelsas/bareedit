@@ -72,12 +72,16 @@
     ;; OpenAI counts the reasoning in completion_tokens and bills it as output: 320 of these 400
     (testing "the text arrives in pieces, then why it ended, then the usage, with the reasoning in the output"
       (is (str/starts-with? (apply str (keep (fn [[k x]] (when (= :text k) x)) ps)) "{\"move\""))
-      (is (= [[:stop :end] [:usage {:input 2158 :cache-read 0 :output 400}]]
+      (is (= [[:stop :end] [:usage {:input 2158 :cache-read 0 :cache-write 0 :output 400}]]
              (take-last 2 (remove #(= :model (first %)) ps)))))
     (testing "the tokens read from the cache are taken out of the input"
-      (is (= [[:usage {:input 1134 :cache-read 1024 :output 5}]]
+      (is (= [[:usage {:input 1134 :cache-read 1024 :cache-write 0 :output 5}]]
              (pieces [{:choices [] :usage {:prompt_tokens 2158 :completion_tokens 5
                                            :prompt_tokens_details {:cached_tokens 1024}}}]))))
+    (testing "the tokens written to the cache are taken out of the input too"
+      (is (= [[:usage {:input 3 :cache-read 0 :cache-write 3619 :output 4}]]
+             (pieces [{:choices [] :usage {:prompt_tokens 3622 :completion_tokens 4
+                                           :prompt_tokens_details {:cached_tokens 0 :cache_write_tokens 3619}}}]))))
     (testing "a reply cut off at the limit, and an error in the stream"
       (is (= [[:stop :limit]] (pieces [{:choices [{:delta {} :finish_reason "length"}]}])))
       (is (= [[:problem "The API reported an error: Rate limited"]] (pieces [{:error {:message "Rate limited"}}]))))))
@@ -101,7 +105,7 @@
       (is (= "restate" (get-in r [:value :move])))
       (is (= "gpt-5-2025-08-07" (:model r)))
       (is (= :end (:stop-reason r)))
-      (is (= {:input 2158 :cache-read 0 :output 400} (:usage r)))
+      (is (= {:input 2158 :cache-read 0 :cache-write 0 :output 400} (:usage r)))
       (is (not (contains? (:answered r) :provider-data)))
       (is (nil? (:problem r))))))
 

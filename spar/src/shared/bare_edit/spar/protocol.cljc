@@ -42,9 +42,9 @@
                             :exit-check  {:model "gpt-6.2-sol" :options {:reasoning_effort "low"}}
                             :blind-spots {:model "gpt-6.2-sol"}}
              :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
-             :prices       {"gpt-6.3-astra" {:input 8.00 :output 40.00 :cache-read 0.40}
-                            "gpt-6.2-sol"   {:input 2.00 :output 10.00 :cache-read 0.10}
-                            "gpt-6-luna"    {:input 0.10 :output 0.50 :cache-read 0.01}}}})
+             :prices       {"gpt-6.3-astra" {:input 8.00 :output 40.00 :cache-read 0.40 :cache-write 10.00}
+                            "gpt-6.2-sol"   {:input 2.00 :output 10.00 :cache-read 0.10 :cache-write 2.50}
+                            "gpt-6-luna"    {:input 0.10 :output 0.50 :cache-read 0.01 :cache-write 0.125}}}})
 
 (defn over
   "The map `top` laid over the map `base`, all the way down.

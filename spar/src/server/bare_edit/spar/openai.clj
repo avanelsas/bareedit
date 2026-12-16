@@ -4,8 +4,9 @@
   (:require [clojure.string :as str]))
 
 (def ^:private efforts
-  "The reasoning efforts the API accepts, from the least to the most."
-  ["minimal" "low" "medium" "high"])
+  "The reasoning efforts the API accepts, from the least to the most.
+  Each model takes some of them."
+  ["none" "minimal" "low" "medium" "high" "xhigh"])
 
 (defn- message
   "The API message of the turn `turn`, as the talk holds it."
@@ -32,12 +33,14 @@
 
 (defn- usage
   "The usage the API reports in `u`, under the kinds of tokens the prices use.
-  The tokens read from the cache are taken out of the input."
+  The tokens read from the cache and those written to it are taken out of the input."
   [u]
-  (let [cached (get-in u [:prompt_tokens_details :cached_tokens] 0)]
-    {:input      (- (get u :prompt_tokens 0) cached)
-     :cache-read cached
-     :output     (get u :completion_tokens 0)}))
+  (let [cached (get-in u [:prompt_tokens_details :cached_tokens] 0)
+        written (get-in u [:prompt_tokens_details :cache_write_tokens] 0)]
+    {:input       (- (get u :prompt_tokens 0) cached written)
+     :cache-read  cached
+     :cache-write written
+     :output      (get u :completion_tokens 0)}))
 
 (defn- stop-reason
   "Why the reply ended, `:limit` or `:end`, from the finish reason `reason` the API gave."
@@ -72,7 +75,7 @@
    :talk-limit       100000
    :talk-drop        0.5
    :diff-limit       0.5
-   :usage-kinds      #{:input :cache-read :output}
+   :usage-kinds      #{:input :cache-read :cache-write :output}
    :field/max-output "max_tokens"
    :option-rules     {:reasoning_effort {:valid? (set efforts)
                                          :must   (str "one of " (str/join ", " (map pr-str efforts)))}
