@@ -52,6 +52,12 @@
   "Where the file is: `~/.config/bareedit/config.edn`."
   (str (fs/path (fs/home) ".config" "bareedit" "config.edn")))
 
+(defn usage-file
+  "The file that each call to a model adds its spend to, next to `config-file`.
+  It is `usage.edn` in the folder of the settings file `config-file`."
+  [config-file]
+  (str (fs/path (fs/parent config-file) "usage.edn")))
+
 (defn read-file
   "The text of the file at `path`, or `nil` when there is no file."
   [path]

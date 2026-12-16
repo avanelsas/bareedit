@@ -142,6 +142,8 @@ Blind spots you have not answered come back first: a run with three still open s
 
 **The bar** under the pane shows the document's path, when there is one, how many suggestions are open, and what the session cost so far, such as `48k in, 6k out · ~$0.41`. The `–` button folds the pane to its bar, and `+` brings it back.
 
+**The usage file.** Each call to a model adds one line to `usage.edn`, next to the settings file, so `~/.config/bareedit/usage.edn` by default. The line is an EDN map of when the call was made, the assistant and the kind of call, the provider entry's name, the model asked for and the one that answered, the entry's options, the tokens of each kind, and how the reply ended. It holds no prompt, code or file name. A call that was stopped is recorded, since it still cost tokens, and one that failed before any reply is not. The file only grows. Delete it whenever you like: the next call starts a new one.
+
 ## Exploring an idea
 
 The exploration assistant helps you think an idea through before you build it. What you find goes into an exploration document, a Markdown file with fixed sections: the idea as first stated, the problem, who has it, assumptions, alternatives, unknowns, tensions, decisions, parked ideas and open questions. You lead. The model asks, restates and widens, one question at a time, and challenges the idea when you ask it to, for example with "challenge this".

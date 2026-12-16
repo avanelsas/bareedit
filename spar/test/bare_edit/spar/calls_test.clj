@@ -32,7 +32,8 @@
       :event!   (fn [kind m] (swap! sent conj (assoc m :event kind)))
       :resolve  (seam/resolver root)
       :paths    (constantly ["idea.md"])
-      :getenv   {"ANTHROPIC_API_KEY" key}}]))
+      :getenv   {"ANTHROPIC_API_KEY" key}
+      :record!  (fn [_spend] nil)}]))
 
 (defn- answer
   "The first message `handle` sends for the request `req`, with the state `spar` and `ctx`."
@@ -63,12 +64,18 @@
   (let [s (assoc-in settings [:providers "anthropic" :url] (str "http://127.0.0.1:" port "/v1/messages"))]
     [s (talk-request-to (get-in s [:providers "anthropic"]))]))
 
+(defn- wait-for
+  "The first value of `f` that is neither `nil` nor `false`, asked every 50 ms for 5 s.
+  It is `nil` when there is none by then."
+  [f]
+  (loop [n 0]
+    (or (f)
+        (when (< n 100) (Thread/sleep 50) (recur (inc n))))))
+
 (defn- wait-for-reply
   "The reply with the id `id` among the messages in `sent`, once it is there."
   [sent id]
-  (loop [n 0]
-    (or (first (filter #(= id (:id %)) @sent))
-        (when (< n 100) (Thread/sleep 50) (recur (inc n))))))
+  (wait-for #(first (filter (fn [m] (= id (:id m))) @sent))))
 
 (deftest a-call-streams-events-then-replies
   (let [seen (atom nil)
@@ -111,6 +118,42 @@
       (testing "a talk call sends the effort its role sets, and the entry's other options"
         (is (str/includes? @seen "\"effort\":\"low\""))
         (is (str/includes? @seen "\"ttl\":\"1h\"")))
+      (finally (hk/server-stop! api)))))
+
+(deftest a-finished-call-records-its-spend
+  (let [api (hk/run-server (fn [_] {:status 200 :headers {"content-type" "text/event-stream"} :body talk-stream})
+                           {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        sent (atom [])
+        recorded (atom [])
+        [s req] (api-at (hk/server-port api))
+        [spar ctx] (context sent "k" s)]
+    (try
+      (spar/handle spar (assoc ctx :record! #(swap! recorded conj %)) req)
+      (let [reply (wait-for-reply sent 7)
+            [spent :as all] (wait-for #(seq @recorded))]
+        (testing "the call's answer comes first, then its one spend"
+          (is (= :ok (:status reply)))
+          (is (= 1 (count all))))
+        (testing "the spend is the call's, with the entry as the talk role used it"
+          (is (inst? (:spend/at spent)))
+          (is (= [:exploration :talk "anthropic"] ((juxt :spend/assistant :spend/role :spend/provider) spent)))
+          (is (= (get-in s [:providers "anthropic" :model]) (:spend/asked spent)))
+          (is (= (:usage reply) (:spend/usage spent)))
+          (is (= (:model reply) (:spend/model spent)))
+          (is (= {:effort "medium" :cache-ttl "1h"} (:spend/options spent)))))
+      (finally (hk/server-stop! api)))))
+
+(deftest a-call-that-fails-records-nothing
+  (let [api (hk/run-server (fn [_] {:status 401 :body "no"}) {:ip "127.0.0.1" :port 0 :legacy-return-value? false})
+        sent (atom [])
+        recorded (atom [])
+        [s req] (api-at (hk/server-port api))
+        [spar ctx] (context sent "k" s)]
+    (try
+      (spar/handle spar (assoc ctx :record! #(swap! recorded conj %)) req)
+      (is (= :error (:status (wait-for-reply sent 7))))
+      (Thread/sleep 100)
+      (is (empty? @recorded))
       (finally (hk/server-stop! api)))))
 
 (deftest a-call-that-fails-at-once-is-not-left-running
