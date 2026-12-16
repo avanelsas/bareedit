@@ -7,6 +7,13 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **A record of what each call to a model spent.** Each call adds a line to `usage.edn`,
+  next to the settings file: when it was made, the assistant and kind of call, the model
+  asked for and the one that answered, the options, and the tokens of each kind. It holds
+  no prompt, code or file name.
+
 ## [0.11.0] - 2026-12-16
 
 The assistants work with OpenAI: the settings file shows an example entry for OpenAI's

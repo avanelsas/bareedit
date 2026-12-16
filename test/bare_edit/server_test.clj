@@ -1,6 +1,7 @@
 (ns bare-edit.server-test
   "Tests the real server over HTTP and a WebSocket, driven as the browser would."
-  (:require [bare-edit.protocol :as p]
+  (:require [bare-edit.config :as config]
+            [bare-edit.protocol :as p]
             [bare-edit.search :as search]
             [bare-edit.server :as server]
             [bare-edit.spar.protocol :as sp]
@@ -8,6 +9,7 @@
             [babashka.process :as process]
             [babashka.http-client :as http]
             [babashka.http-client.websocket :as ws]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]))
 
@@ -218,3 +220,35 @@
     (spit (str (fs/path (:root *srv*) "a.clj")) "(ns a) ;; changed")
     (is (= "(ns a) ;; changed"
            (get-in (ask c (p/request :read 3 {:paths ["a.clj"] :known {"a.clj" v}})) [:files "a.clj" :file/text])))))
+
+(defn- spends
+  "The spends recorded in the usage file `file`, one for each line."
+  [file]
+  (mapv edn/read-string (str/split-lines (slurp file))))
+
+(def ^:private spent
+  "A spend, as BareSpar hands it over when a call has ended."
+  {:spend/at #inst "2026-12-16T10:42:07.000-00:00" :spend/assistant :coding :spend/role :review
+   :spend/usage {:input 812 :output 2310}})
+
+(deftest a-spend-is-recorded-next-to-the-settings-file
+  (let [file (config/usage-file (str (fs/path (fs/create-temp-dir) "bareedit" "config.edn")))]
+    (server/record-spend! file spent)
+    (server/record-spend! file spent)
+    (testing "in usage.edn, in a folder made for it, one line for each spend, read back as it was"
+      (is (= "usage.edn" (str (fs/file-name file))))
+      (is (= [spent spent] (spends file)))
+      (is (inst? (:spend/at (first (spends file))))))))
+
+(deftest spends-recorded-together-stay-whole
+  ;; lines this long are written in pieces, which mix without the lock
+  (let [file (str (fs/path (fs/create-temp-dir) "usage.edn"))
+        long-spend (assoc spent :spend/model (apply str (repeat 100000 "x")))]
+    (run! deref (doall (repeatedly 40 #(future (server/record-spend! file long-spend)))))
+    (is (= (repeat 40 long-spend) (spends file)))))
+
+(deftest a-spend-that-cannot-be-written-is-only-a-warning
+  (let [file (str (fs/path (fs/create-temp-dir) "usage.edn"))]
+    (fs/create-dirs file)
+    (is (str/includes? (with-out-str (binding [*err* *out*] (server/record-spend! file spent)))
+                       "Could not record a call's spend"))))

@@ -9,7 +9,8 @@
   - `:event!`, a function of an event's kind and its keys, which sends it to the page
   - `:resolve`, a function from a project path to its file, or `nil` outside the project
   - `:paths`, a function that lists the project's files
-  - `:getenv`, a function from an environment variable's name to its value"
+  - `:getenv`, a function from an environment variable's name to its value
+  - `:record!`, a function of a call's spend, which keeps it, see [[bare-edit.spar.spend/entry]]"
   (:require [bare-edit.spar.adapters :as adapters]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.config :as config]
@@ -17,6 +18,7 @@
             [bare-edit.spar.index :as index]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.request :as request]
+            [bare-edit.spar.spend :as spend]
             [bare-edit.spar.transport :as transport]
             [clojure.string :as str]))
 
@@ -59,10 +61,11 @@
                           :sent body))))
 
 (defn- start-call!
-  "Starts the call `call` from the page in `ctx` with the request `built`, in `spar`'s state.
-  The request `id` gets the reply. It is sent with the API key `key` and streamed as
-  `stream`, and it is among the running calls, by `call`, until it ends."
-  [spar {:keys [page reply! event!]} id call built key stream]
+  "Starts the call that the page in `ctx` asked for in `req`, in `spar`'s state.
+  The call is made with the request `built`, sent with the API key `key` and streamed as
+  `stream`. The request's `:id` gets the reply, and the call is among the running calls, by
+  its `:call`, until it ends. Once it is answered, its spend goes to the context's `:record!`."
+  [spar {:keys [page reply! event! record!]} {:keys [id call] :as req} built key stream]
   (let [stop (promise)
         k [page call]
         {:keys [request asked]} built
@@ -79,7 +82,9 @@
                     :on-event #(event! (:event %) (assoc (dissoc % :event) :call call))
                     :on-done  (fn [r]
                                 (swap! (:calls spar) dissoc k)
-                                (answer! reply! id asked body r))}))))
+                                (answer! reply! id asked body r)
+                                (some-> (spend/entry (java.util.Date.) req (:provider request) r)
+                                        record!))}))))
 
 (defmulti handle
   "Answers BareSpar's request `req`, with BareSpar's state `spar` and the context `ctx`.
@@ -108,7 +113,7 @@
                          " to your key, then start the editor again.")])))
 
 (defmethod handle :spar/call [spar {:keys [settings reply! resolve paths getenv] :as ctx}
-                              {:keys [id call assistant recipe parts provider] :as req}]
+                              {:keys [id assistant recipe parts provider] :as req}]
   (let [data @(:data spar)
         never-send (:never-send settings)]
     (if-let [[status message] (refusal data settings resolve getenv req)]
@@ -123,7 +128,7 @@
                                  provider data)]
         (if (:missing built)
           (reply! id :error {:message (str "The call lacks the parts " (str/join ", " (:missing built)) ".")})
-          (start-call! spar ctx id call built (api-key getenv provider) (get-in data [:recipes assistant recipe :stream])))))))
+          (start-call! spar ctx req built (api-key getenv provider) (get-in data [:recipes assistant recipe :stream])))))))
 
 (defmethod handle :spar/stop [spar {:keys [page reply!]} {:keys [id] :as req}]
   (when-let [stop! (get @(:calls spar) [page (:call req)])]

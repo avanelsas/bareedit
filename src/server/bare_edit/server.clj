@@ -13,6 +13,7 @@
             [bare-edit.spar.privacy :as privacy]
             [bare-edit.spar.protocol :as sp]
             [bare-edit.spar.server :as spar]
+            [bare-edit.spar.spend :as spend]
             [babashka.fs :as fs]
             [clojure.java.io :as io]
             [clojure.string :as str]
@@ -176,10 +177,28 @@
 ;; Every operation that bare-edit.spar.protocol/ops lists goes to BareSpar, see
 ;; bare-edit.spar.server.
 
+(def ^:private spend-lock
+  "The lock each spend is added to a usage file under.
+  So the lines of calls that end together never mix."
+  (Object.))
+
+(defn record-spend!
+  "Adds the spend `spend` to the end of the usage file `file`, as one line.
+  The line is [[bare-edit.spar.spend/line]]. A write that fails prints a warning and throws
+  nothing, since the call it records was already answered."
+  [file spend]
+  (try
+    (locking spend-lock
+      (fs/create-dirs (fs/parent file))
+      (spit (str file) (spend/line spend) :append true))
+    (catch Exception e
+      (binding [*out* *err*]
+        (println (str "Could not record a call's spend in " file ": " (ex-message e)))))))
+
 (defn- spar-context
   "The context BareSpar answers the request from the connection in `ctx` with.
   See [[bare-edit.spar.server]]."
-  [{:keys [root channel reply!] :as ctx}]
+  [{:keys [root channel reply! config-file] :as ctx}]
   (let [checked (settings-now ctx)]
     {:page     channel
      :settings (:spar checked)
@@ -187,7 +206,8 @@
      :event!   (fn [kind m] (reply! (p/event kind m)))
      :resolve  #(paths/resolve-in root %)
      :paths    #(:paths (files/listing root (shown checked)))
-     :getenv   (getenv ctx)}))
+     :getenv   (getenv ctx)
+     :record!  #(record-spend! (config/usage-file config-file) %)}))
 
 (defmethod handle :default [ctx {:keys [id op] :as req}]
   ;; BareSpar answers through :reply!, so nothing is returned to answer with
