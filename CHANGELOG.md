@@ -13,6 +13,10 @@ the command's options and the keys may still change.
   next to the settings file: when it was made, the assistant and kind of call, the model
   asked for and the one that answered, the options, and the tokens of each kind. It holds
   no prompt, code or file name.
+- **`bb usage`, a summary of what the calls to a model spent.** It reads `usage.edn` and
+  prints, for each assistant, kind of call and model, the calls, the tokens, the share read
+  from the cache and the cost at the prices in the settings, and how long you paused
+  between chat calls.
 
 ## [0.11.0] - 2026-12-16
 

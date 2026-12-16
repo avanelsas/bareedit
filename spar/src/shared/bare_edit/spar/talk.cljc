@@ -457,31 +457,39 @@
     (/ (reduce + (map (fn [[kind n]] (* n (get prices kind 0))) usage))
        1e6)))
 
-(defn- prices-for
-  "The prices in the provider entry `provider` for the model `model` that answered.
-  `provider` is the entry the call went to, see [[call-entry]], so its `:model` is the one
-  asked for. A dated snapshot, such as `gpt-5-2025-08-07`, has the prices of the model
-  asked for, `gpt-5`. Any other model has none."
-  [provider model]
-  (let [{asked :model prices :prices} provider]
-    (or (get prices model)
-        (when (some-> model (str/starts-with? (str asked "-")))
-          (get prices asked)))))
+(defn prices-for
+  "The prices among `prices`, by model, of the model `model` that answered, or `nil`.
+  `asked` is the model the call asked for. A dated snapshot of it, such as
+  `gpt-5-2025-08-07` for `gpt-5`, has its prices. Any other model has none."
+  [prices asked model]
+  (or (get prices model)
+      (when (some-> model (str/starts-with? (str asked "-")))
+        (get prices asked))))
+
+(defn priced
+  "The cost of `usage` at `prices`, as `{:dollars :partial?}`, see [[cost]].
+  `:partial?` says some of its tokens had no price, or that there were no `prices`."
+  [usage prices]
+  {:dollars  (cost usage prices)
+   :partial? (boolean (or (nil? prices)
+                          (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage)))})
+
+(defn total
+  "The sum of the costs `costs`, each as [[priced]] gives it, or `nil` when none has prices."
+  [costs]
+  (when (some :dollars costs)
+    {:dollars  (reduce + (keep :dollars costs))
+     :partial? (boolean (some :partial? costs))}))
 
 (defn spent
   "What `session` cost, as `{:dollars :partial?}`, or `nil` when no reply has prices.
   `:partial?` says some usage had no prices."
   [session]
-  (let [calls (into {} (map (juxt :call/id identity)) (:calls session))
-        priced (for [{:reply/keys [call model usage]} (:replies session)
-                     :when (seq usage)
-                     :let [prices (some-> (get calls call) (->> (call-entry (:kind session))) (prices-for model))]]
-                 {:dollars  (cost usage prices)
-                  :partial? (or (nil? prices)
-                                (some (fn [[kind n]] (and (pos? n) (not (contains? prices kind)))) usage))})]
-    (when (some :dollars priced)
-      {:dollars  (reduce + (keep :dollars priced))
-       :partial? (boolean (some :partial? priced))})))
+  (let [calls (into {} (map (juxt :call/id identity)) (:calls session))]
+    (total (for [{:reply/keys [call model usage]} (:replies session)
+                 :when (seq usage)]
+             (priced usage (when-let [entry (some->> (get calls call) (call-entry (:kind session)))]
+                             (prices-for (:prices entry) (:model entry) model)))))))
 
 ;; ── Exit ───────────────────────────────────────────────────────────────
 
