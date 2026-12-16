@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+The assistants work with OpenAI: the settings file shows an example entry for OpenAI's
+models, every review works there, and the cost line counts OpenAI's cache writes.
+
 ### Added
 
 - **An example entry for OpenAI in the settings file.** It makes the default choices on
@@ -414,7 +419,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.10.0
 [0.9.5]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.5
 [0.9.4]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.4
