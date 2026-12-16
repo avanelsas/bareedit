@@ -31,6 +31,8 @@
                                       {:replace-existing true})
                              ((requiring-resolve 'bare-edit.github-pages-demo.snapshot/write!)
                               "." (str out "/github-pages-demo.edn")))}
+  usage {:doc "Print what the calls to a model spent, from the usage file next to the settings file"
+         :task (apply (requiring-resolve 'bare-edit.usage/-main) *command-line-args*)}
   docstrings {:doc "Check every docstring against .claude/rules/docstrings.md; exits 1 on a problem"
               :extra-paths ["dev"]
               :task (apply (requiring-resolve 'bare-edit.docstrings/-main) *command-line-args*)}

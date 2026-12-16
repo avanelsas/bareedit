@@ -24,6 +24,7 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 | Lint | `clj-kondo --lint src test spar dev github-pages-demo` |
 | Check docstrings | `bb docstrings` |
 | Check that BareSpar requires no editor namespace | `bb spar-boundary` |
+| Print what the calls to a model spent, from `usage.edn` next to the settings file | `bb usage` |
 | Write `docs/default-config.edn`, the text of a new settings file, after a default changes; `bb cljs-test` fails until it matches | `bb default-config` |
 | Build the browser bundle | `bb build` |
 | Build the jar, or install it in `~/.m2` | `bb jar`, `bb install` |

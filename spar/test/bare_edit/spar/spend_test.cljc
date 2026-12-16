@@ -76,3 +76,62 @@
       (is (str/ends-with? text "}\n"))
       (is (= 1 (count (re-seq #"\n" text))))
       (is (str/includes? text ":spend/usage")))))
+
+(defn- spend-at
+  "A spend of the assistant `assistant` in the role `role`, made `minutes` after [[at]].
+  It used the tokens `usage`."
+  [assistant role minutes usage]
+  {:spend/at        #?(:clj (java.util.Date. (+ (inst-ms at) (* minutes 60000)))
+                       :cljs (js/Date. (+ (inst-ms at) (* minutes 60000))))
+   :spend/assistant assistant
+   :spend/role      role
+   :spend/provider  "anthropic"
+   :spend/asked     "claude-opus-5-5"
+   :spend/model     "claude-opus-5-5"
+   :spend/usage     usage})
+
+(def ^:private providers
+  "The provider entries the spends are priced at, by name."
+  {"anthropic" {:model  "claude-sonnet-5-5"
+                :prices {"claude-opus-5-5" {:input 4.0 :cache-read 0.2 :output 20.0}}}})
+
+(deftest totals-by-assistant-role-and-model
+  (let [[review talk :as totals]
+        (spend/totals providers
+                      [(spend-at :coding :talk 0 {:input 1000 :cache-read 9000 :output 100})
+                       (spend-at :coding :talk 1 {:input 1000 :cache-read 9000 :output 100})
+                       (spend-at :coding :review 2 {:input 100000 :output 10000})])]
+    (testing "one total for each, the costiest first"
+      (is (= 2 (count totals)))
+      (is (= [:review :talk] (map :total/role totals))))
+    (testing "the calls and their tokens are added up"
+      (is (= 2 (:total/calls talk)))
+      (is (= {:input 2000 :cache-read 18000 :output 200} (:total/usage talk))))
+    (testing "the share of the input read from the cache"
+      (is (= 0.9 (:total/cache-share talk)))
+      (is (= 0.0 (:total/cache-share review))))
+    (testing "the cost is at the prices of the model asked for, even after the entry's model changed"
+      (is (< (abs (- 0.0156 (:total/dollars talk))) 1e-9))
+      (is (false? (:total/partial? talk))))))
+
+(deftest a-total-without-prices
+  (let [[t] (spend/totals {} [(spend-at :spec :talk 0 {:input 10 :output 1})])]
+    (is (nil? (:total/dollars t)))
+    (is (true? (:total/partial? t)))))
+
+(deftest gaps-between-talk-calls
+  (is (= [{:gaps/assistant :coding :gaps/under-5-minutes 2 :gaps/under-an-hour 1 :gaps/over-an-hour 1}
+          {:gaps/assistant :spec :gaps/under-5-minutes 0 :gaps/under-an-hour 0 :gaps/over-an-hour 0}]
+         (spend/gaps [(spend-at :coding :talk 0 {:input 1})
+                      (spend-at :coding :talk 2 {:input 1})
+                      (spend-at :coding :review 3 {:input 1})
+                      (spend-at :coding :talk 4 {:input 1})
+                      (spend-at :coding :talk 30 {:input 1})
+                      (spend-at :coding :talk 200 {:input 1})
+                      (spend-at :spec :talk 10 {:input 1})]))))
+
+(deftest a-dated-model-is-priced-as-the-model-asked-for
+  (let [[t] (spend/totals providers [(assoc (spend-at :coding :review 0 {:input 1000000})
+                                            :spend/model "claude-opus-5-5-20261201")])]
+    (is (= 4.0 (:total/dollars t)))
+    (is (false? (:total/partial? t)))))
