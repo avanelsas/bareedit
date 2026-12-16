@@ -90,6 +90,19 @@
  ;; leaves out the share :talk-drop of its oldest turns. The cache keeps a chat for an
  ;; hour, so a pause between messages costs nothing extra. Set :cache-ttl to "5m" only
  ;; when you answer within minutes.
+ ;; An example for OpenAI, tried on each kind of call but not measured for quality: the
+ ;; same choices on OpenAI's models, gpt-6.3-astra where Opus answers and gpt-6.2-sol
+ ;; where Sonnet does. Astra costs about twice as much as Opus. To use it, copy the entry
+ ;; next to the "anthropic" one, take off all its ;; marks, and set :provider to "openai".
+ ;; The cost line counts OpenAI's cache writes as plain input, so it reads a little low,
+ ;; and the efforts xhigh and max are not accepted yet.
+ ;; ;; "openai" {:adapter      :openai
+ ;; ;;           :model        "gpt-6.3-astra"
+ ;; ;;           :key-env      "OPENAI_API_KEY"
+ ;; ;;           :options      {:reasoning_effort "high"}
+ ;; ;;           :by-role      {:talk {:options {:reasoning_effort "medium"}}, :skeleton {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}, :what-next {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}, :exit-check {:model "gpt-6.2-sol", :options {:reasoning_effort "low"}}, :blind-spots {:model "gpt-6.2-sol"}}
+ ;; ;;           :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
+ ;; ;;           :prices       {"gpt-6.3-astra" {:input 8, :output 40, :cache-read 0.4}, "gpt-6.2-sol" {:input 2, :output 10, :cache-read 0.1}, "gpt-6-luna" {:input 0.1, :output 0.5, :cache-read 0.01}}}
  ;; :spar {:provider   "anthropic"
  ;;        :providers  {"anthropic" {:adapter      :anthropic
  ;;                                  :model        "claude-opus-5-5"

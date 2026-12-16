@@ -520,3 +520,13 @@
       (is (= "Name at most 2 blind spots. Known already, do not name: Undo, Edges." (last (texts-of built))))
       (is (= "Name at most 3 blind spots. Known already, do not name: none."
              (request/part-text (:parts data) :blind-spots-ask {:count 3 :known []}))))))
+
+(deftest the-values-a-schema-lists
+  (testing "no value a reply schema lists holds a double quote, which OpenAI's strict schemas refuse"
+    (let [values (concat (mapcat documents/checks (keys documents/kinds))
+                         (mapcat documents/required-headings (keys documents/kinds))
+                         (mapcat principles/labels principles/stages)
+                         (mapcat blind-spots/names principles/stages)
+                         (mapcat lenses/names lenses/lenses))]
+      (is (seq values))
+      (is (= [] (filterv #(str/includes? % "\"") values))))))

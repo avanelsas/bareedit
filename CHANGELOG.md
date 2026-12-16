@@ -7,6 +7,20 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **An example entry for OpenAI in the settings file.** It makes the default choices on
+  OpenAI's models, tried on each kind of call but not measured for quality: `gpt-6.3-astra`
+  for the document chats and the reviews, and `gpt-6.2-sol` for the coding chat and the
+  short checks, with their prices. It is commented out, so nothing changes until you
+  copy it.
+
+### Fixed
+
+- **An exploration review works with OpenAI.** One of its readiness checks held double
+  quotes, which OpenAI refuses in a reply schema. It now reads "The alternatives include
+  doing nothing, and the developer can say why not".
+
 ## [0.10.0] - 2026-12-15
 
 The assistants name a document's blind spots, and cost much less for the same answers:

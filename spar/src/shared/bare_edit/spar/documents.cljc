@@ -92,7 +92,7 @@
   ["The problem statement is stable"
    "Each assumption is defended or dropped"
    "Each unknown is resolved or accepted as a risk"
-   "The alternatives include \"do nothing\" and the developer can say why not"])
+   "The alternatives include doing nothing, and the developer can say why not"])
 
 (def spec-checks
   "The readiness checks of a spec, in order: when each holds, it is done."

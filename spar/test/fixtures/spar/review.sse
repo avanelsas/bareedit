@@ -1089,10 +1089,10 @@ event: content_block_delta
 data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lternatives "}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"include \\\"do"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"include doi"}}
 
 event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":" nothing\\\" a"}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ng nothing, a"}}
 
 event: content_block_delta
 data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"nd the devel"}}

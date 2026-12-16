@@ -28,6 +28,24 @@
                 "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore"
                 ".netrc" ".npmrc" ".pgpass" "*.kdbx"]})
 
+(def example-entries
+  "Provider entries the settings file shows as examples, by name, not used unless copied.
+  The `\"openai\"` entry makes the default Anthropic entry's choices on OpenAI's models,
+  tried but not measured for quality: the flagship where Opus answers and the balanced model where Sonnet does."
+  {"openai" {:adapter      :openai
+             :model        "gpt-6.3-astra"
+             :key-env      "OPENAI_API_KEY"
+             :options      {:reasoning_effort "high"}
+             :by-role      {:talk        {:options {:reasoning_effort "medium"}}
+                            :skeleton    {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
+                            :what-next   {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
+                            :exit-check  {:model "gpt-6.2-sol" :options {:reasoning_effort "low"}}
+                            :blind-spots {:model "gpt-6.2-sol"}}
+             :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
+             :prices       {"gpt-6.3-astra" {:input 8.00 :output 40.00 :cache-read 0.40}
+                            "gpt-6.2-sol"   {:input 2.00 :output 10.00 :cache-read 0.10}
+                            "gpt-6-luna"    {:input 0.10 :output 0.50 :cache-read 0.01}}}})
+
 (defn over
   "The map `top` laid over the map `base`, all the way down.
   A key whose value is a map in both is laid over the same way, and any other value of

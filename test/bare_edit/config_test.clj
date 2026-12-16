@@ -176,6 +176,13 @@
                [:invalid [:spar :providers "anthropic" :by-assistant :coding :talk :model]]}
              (set (map (juxt :problem :path) problems)))))))
 
+(deftest the-example-entries
+  (testing "each example entry, copied into the settings, holds and is checked without a problem"
+    (doseq [[entry-name entry] sp/example-entries]
+      (let [{:keys [spar problems]} (config/check (pr-str {:spar {:provider entry-name :providers {entry-name entry}}}))]
+        (is (= [] problems) entry-name)
+        (is (= entry-name (:provider spar)) entry-name)))))
+
 (deftest a-model-by-role
   (let [{:keys [spar problems]}
         (config/check (str "{:spar {:providers {\"anthropic\" {:by-role {:exit-check {:model \"claude-haiku-5-5\""
