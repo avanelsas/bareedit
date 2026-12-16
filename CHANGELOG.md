@@ -17,6 +17,10 @@ the command's options and the keys may still change.
 
 ### Fixed
 
+- **OpenAI's efforts and cache writes.** An OpenAI entry takes the `:reasoning_effort`
+  values `none` and `xhigh`. The cost line counts the tokens OpenAI writes to its cache
+  apart, at the entry's `:cache-write` price, instead of as plain input. The example entry
+  has those prices.
 - **An exploration review works with OpenAI.** One of its readiness checks held double
   quotes, which OpenAI refuses in a reply schema. It now reads "The alternatives include
   doing nothing, and the developer can say why not".

@@ -176,6 +176,15 @@
                [:invalid [:spar :providers "anthropic" :by-assistant :coding :talk :model]]}
              (set (map (juxt :problem :path) problems)))))))
 
+(deftest openai-efforts
+  (testing "an OpenAI entry takes the efforts from none to xhigh, and refuses max"
+    (let [problems #(:problems (config/check (pr-str {:spar {:providers {"openai" {:adapter :openai :model "m"
+                                                                                  :options {:reasoning_effort %}}}}})))]
+      (is (= [] (problems "none")))
+      (is (= [] (problems "xhigh")))
+      (is (= [[:invalid [:spar :providers "openai" :options :reasoning_effort]]]
+             (map (juxt :problem :path) (problems "max")))))))
+
 (deftest the-example-entries
   (testing "each example entry, copied into the settings, holds and is checked without a problem"
     (doseq [[entry-name entry] sp/example-entries]
