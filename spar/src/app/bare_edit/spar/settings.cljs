@@ -84,15 +84,42 @@
                        "costs nothing extra. Set :cache-ttl to \"5m\" only when you answer within "
                        "minutes."))))
 
+(defn- key-lines
+  "The keys of `entry` that it has, in the order of [[entry-keys]], each with its value."
+  [entry]
+  (let [key-width (apply max (map #(count (str %)) entry-keys))]
+    (for [k entry-keys :when (contains? entry k)]
+      (str (.padEnd (str k) key-width) " " (pr-str (get entry k))))))
+
+(defn- example-lines
+  "The lines that show [[bare-edit.spar.protocol/example-entries]], commented twice.
+  Taking one comment mark off, as the settings file's test does, leaves them comments."
+  []
+  (concat
+   (comment-lines " ;; "
+                  (str "An example for OpenAI, tried on each kind of call but not measured for quality: the same choices on OpenAI's models, "
+                       "gpt-6.3-astra where Opus answers and gpt-6.2-sol where Sonnet does. Astra "
+                       "costs about twice as much as Opus. To use it, copy the entry next to the "
+                       "\"anthropic\" one, take off all its ;; marks, and set :provider to \"openai\". "
+                       "The cost line counts OpenAI's cache writes as plain input, so it reads a "
+                       "little low, and the efforts xhigh and max are not accepted yet."))
+   (mapcat (fn [[entry-name entry]]
+             (let [open (str " ;; ;; " (pr-str entry-name) " {")
+                   indent (str " ;; ;;" (apply str (repeat (- (count open) 6) " ")))
+                   [first-line & more] (key-lines entry)]
+               (concat [(str open first-line)]
+                       (map #(str indent %) (butlast more))
+                       [(str indent (last more) "}")])))
+           sp/example-entries)))
+
 (defn lines
   "The lines of the settings file that show BareSpar's default settings, as comments."
   []
   (let [{:keys [provider providers never-send]} sp/default-settings
         [entry-name entry] (first providers)
-        key-width (apply max (map #(count (str %)) entry-keys))
         open (str " ;;        :providers  {" (pr-str entry-name) " {")
         indent (str " ;;" (apply str (repeat (- (count open) 3) " ")))
-        lines (for [k entry-keys] (str (.padEnd (str k) key-width) " " (pr-str (get entry k))))]
+        lines (key-lines entry)]
     (concat
      [" ;; BareSpar, BareEdit's sparring partner: the assistants for explorations, specs,"
       " ;; plans and code. Its calls go to the entry of the providers that :provider names,"
@@ -114,6 +141,7 @@
       " ;; these. The files in :never-send are never sent to the model: each is a pattern"
       " ;; matched against a file's name, where * stands for any characters."]
      (cost-lines)
+     (example-lines)
      [(str " ;; :spar {:provider   " (pr-str provider))
       (str open (first lines))]
      (map #(str indent %) (butlast (rest lines)))
