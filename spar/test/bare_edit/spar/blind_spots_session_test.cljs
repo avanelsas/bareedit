@@ -81,6 +81,24 @@
       (is (= :talk (:recipe req)))
       (is (str/starts-with? (get-in req [:parts :text]) "Let's talk about the blind spot Time."))
       (is (= ["Cost"] (open-areas c2))))
+    (testing "an answer typed after it goes along, and closes it too"
+      (let [c3 (d/run c [:spar/send (str "talk " one ": Use a clock")])
+            text (get-in (d/request-of c3 :spar/call) [:parts :text])]
+        (is (str/starts-with? text "Let's talk about the blind spot Time."))
+        (is (str/ends-with? text "\n\nMy answer: Use a clock"))
+        (is (= ["Cost"] (open-areas c3)))))
+    (testing "when it cannot be sent, it stays open and the typed line is given back"
+      (let [line (str "talk " one ": Use a clock")
+            draft #(get-in % [:spar :pane :draft])
+            offline (d/run (assoc-in c [:view :connected?] false) [:spar/submit line])
+            unknown (d/run c [:spar/submit "talk 99: Use a clock"])]
+        (is (= :not-connected (:kind (d/last-note offline))))
+        (is (= ["Time" "Cost"] (open-areas offline)))
+        (is (= line (draft offline)))
+        (is (= {:kind :not-answered :id 99 :reason :unknown} (d/last-note unknown)))
+        (is (= "talk 99: Use a clock" (draft unknown)))
+        (is (= "" (draft (d/run c [:spar/submit line]))))
+        (is (= "talk 99: x\n\nhalf" (draft (d/run c [:spar/draft "half"] [:spar/send "talk 99: x"]))))))
     (testing "dismiss and talk answer only blind spots"
       (let [c3 (d/run (s/suggested) [:spar/send "dismiss 1"])]
         (is (= {:kind :not-answered :id 1 :reason :not-blind-spot} (d/last-note c3))))
@@ -90,6 +108,36 @@
       (is (= {:kind :no-blind-spots}
              (d/last-note (d/run c [:spar/send (str "dismiss " two)] [:spar/send (str "talk " one)]
                                  [:spar/send "dismiss all"])))))))
+
+(deftest talking-about-a-blind-spot-while-a-reply-runs
+  (let [c (found (s/accepted) ["Time" "Cost"])
+        [one] (mapv :suggestion/id (talk/open-blind-spots (d/session c)))
+        line (str "talk " one ": Use a clock")
+        busy (d/run c [:spar/submit "Hi"])
+        reply (d/ended (d/request-of busy :spar/call) {:move "ask" :text "Ok."})
+        waiting (d/run busy [:spar/submit line] [:spar/submit "And more"])
+        closed #(assoc-in % [:view :open] {})
+        draft #(get-in % [:spar :pane :draft])]
+    (testing "it waits, and is open until it is sent"
+      (is (= ["Time" "Cost"] (open-areas waiting)))
+      (is (= [line "And more"] (map :message/line (:queued (d/session waiting))))))
+    (testing "when the reply ends, the messages go as one, and it is closed"
+      (let [c2 (d/run waiting reply)
+            text (get-in (d/request-of c2 :spar/call) [:parts :text])]
+        (is (str/starts-with? text "Let's talk about the blind spot Time."))
+        (is (str/ends-with? text "\n\nMy answer: Use a clock\n\nAnd more"))
+        (is (= ["Cost"] (open-areas c2)))))
+    (testing "when they cannot be sent then, it stays open, and what was typed is given back"
+      (let [c2 (d/run (closed waiting) reply)]
+        (is (= :closed (:kind (d/last-note c2))))
+        (is (= ["Time" "Cost"] (open-areas c2)))
+        (is (= (str line "\n\nAnd more") (draft c2)))))
+    (testing "one dismissed while it waits keeps that one decision"
+      (let [c2 (d/run waiting [:spar/send (str "dismiss " one)] reply)]
+        (is (= [:accepted] (keep #(when (= one (:decision/suggestion %)) (:decision/answer %))
+                                 (:decisions (d/session c2)))))))
+    (testing "with the document closed, it waits as chat does"
+      (is (= [line] (map :message/line (:queued (d/session (d/run (closed busy) [:spar/submit line])))))))))
 
 (deftest a-document-without-the-section-gets-it-first
   (let [c (d/edited (s/accepted) s/document-path "## Blind spots\n" "")

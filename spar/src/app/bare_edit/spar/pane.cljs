@@ -313,7 +313,8 @@
           (str "advice and a number, such as advice " (first pending) " · no all · or no and numbers")
           (= :blind-spots (:recipe r))
           (str "dismiss all · dismiss and numbers, such as dismiss " (first pending)
-               " · or talk and a number, such as talk " (first pending))
+               " · or talk and a number, such as talk " (first pending)
+               " or talk " (first pending) ": your answer")
           :else
           (str "yes all · no all · or by number, such as yes " (str/join " " (take 2 pending))))])]))
 
@@ -448,7 +449,7 @@
                       ", or no all to dismiss them")
     :blind-spots (str (count ids) (if (= 1 (count ids)) " blind spot is" " blind spots are")
                       " open: type dismiss all, dismiss and numbers, or talk and a number, such as talk "
-                      (first ids))
+                      (first ids) " or talk " (first ids) ": your answer")
     :exit       (str n (if (= 1 n) " suggestion is" " suggestions are")
                      " open: type discard to exit anyway, or answer them first")))
 
@@ -481,8 +482,8 @@
      [:div {:class "slot"} (some-> (progress a document) progress-view)]
      [:div {:class transcript-class}
       (for [r (transcript a)] (row-view a (or unfolded #{}) highlight r))
-      (when-let [queued (:queued a)]
-        [:div {:class "said queued"} [:span {:class "prompt"} "> "] queued
+      (when-let [queued (seq (:queued a))]
+        [:div {:class "said queued"} [:span {:class "prompt"} "> "] (talk/messages-text queued)
          [:span {:class "muted"} "  sends when the reply ends"]])]
      [:div {:class "slot"} (when waiting [:div {:class "awaiting"} (awaiting-text waiting)])]
      [:div {:class "input"}

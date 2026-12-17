@@ -283,14 +283,33 @@
         c2 (d/run c [:spar/send "Second"])]
     (testing "nothing is sent while the reply runs, and the message waits"
       (is (nil? (d/request-of c2 :spar/call)))
-      (is (= "Second" (:queued (d/session c2)))))
+      (is (= [{:message/text "Second" :message/line "Second"}] (:queued (d/session c2)))))
     (testing "when the reply ends, it is sent"
       (let [c3 (d/run c2 (d/ended req {:move "ask" :text "Ok."}))]
         (is (= "Second" (get-in (d/request-of c3 :spar/call) [:parts :text])))
-        (is (nil? (:queued (d/session c3))))))))
+        (is (empty? (:queued (d/session c3))))))
+    (testing "when it cannot be sent then, it is given back, before what is typed since"
+      (let [c3 (d/run (assoc-in c2 [:view :open] {}) [:spar/draft "Third"]
+                      (d/ended req {:move "ask" :text "Ok."}))]
+        (is (empty? (:queued (d/session c3))))
+        (is (= "Second\n\nThird" (get-in c3 [:spar :pane :draft])))))))
+
+(deftest a-waiting-message-nobody-typed-is-not-given-back
+  (let [busy (d/run (s/reviewed) [:spar/submit "Hi"])
+        waiting (d/run busy [:spar/submit "advice 1"])
+        c (d/run (assoc-in waiting [:view :connected?] false)
+                 (d/ended (d/request-of busy :spar/call) {:text "Ok."}))]
+    (is (= 1 (count (:queued (d/session waiting)))))
+    (is (empty? (:queued (d/session c))))
+    (is (= :not-connected (:kind (d/last-note c))))
+    (is (= "" (get-in c [:spar :pane :draft])))))
 
 (deftest no-call-without-what-it-needs
   (let [c (s/started)]
+    (testing "a typed message that cannot be sent is given back, and one that can is not"
+      (is (= "Hi" (get-in (d/run (assoc-in c [:view :connected?] false) [:spar/submit "Hi"]) [:spar :pane :draft])))
+      (is (= "Hi" (get-in (d/run (assoc-in c [:view :open] {}) [:spar/submit "Hi"]) [:spar :pane :draft])))
+      (is (= "" (get-in (d/run c [:spar/submit "Hi"]) [:spar :pane :draft]))))
     (testing "with the document closed, a note says so"
       (is (= {:kind :closed :path "docs/exploration.md" :for :talk}
              (d/last-note (d/run (assoc-in c [:view :open] {}) [:spar/send "Hi"])))))
@@ -444,7 +463,7 @@
     (testing "a bare yes while a reply runs answers the latest reply that ended, and does not wait"
       (let [c3 (d/run c [:spar/send "Go on"] [:spar/send "yes"])]
         (is (= :accepted (:decision/answer (talk/decision-of (d/session c3) 1))))
-        (is (nil? (:queued (d/session c3))))))))
+        (is (empty? (:queued (d/session c3))))))))
 
 (deftest several-in-one-file-are-one-edit
   (let [two {:move "ask" :text "And?" :suggestion {:section "Assumptions" :op "add" :find "" :text "- Notes exist."}}

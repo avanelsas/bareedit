@@ -7,6 +7,22 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Answer a blind spot in one line.** `talk 4: your answer` sends blind spot 4 to the
+  model together with your answer, and closes it.
+
+### Fixed
+
+- **Numbers may be written with a `#`, commas or a colon at the end.** `talk 4:`, `talk #4`
+  and `dismiss 4, 5` went to the model as chat, so the blind spots stayed open. The same
+  holds for the numbers after `yes`, `no` and `advice`.
+- **A blind spot stays open when `talk` cannot send it.** It was closed before, though the
+  model never saw it. The line you typed is now put back in the box.
+- **A message that cannot be sent is put back in the box.** Without a connection, or with
+  the document closed, the text was lost. The same holds for a message that waited for a
+  reply to end.
+
 ## [0.12.0] - 2026-12-17
 
 BareEdit keeps a record of what each call to a model spent, and `bareedit --usage` sums it up.
