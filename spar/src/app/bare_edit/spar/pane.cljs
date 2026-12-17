@@ -130,8 +130,13 @@
    [:run :accepted]   "ran"
    [:run :rejected]   "skipped"})
 
+(def ^:private blind-spot-words
+  "What the line of a blind spot shows on its right, by its status, where it differs."
+  {:pending "(dismiss or talk)"})
+
 (def ^:private status-words
-  {:accepted "accepted" :rejected "rejected" :stale "stale" :conflicting "conflict" :unplaced "not placed"})
+  {:accepted "accepted" :rejected "rejected" :dismissed "dismissed" :discussed "discussed"
+   :stale "stale" :conflicting "conflict" :unplaced "not placed"})
 
 (defn- markdown-view
   "The Markdown text `text`, coloured by `highlight`, in a `tag` of `class`, then `more`."
@@ -165,8 +170,9 @@
       [:span (str (op-words op) " " (or section path))]
       (when principle [:span {:class "principle"} principle])
       [:span {:class "fill"}]
-      [:span {:class "answer"} (get answer-words [op status]
-                                    (if (= :pending status) "(yes/no)" (status-words status)))]]
+      [:span {:class "answer"} (or (when (talk/blind-spot? s) (blind-spot-words status))
+                                   (answer-words [op status])
+                                   (if (= :pending status) "(yes/no)" (status-words status)))]]
      old
      new
      (when (= :run op) [:div {:class "why"} why])

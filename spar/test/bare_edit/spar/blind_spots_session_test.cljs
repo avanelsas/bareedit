@@ -51,6 +51,7 @@
         c2 (d/run c [:spar/send "dismiss all"])]
     (testing "dismiss all writes a line for each in the Blind spots section"
       (is (= {:kind :dismissed :ids ids} (d/last-note c2)))
+      (is (= #{:dismissed} (set (map #(:decision/answer (talk/decision-of (d/session c2) %)) ids))))
       (is (d/includes? c2 s/document-path "## Blind spots\n\n- Time: dismissed\n- Cost: dismissed\n- Failure: dismissed"))
       (is (empty? (open-areas c2))))
     (testing "the next run is told the dismissed areas, and asks for three again"
@@ -80,7 +81,17 @@
     (testing "it goes to the model as the developer's message, and is no longer open"
       (is (= :talk (:recipe req)))
       (is (str/starts-with? (get-in req [:parts :text]) "Let's talk about the blind spot Time."))
-      (is (= ["Cost"] (open-areas c2))))
+      (is (= ["Cost"] (open-areas c2)))
+      (is (= :discussed (:decision/answer (talk/decision-of (d/session c2) one)))))
+    (testing "it writes nothing in the document, and is not answered twice"
+      (is (empty? (d/effects-of c2 :edit)))
+      (doseq [line ["talk " "dismiss " "no "]]
+        (is (= {:kind :not-answered :id one :reason :discussed}
+               (d/last-note (d/run c2 [:spar/send (str line one)]))))))
+    (testing "a dismissed one is not answered twice either"
+      (doseq [line ["talk " "dismiss " "no "]]
+        (is (= {:kind :not-answered :id one :reason :dismissed}
+               (d/last-note (d/run c [:spar/send (str "dismiss " one)] [:spar/send (str line one)]))))))
     (testing "an answer typed after it goes along, and closes it too"
       (let [c3 (d/run c [:spar/send (str "talk " one ": Use a clock")])
             text (get-in (d/request-of c3 :spar/call) [:parts :text])]
@@ -109,6 +120,38 @@
              (d/last-note (d/run c [:spar/send (str "dismiss " two)] [:spar/send (str "talk " one)]
                                  [:spar/send "dismiss all"])))))))
 
+(deftest yes-and-no-do-not-answer-a-blind-spot
+  (let [c (found (s/accepted) ["Time" "Cost"])
+        [one two] (mapv :suggestion/id (talk/open-blind-spots (d/session c)))
+        refused (fn [id] {:kind :not-answered :id id :reason :blind-spot})]
+    (testing "by number, or all, they leave it open, write nothing and say what to type"
+      (doseq [[line ids] [[(str "yes " one) [one]] [(str "no " one) [one]]
+                          ["yes all" [one two]] ["no all" [one two]]]
+              :let [c2 (d/run c [:spar/send line])]]
+        (is (= (map refused ids)
+               (map #(select-keys % [:kind :id :reason]) (take-last (count ids) (:notes (d/session c2)))))
+            line)
+        (is (= ["Time" "Cost"] (open-areas c2)) line)
+        (is (empty? (d/effects-of c2 :edit)) line)))
+    (testing "dismiss still answers it"
+      (is (= ["Cost"] (open-areas (d/run c [:spar/send (str "dismiss " one)])))))
+    (testing "no stale clears one that an edit has made stale"
+      (let [noted (found (d/edited (s/accepted) s/document-path "## Blind spots\n" "## Blind spots\n\n## Notes\n")
+                         ["Time"])
+            spot-of #(last (:suggestions (d/session %)))
+            stale (d/edited noted s/document-path "## Blind spots\n\n## Notes\n" "")
+            status #(:status (talk/suggestion-status (d/session %) (spot-of %)))]
+        (is (= :stale (status stale)))
+        (is (= :rejected (status (d/run stale [:spar/send "no stale"]))))))
+    (testing "a point of a review of code is not dismissed as a blind spot"
+      (is (= {:kind :not-answered :id 1 :reason :not-blind-spot}
+             (d/last-note (d/run (s/reviewed) [:spar/send "dismiss 1"])))))
+    (testing "discard at exit still leaves it all and closes"
+      (let [asked (d/run c (s/command :spar/exit))
+            c2 (d/run asked (d/ended (d/request-of asked :spar/call) {:points [] :text "Fine."}))]
+        (is (= :exit-question (:kind (d/last-note c2))))
+        (is (nil? (d/session (d/run c2 [:spar/send "discard"]))))))))
+
 (deftest talking-about-a-blind-spot-while-a-reply-runs
   (let [c (found (s/accepted) ["Time" "Cost"])
         [one] (mapv :suggestion/id (talk/open-blind-spots (d/session c)))
@@ -134,7 +177,7 @@
         (is (= (str line "\n\nAnd more") (draft c2)))))
     (testing "one dismissed while it waits keeps that one decision"
       (let [c2 (d/run waiting [:spar/send (str "dismiss " one)] reply)]
-        (is (= [:accepted] (keep #(when (= one (:decision/suggestion %)) (:decision/answer %))
+        (is (= [:dismissed] (keep #(when (= one (:decision/suggestion %)) (:decision/answer %))
                                  (:decisions (d/session c2)))))))
     (testing "with the document closed, it waits as chat does"
       (is (= [line] (map :message/line (:queued (d/session (d/run (closed busy) [:spar/submit line])))))))))

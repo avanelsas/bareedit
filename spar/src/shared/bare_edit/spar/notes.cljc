@@ -37,9 +37,12 @@
       :unknown     (str "There is no suggestion " tag ".")
       :accepted    (str tag " is accepted already.")
       :rejected    (str tag " is rejected already.")
+      :discussed   (str tag " is discussed already.")
+      :dismissed   (str tag " is dismissed already.")
       :stale       (str tag " is stale: " (stale-text by))
       :conflicting (str tag " conflicts with #" with ". Answer that one first.")
       :unplaced    (str tag " could not be placed.")
+      :blind-spot  (str tag " is a blind spot. Type dismiss " id " or talk " id ".")
       :not-blind-spot (str tag " is not a blind spot. Answer it with yes or no.")
       :point       (str tag " is a point, with no edit to apply. Type advice " id
                         " for help with it, or no " id " to dismiss it."))))

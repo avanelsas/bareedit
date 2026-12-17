@@ -219,8 +219,12 @@
              :when (and (= call-id (:suggestion/call s)) (= :move (:suggestion/source s)))]
          (:suggestion/id s))))
 
+(def answers
+  "The answers a decision can hold. A blind spot is `:dismissed`, or `:discussed` in the talk."
+  #{:accepted :rejected :dismissed :discussed})
+
 (defn decision
-  "The decision `answer`, `:accepted` or `:rejected`, on the suggestion `id`, at the `version`."
+  "The decision `answer`, one of [[answers]], on the suggestion `id`, at the `version`."
   [id answer version]
   {:decision/suggestion id :decision/answer answer :decision/version version})
 
