@@ -4,8 +4,8 @@
   none, `:pane`, `:settings`, `:privacy-noted?` and `:next-call`. The session is the facts
   of [[bare-edit.spar.talk/empty-session]], with `:kind`, `:path`, `:seen`, the text each
   watched file had when last seen, `:scratch`, what arrived for a running call,
-  `:last-sent`, the latest request body, and `:queued`, a message that waits for the
-  running reply. Only the facts are history."
+  `:last-sent`, the latest request body, and `:queued`, the messages that wait for the
+  running reply, see [[bare-edit.spar.talk/messages-text]]. Only the facts are history."
   (:require [bare-edit.spar.anchors :as anchors]
             [bare-edit.spar.assistants :as assistants]
             [bare-edit.spar.notes :as notes]
@@ -18,7 +18,7 @@
   [kind path text]
   (merge talk/empty-session
          {:kind kind :path path :seen (if path {:document text} {})
-          :scratch {} :last-sent nil :queued nil}))
+          :scratch {} :last-sent nil :queued []}))
 
 (defn watching
   "Returns the session `a` watching the file `path`, whose text is `text` now.

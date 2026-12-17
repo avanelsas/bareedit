@@ -309,6 +309,7 @@
     {:kind :suggestion :id 2 :op :run :file "src/a.clj"}       "#2 Experiment on src/a.clj: yes to see it, no to skip it"
     {:kind :points :ids [2 3]}                                 "2 points are open: type yes all, no all, or yes and their numbers, such as yes 2 3"
     {:kind :code-points :ids [1]}                              "1 point is open: type advice and a number for help, such as advice 1, or no all to dismiss them"
+    {:kind :blind-spots :ids [4 5]}                            "2 blind spots are open: type dismiss all, dismiss and numbers, or talk and a number, such as talk 4 or talk 4: your answer"
     {:kind :exit :count 3}                                     "3 suggestions are open: type discard to exit anyway, or answer them first"))
 
 (deftest a-call-that-waits

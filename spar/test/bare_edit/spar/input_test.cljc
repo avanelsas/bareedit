@@ -12,6 +12,10 @@
     "no 2   4"     {}           {:answer :rejected :ids [2 4]}
     "yes all"      {}           {:answer :accepted :which :latest}
     "No All"       {}           {:answer :rejected :which :latest}
+    "dismiss 1, 2" {}           {:answer :accepted :ids [1 2] :only :blind-spots}
+    "dismiss 1,2." {}           {:answer :accepted :ids [1 2] :only :blind-spots}
+    "yes #3 #4"    {}           {:answer :accepted :ids [3 4]}
+    "no 3:"        {}           {:answer :rejected :ids [3]}
     "no stale"     {}           {:answer :rejected :which :stale}
     "discard"      {:exit-question? true} {:answer :rejected :which :pending :exit true}))
 
@@ -47,10 +51,35 @@
     "read notes/Idea.MD"      {:control :read :path "notes/Idea.MD"}
     "read ./notes//idea.md"   {:control :read :path "notes/idea.md"}))
 
+(deftest talking-about-a-blind-spot
+  (are [line want] (= want (dissoc (input/interpret line {}) :text))
+    "talk 1"                   {:control :talk-about :id 1}
+    "Talk #1"                  {:control :talk-about :id 1}
+    "talk 1:"                  {:control :talk-about :id 1}
+    "talk 1."                  {:control :talk-about :id 1}
+    "talk 1: Use a Lock"       {:control :talk-about :id 1 :reply "Use a Lock"}
+    "talk #12 :two\n\nlines: 2" {:control :talk-about :id 12 :reply "two\n\nlines: 2"}
+    "talk 1: 2"                {:control :talk-about :id 1 :reply "2"}
+    "talk 1.: x"               {:control :talk-about :id 1 :reply "x"})
+  (testing "the typed line is kept, so that it can be given back"
+    (is (= "Talk 1: A" (:text (input/interpret " Talk 1: A " {})))))
+  (testing "without one number, it is talk"
+    (are [line] (= {:talk line} (input/interpret line {}))
+      "talk"
+      "talk :"
+      "talk 1, 2"
+      "talk 2 me about cost"
+      "talk about 1: the lock"
+      "talk 99999999999999999999: x"
+      "dismiss 99999999999999999999")))
+
 (deftest talk
   (are [line] (= {:talk line} (input/interpret line {:latest 12}))
     "yes, but shorter"
     "yes please"
+    "yes ,"
+    "yes 3.5"
+    "no 3?"
     "no 12 or 13"
     "read the problem again"
     "read carefully"
@@ -73,6 +102,7 @@
   (is (= {:control :review :scope nil :lens "bugs"} (input/interpret "Review bugs" {:levels? true})))
   (is (= {:control :review :scope :changes :lens "bugs"} (input/interpret "review changes bugs" {:levels? true})))
   (is (= {:control :advice :id 3} (input/interpret "advice 3" {:levels? true})))
+  (is (= {:control :advice :id 3} (input/interpret "advice #3:" {:levels? true})))
   (is (= {:control :lenses :lens nil} (input/interpret "lenses" {:levels? true})))
   (is (= {:control :principles} (input/interpret "Principles" {})))
   (is (= {:control :lenses :lens "bugs"} (input/interpret "lenses bugs" {:levels? true})))

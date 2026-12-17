@@ -275,6 +275,11 @@
         :when (= :pending (:status st))]
     {:suggestion s :range (:range st)}))
 
+(defn messages-text
+  "The `:message/text` of each of `messages`, as the one text the model reads."
+  [messages]
+  (str/join "\n\n" (map :message/text messages)))
+
 (defn blind-spot?
   "Whether the suggestion `s` is a blind spot, made by Find blind spots."
   [s]

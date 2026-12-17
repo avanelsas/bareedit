@@ -6,11 +6,25 @@
   (:require [clojure.string :as str]))
 
 (defn- ids
-  "The numbers written in `words`, or `nil` when one of the words is not a number."
-  [words]
-  (let [digits (map #(re-matches #"\d+" %) words)]
-    (when (every? some? digits)
-      (mapv #?(:clj #(Long/parseLong %) :cljs #(js/parseInt % 10)) digits))))
+  "The numbers written in `text`, or `nil` when there are none or something else is there.
+  A number may have a `#` before it, commas may separate them, and a mark may end the last."
+  [text]
+  (let [listed (str/replace (str text) #"[\s.,:;]+$" "")
+        numbers (for [word (str/split listed #"[\s,]+")]
+                  (some-> (re-matches #"#?(\d+)" word) second parse-long))]
+    (when (every? some? numbers)
+      (vec numbers))))
+
+(defn- talk-about
+  "The control that the line `text` gives, such as `talk 4` or `talk 4: use a lock`, or `nil`.
+  What follows the first colon is the `:reply`, when there is something."
+  [text]
+  (let [[_ command reply] (re-matches #"([^:]*):?\s*([\s\S]*)" text)
+        [w args] (str/split (str/lower-case command) #"\s+" 2)
+        [id & others] (ids args)]
+    (when (and (= w "talk") id (empty? others))
+      (cond-> {:control :talk-about :id id :text text}
+        (seq reply) (assoc :reply reply)))))
 
 (defn- path?
   "Whether `word` looks like a path to a file: one word with a dot or a slash in it."
@@ -29,12 +43,15 @@
   "What the line `line` says, as data, whatever the moment, or `nil` for an empty line.
   It is an answer, `{:answer :accepted}` or `:rejected` with the `:ids`, `:which` or
   `:bare` it answers, and `:only` when only blind spots may take it, a `{:control k}` of
-  the pane, `{:discard true}`, or `{:talk t}`, with `t` the trimmed line. A result with
+  the pane, `{:discard true}`, or `{:talk t}`, with `t` the trimmed line. The control
+  `:talk-about` has the trimmed line as `:text`, and the developer's answer as `:reply`,
+  when there is one. A result with
   `:bare`, `:discard` or `:levels` waits for [[in-context]]. Answers and controls ignore case and the white space around words."
   [line]
   (let [text (str/trim line)
         words (str/split (str/lower-case text) #"\s+")
         [w & more] words
+        numbers (ids (second (str/split text #"\s+" 2)))
         verdict (verdicts w)
         path (second (str/split text #"\s+"))]
     (cond
@@ -49,17 +66,14 @@
       (and (= w "no") (= more ["stale"]))
       {:answer :rejected :which :stale}
 
-      (and (#{"yes" "no"} w) (seq more) (ids more))
-      {:answer verdict :ids (ids more)}
+      (and (#{"yes" "no"} w) numbers)
+      {:answer verdict :ids numbers}
 
       (and (= w "dismiss") (= more ["all"]))
       {:answer :accepted :which :blind-spots}
 
-      (and (= w "dismiss") (seq more) (ids more))
-      {:answer :accepted :ids (ids more) :only :blind-spots}
-
-      (and (= w "talk") (= 1 (count more)) (ids more))
-      {:control :talk-about :id (first (ids more))}
+      (and (= w "dismiss") numbers)
+      {:answer :accepted :ids numbers :only :blind-spots}
 
       (= words ["discard"])
       {:discard true :text text}
@@ -80,13 +94,13 @@
       (and (= w "lenses") (<= (count more) 1))
       {:control :lenses :lens (first more) :levels true :text text}
 
-      (and (= w "advice") (= 1 (count more)) (ids more))
-      {:control :advice :id (first (ids more)) :levels true :text text}
+      (and (= w "advice") (= 1 (count numbers)))
+      {:control :advice :id (first numbers) :levels true :text text}
 
       (and (#{"read" "forget"} w) (= 1 (count more)) (path? path))
       {:control (keyword w) :path (normalize-path path)}
 
-      :else {:talk text})))
+      :else (or (talk-about text) {:talk text}))))
 
 (defn in-context
   "What the parsed line `parsed` means at a moment, or talk when the moment does not allow it.

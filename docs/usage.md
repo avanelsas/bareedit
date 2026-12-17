@@ -100,11 +100,11 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 
 **The key.** The assistants call the API of the provider that the settings name, Anthropic by default, with your own key. BareEdit reads the key from the environment variable that the provider's entry names, `ANTHROPIC_API_KEY` by default, when it starts. Get a key from the provider, such as the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. A local server, such as Ollama, needs no key. See [Settings](#settings) for the providers. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
 
-**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends.
+**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends. A message that cannot be sent, such as when BareEdit is not connected, is put back in the box.
 
 **Suggestions.** A change the model proposes is a suggestion. It shows in the pane with its number, and in the file in place: new text in a tinted block, old text struck through. Nothing is written until you accept. A suggestion whose text you edit, or whose file changes on disk, becomes stale, and is shown as such. A point of a review that has no edit marks a place and says something about it.
 
-**What you can type.** These words mean something to the pane. Anything else you type goes to the model, so "yes, but shorter" is part of the chat.
+**What you can type.** These words mean something to the pane. Anything else you type goes to the model, so "yes, but shorter" is part of the chat. Numbers may also be written as `#4` or `4, 5`.
 
 | Typed | What it does | Where |
 |---|---|---|
@@ -113,7 +113,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | `yes all`, `no all` | answers the points of the latest review, exit check or skeleton | every assistant |
 | `no stale` | rejects every suggestion that an edit has made stale | every assistant |
 | `dismiss all`, `dismiss 4 5` | dismisses every open blind spot, or those, see Blind spots under [BareSpar](#barespar-the-assistants) | exploration, spec, plan |
-| `talk 4` | talks about blind spot 4 | exploration, spec, plan |
+| `talk 4`, `talk 4: your answer` | talks about blind spot 4, with your answer when you give one, and closes it | exploration, spec, plan |
 | `pending` | lists the suggestions still open | every assistant |
 | `read path`, `forget path`, `files` | lets the model read a file of the project too, stops it, lists them | every assistant |
 | `request` | shows the last request exactly as it was sent | every assistant |
@@ -136,7 +136,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 **Blind spots.** **Find blind spots**, in the palette of the exploration, spec and plan assistants, names what the document never touches, such as concurrency or undo in a spec, or rollout in a plan. A blind spot is not a fault: you only need to know it is there. Each run names at most three, the ones that would cost most, under BLIND SPOTS, with what is missing and one question. Answer each:
 
 - `dismiss 4`, or `dismiss all`: you know, and leave it. A line such as `- Concurrency: dismissed` goes into the document's Blind spots section, and later runs, in this session or another, skip that area.
-- `talk 4`: it goes into the chat as your message.
+- `talk 4`: it goes into the chat as your message, and is no longer open. Put your answer after a colon, such as `talk 4: one user at a time`, and it goes along. When it cannot be sent, the blind spot stays open and your line is back in the box.
 
 Blind spots you have not answered come back first: a run with three still open sends nothing and says so, and a run with one open looks for two more. When nothing is left worth naming, the run says so. Every document ends with the Blind spots section. One without it gets it at its end on the first run, and the assistants' own edits never touch it.
 

@@ -383,29 +383,72 @@
                                                  :call/range [(:from scope) (:to scope)])))))
     (call-model r :talk #(talk-parts text %) nil)))
 
-(defn- say
-  "Returns the result `r` after the developer said `text` to the model.
-  In code, it is about `given-scope`, or else what the open tab shows. While a reply runs,
-  it waits. When no call can be sent, a note says why, see [[cannot-call]]."
-  ([r text] (say r text nil))
-  ([{spar :spar v :view :as r} text given-scope]
+(defn- way-out
+  "How a message can go to the model now: `:send`, `:wait` while a reply runs, or why it cannot.
+  Why it cannot is `[kind values]` of a note, see [[cannot-call]]. `spar` is BareSpar's value
+  and `v` the view of the editor."
+  [spar v]
+  (if (talk/running (:session spar))
+    :wait
+    (or (cannot-call spar v) :send)))
+
+(defn- give-back
+  "Returns the result `r` with the typed `lines` in the input box again, before any draft there."
+  [r lines]
+  (change r update-in [:pane :draft] #(str/join "\n\n" (remove str/blank? (concat lines [%])))))
+
+(defn- answer-blind-spots
+  "Returns the result `r` with the blind spots `ids` answered, those that have no decision yet."
+  [{spar :spar :as r} ids]
   (let [a (:session spar)]
-    (if (talk/running a)
-      (change-session r assoc :queued (str/join "\n\n" (remove nil? [(:queued a) text])))
-      (if-let [[kind values] (cannot-call spar v)]
-        (note r kind values)
-        (let [scope (when (assistants/levels? (:kind a)) (or given-scope (scope-now v)))]
-          (-> r
-              (cond-> (assistants/levels? (:kind a)) (with-thread scope))
-              (add :talk (cond-> {:turn/role :developer :turn/call (next-call spar) :turn/text text}
-                           scope (assoc :turn/scope scope)))
-              (talk-call text scope))))))))
+    (reduce #(add %1 :decisions (talk/decision %2 :rejected (talk/version a)))
+            r
+            (remove #(talk/decision-of a %) (distinct ids)))))
+
+(defn- send-messages
+  "Returns the result `r` with `messages` sent to the model as one turn of the developer.
+  In code, it is about `given-scope`, or else what the open tab shows."
+  [{spar :spar v :view :as r} messages given-scope]
+  (let [levels? (assistants/levels? (:kind (:session spar)))
+        scope (when levels? (or given-scope (scope-now v)))
+        text (talk/messages-text messages)]
+    (-> r
+        (answer-blind-spots (keep :message/blind-spot messages))
+        (cond-> levels? (with-thread scope))
+        (add :talk (cond-> {:turn/role :developer :turn/call (next-call spar) :turn/text text}
+                     scope (assoc :turn/scope scope)))
+        (talk-call text scope))))
+
+(defn- deliver
+  "Returns the result `r` with `messages` sent, waiting for the running reply, or refused.
+  A message is `{:message/text :message/line :message/blind-spot}`: what the model reads,
+  the line the developer typed, when they did, and the blind spot it answers, if any. A
+  refusal gets a note and gives the typed lines back. `given-scope` is what it is about in
+  code, or `nil`, and a message that waits does not keep it. See also [[send-messages]]."
+  [{spar :spar v :view :as r} messages given-scope]
+  (let [way (way-out spar v)]
+    (case way
+      :wait (change-session r update :queued into messages)
+      :send (send-messages r messages given-scope)
+      (let [[kind values] way]
+        (-> r (note kind values) (give-back (keep :message/line messages)))))))
+
+(defn- say
+  "Returns the result `r` after `text`, which the developer did not type, goes to the model.
+  In code, it is about `given-scope`, when there is one. See [[deliver]]."
+  ([r text] (say r text nil))
+  ([r text given-scope] (deliver r [{:message/text text}] given-scope)))
+
+(defn- say-typed
+  "Returns the result `r` after the developer typed `text` for the model, see [[deliver]]."
+  [r text]
+  (deliver r [{:message/text text :message/line text}] nil))
 
 (defn- send-queued
-  "Returns the result `r` with the waiting message sent, when there is one."
+  "Returns the result `r` with the waiting messages delivered, when there are any."
   [{spar :spar :as r}]
-  (if-let [text (:queued (:session spar))]
-    (-> r (change-session assoc :queued nil) (say text))
+  (if-let [messages (seq (:queued (:session spar)))]
+    (-> r (change-session assoc :queued []) (deliver messages nil))
     r))
 
 ;; ── Commands ───────────────────────────────────────────────────────────
@@ -1167,8 +1210,10 @@
 
 (defn- talk-about
   "Returns the result `r` with the blind spot `id` taken into the talk.
-  It is answered, and the developer's message asks about it. Any other id gets a note."
-  [{spar :spar :as r} id]
+  The developer's message asks about it, with their `reply` at its end when there is one,
+  and the blind spot is answered when the message is sent, see [[deliver]]. For any other
+  id, a note says why, and the typed line `text` is given back."
+  [{spar :spar :as r} {:keys [id reply text]}]
   (let [a (:session spar)
         s (talk/suggestion a id)
         why (cond
@@ -1176,11 +1221,14 @@
               (not (talk/blind-spot? s))                 {:id id :reason :not-blind-spot}
               :else (why-not id (talk/suggestion-status a s) (:suggestion/op s) :rejected))]
     (if why
-      (note r :not-answered why)
-      (-> r
-          (add :decisions (talk/decision id :rejected (talk/version a)))
-          (say (str "Let's talk about the blind spot " (:suggestion/why s) ". "
-                    (:suggestion/point s)))))))
+      (-> r (note :not-answered why) (give-back [text]))
+      (deliver r
+               [{:message/text (str "Let's talk about the blind spot " (:suggestion/why s) ". "
+                                    (:suggestion/point s)
+                                    (when reply (str "\n\nMy answer: " reply)))
+                 :message/line text
+                 :message/blind-spot id}]
+               nil))))
 
 (defn- answer-ids
   "The ids that the answer `meaning` names, given the session `a`, or the kind of a note.
@@ -1279,7 +1327,7 @@
                    (review-changes r (:lens meaning))
                    (review-code r (:scope meaning) (:lens meaning))))
       :advice  (advice r (:id meaning))
-      :talk-about (talk-about r (:id meaning))
+      :talk-about (talk-about r meaning)
       :send    (send-result r)
       :principles (note r :principles {:stage (assistants/stage (:kind a))})
       :lenses  (if-let [l (if-let [w (:lens meaning)] (lenses/by-word w) (lenses/lens lenses/default-lens))]
@@ -1318,7 +1366,7 @@
 (defmethod step :spar/do [{spar :spar :as r} [_ meaning]]
   (if (:session spar)
     (cond
-      (:talk meaning)     (say r (:talk meaning))
+      (:talk meaning)     (say-typed r (:talk meaning))
       (:answer meaning)   (answer-suggestions r meaning)
       (:control meaning)  (control r meaning)
       :else               r)
