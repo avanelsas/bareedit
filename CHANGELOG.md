@@ -7,6 +7,10 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-17
+
+BareEdit keeps a record of what each call to a model spent, and `bareedit --usage` sums it up.
+
 ### Added
 
 - **A record of what each call to a model spent.** Each call adds a line to `usage.edn`,
@@ -430,7 +434,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.10.0
 [0.9.5]: https://github.com/avanelsas/bareedit/releases/tag/v0.9.5
