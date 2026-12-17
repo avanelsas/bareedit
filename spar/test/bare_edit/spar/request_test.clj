@@ -87,6 +87,8 @@
         (is (= (documents/required-headings :exploration)
                (get-in schema [:properties :suggestion :anyOf 0 :properties :section :enum])))
         (is (not (str/includes? (pr-str schema) ":ref/")))))
+    (testing "the reply's schema lists `move` before `text`, so the model chooses its move before it writes"
+      (is (= [:move :text :suggestion] (keys (get-in body [:output_config :format :schema :properties])))))
     (testing "the system prompt has the sections, and its cache mark keeps an hour"
       (is (str/includes? (get-in body [:system 0 :text]) "What would make it fail?"))
       (is (not (str/includes? (get-in body [:system 0 :text]) "{{SECTIONS}}")))
