@@ -48,8 +48,8 @@
            (main/problem-text {:problem :unknown-option :option :x})))))
 
 (deftest the-help-names-every-option
-  (doseq [option ["--build" "--no-open" "--version" "--help" "-v" "-h"]]
-    (is (str/includes? main/usage option) option)))
+  (doseq [option ["--build" "--no-open" "--usage" "--version" "--help" "-v" "-h"]]
+    (is (str/includes? main/help-text option) option)))
 
 (deftest the-version-in-a-properties-file
   (is (= "0.2.0" (main/properties-version "#Created by tools.build\nversion=0.2.0\ngroupId=com.github.avanelsas\n")))
@@ -63,8 +63,9 @@
         does (fn [& args] (main/action base args))]
     (is (= {:action :start :root proj :opts {}} (does "proj")))
     (is (= {:action :start :root base :opts {:no-open true}} (does "--no-open")))
-    (testing "help and version stop before the folder is looked at"
+    (testing "help, the usage summary and version stop before the folder is looked at"
       (is (= {:action :help} (does "--help" "missing")))
+      (is (= {:action :usage} (does "--usage" "missing")))
       (is (= {:action :version} (does "-v" "missing"))))
     (testing "an unknown option fails before help"
       (is (= :fail (:action (does "--help" "--verison")))))

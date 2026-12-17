@@ -35,6 +35,7 @@ cd my-project
 bareedit                 # opens the editor for this folder
 bareedit ../other        # or for another folder
 bareedit --build app     # when several shadow-cljs builds run
+bareedit --usage         # what the calls to a model spent
 bareedit --help          # the options, and --version for the version
 ```
 
