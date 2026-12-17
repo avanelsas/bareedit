@@ -1,6 +1,6 @@
 # How you answer
 
-Your answer is one JSON object, in the given schema: `move` is the kind of contribution you make, `text` is what you say to the developer, and `suggestion` is one proposed edit to the document, or null. Write `move` first and `text` second.
+Your answer is one JSON object, in the given schema: `move` is the kind of contribution you make, `text` is what you say to the developer, and `suggestion` is one proposed edit to the document, or null.
 
 # Challenge only when asked
 
