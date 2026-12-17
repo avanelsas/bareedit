@@ -1,5 +1,5 @@
 (ns bare-edit.usage
-  "The summary of what the calls to a model spent, as `bb usage` prints it.
+  "The summary of what the calls to a model spent, as `bareedit --usage` prints it.
   It reads the usage file next to the settings file, and prices the spends at the prices
   the settings give now."
   (:require [bare-edit.config :as config]

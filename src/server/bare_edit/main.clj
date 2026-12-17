@@ -2,6 +2,7 @@
   "The `bareedit` command, which starts an editor for one project folder.
   The folder is the one named on the command line, or else the one the command runs in."
   (:require [bare-edit.server :as server]
+            [bare-edit.usage :as spent]
             [babashka.cli :as cli]
             [babashka.fs :as fs]
             [babashka.process :as process]
@@ -13,15 +14,16 @@
   {:build   {:desc "The shadow-cljs build to evaluate ClojureScript in, when several run"
              :ref "<name>" :coerce :keyword}
    :no-open {:desc "Do not open the browser" :coerce :boolean}
+   :usage   {:desc "Print what the calls to a model spent and stop" :coerce :boolean}
    :version {:alias :v :desc "Print the version and stop" :coerce :boolean}
    :help    {:alias :h :desc "Print this help and stop" :coerce :boolean}})
 
-(def usage
+(def help-text
   "The help text: how to call the command, and its options."
   (str "Usage: bareedit [options] [folder]\n\n"
        "Starts BareEdit for the folder, or for the current folder.\n\n"
        "Options:\n"
-       (cli/format-opts {:spec cli-spec :order [:build :no-open :version :help]})))
+       (cli/format-opts {:spec cli-spec :order [:build :no-open :usage :version :help]})))
 
 (defn parse-command
   "The command-line arguments `args` read against [[cli-spec]], as `{:opts :args}`.
@@ -95,13 +97,14 @@
 
 (defn action
   "What the command does with the arguments `args`, run in the folder `cwd`, as a value.
-  It is `{:action :fail :text text}`, `{:action :help}`, `{:action :version}`, or
-  `{:action :start :root root :opts opts}`."
+  It is `{:action :fail :text text}`, `{:action :help}`, `{:action :usage}`,
+  `{:action :version}`, or `{:action :start :root root :opts opts}`."
   [cwd args]
   (let [{:keys [opts args problem] :as parsed} (parse-command args)]
     (cond
       problem         {:action :fail :text (problem-text parsed)}
       (:help opts)    {:action :help}
+      (:usage opts)   {:action :usage}
       (:version opts) {:action :version}
       :else           (let [{:keys [root problem] :as chosen} (project-root cwd args)]
                         (if problem
@@ -128,7 +131,8 @@
   (let [{:keys [text root opts] what :action} (action (str (fs/cwd)) args)]
     (case what
       :fail    (fail! text)
-      :help    (println usage)
+      :help    (println help-text)
+      :usage   (spent/-main)
       :version (println "bareedit" (version))
       :start   (let [{:keys [url stopping stop]} (server/start! (assoc opts :root root))]
                  (println "BareEdit for" root)
