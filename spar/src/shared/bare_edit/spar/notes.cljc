@@ -44,6 +44,7 @@
       :unplaced    (str tag " could not be placed.")
       :blind-spot  (str tag " is a blind spot. Type dismiss " id " or talk " id ".")
       :not-blind-spot (str tag " is not a blind spot. Answer it with yes or no.")
+      :not-point   (str tag " is not a point of a review, so there is no advice on it. Answer it with yes or no.")
       :point       (str tag " is a point, with no edit to apply. Type advice " id
                         " for help with it, or no " id " to dismiss it."))))
 
@@ -150,9 +151,13 @@
     :no-file       (str "No file " path " in the project.")
     :request       "The last request, as it was sent:"
     :no-request    "No request was sent yet."
-    :closed        (str "Open " path (if (= :accept (:for note)) " to accept a suggestion." " to go on."))
+    :closed        (str "Open " path (case (:for note)
+                                           :accepted  " to accept a suggestion."
+                                           :dismissed " to dismiss a blind spot."
+                                           " to go on."))
     :not-connected "Not connected to bareedit. Restart it to keep editing."
     :stopped       "Stopped."
+    :exit-waits    "A message of yours was waiting, so the session stays open. Run Exit assistant again to close it."
     :exit-question (let [{n :pending k :new} note]
                      (str n (if (= 1 n) " suggestion is" " suggestions are") " pending"
                           (when (pos? k) (str ", " k " of them new from our chat"))

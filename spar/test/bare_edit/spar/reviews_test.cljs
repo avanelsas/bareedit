@@ -86,6 +86,10 @@
     (let [c (d/run (d/at (s/reviewed) "(slurp path)") [:spar/send "advice 1"])]
       (is (= "merge-settings" (:name (:thread/scope (threads/current (d/session c))))))
       (is (= "(merge defaults user)" (get-in (d/request-of c :spar/call) [:parts :focus :text])))))
+  (testing "a suggestion that is not a point has no advice"
+    (let [c (d/run (s/written) [:spar/send "advice 1"])]
+      (is (= {:kind :not-answered :id 1 :reason :not-point} (d/last-note c)))
+      (is (nil? (d/request-of c :spar/call)))))
   (testing "an unknown point, or one whose file is closed, is a note"
     (is (= {:kind :not-answered :id 9 :reason :unknown} (d/last-note (d/run (s/reviewed) [:spar/send "advice 9"]))))
     (is (= {:kind :closed :path s/settings-path :for :advice}

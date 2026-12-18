@@ -17,6 +17,10 @@
     {:kind :not-answered :id 9 :reason :discussed}               "#9 is discussed already."
     {:kind :not-answered :id 9 :reason :dismissed}               "#9 is dismissed already."
     {:kind :not-answered :id 9 :reason :blind-spot}              "#9 is a blind spot. Type dismiss 9 or talk 9."
+    {:kind :closed :path "docs/spec.md" :for :accepted}          "Open docs/spec.md to accept a suggestion."
+    {:kind :closed :path "docs/spec.md" :for :dismissed}         "Open docs/spec.md to dismiss a blind spot."
+    {:kind :closed :path "docs/spec.md" :for :talk}              "Open docs/spec.md to go on."
+    {:kind :exit-waits}                                          "A message of yours was waiting, so the session stays open. Run Exit assistant again to close it."
     {:kind :not-answered :id 9 :reason :stale :by :developer}    "#9 is stale: your edit changed this text."
     {:kind :not-answered :id 9 :reason :stale :by :disk}         "#9 is stale: the file changed on disk."
     {:kind :not-answered :id 9 :reason :stale :by [7]}           "#9 is stale: accepting #7 changed this text."
@@ -36,7 +40,6 @@
     {:kind :callers-next}                                        "The LLM gets the callers of the code you ask about with your next message."
     {:kind :no-file :path "notes/idee.md"}                       "No file notes/idee.md in the project."
     {:kind :closed :path "docs/e.md" :for :talk}                 "Open docs/e.md to go on."
-    {:kind :closed :path "docs/e.md" :for :accept}               "Open docs/e.md to accept a suggestion."
     {:kind :error :message "The service is busy."}               "The service is busy."
     {:kind :unusable :call 4 :recipe :talk}
     "The reply could not be used, so it is left out of our chat. Try again."

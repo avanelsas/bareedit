@@ -220,8 +220,17 @@
          (:suggestion/id s))))
 
 (def answers
-  "The answers a decision can hold. A blind spot is `:dismissed`, or `:discussed` in the talk."
+  "The answers a decision can hold.
+  A blind spot is `:dismissed`, or `:discussed` in the talk, and a point of a review of code
+  is `:dismissed`."
   #{:accepted :rejected :dismissed :discussed})
+
+(defn declined
+  "The answer that `no` gives the suggestion `s`.
+  A point of a review of code has no edit to reject, so it is `:dismissed`, and any other
+  suggestion is `:rejected`."
+  [s]
+  (if (= :point (:suggestion/op s)) :dismissed :rejected))
 
 (defn decision
   "The decision `answer`, one of [[answers]], on the suggestion `id`, at the `version`."
@@ -257,8 +266,9 @@
 
 (defn suggestion-status
   "The status of the suggestion `s` in `session`, see [[bare-edit.spar.anchors/status-at]].
-  A suggestion in `:lost` is `{:status :stale :lost l}`, with its lost fact, and an experiment
-  is pending until it is answered."
+  A suggestion in `:lost` is `{:status :stale :lost l}`, with its lost fact, an experiment
+  is pending until it is answered, and a blind spot that a waiting message talks about is
+  `:discussed` already."
   [session s]
   (let [id (:suggestion/id s)
         earlier (filter #(and (= (:suggestion/call s) (:suggestion/call %)) (< (:t %) (:t s)))
@@ -267,6 +277,7 @@
         lost (first (filter #(= id (:lost/suggestion %)) (:lost session)))]
     (cond
       (= :run (:suggestion/op s)) (if decision {:status (:decision/answer decision)} {:status :pending})
+      (and (not decision) (some #(= id (:message/blind-spot %)) (:queued session))) {:status :discussed}
       (and lost (not decision)) {:status :stale :lost lost}
       :else                 (anchors/status-at s decision (when-not decision (anchor-of session s)) earlier))))
 
@@ -317,17 +328,19 @@
     (when (= :pending (:status (suggestion-status session s)))
       (:suggestion/id s))))
 
-(defn- latest-fact
-  "The fact in `session` with the highest `:t`, among those the pane shows."
+(defn- exit-question-open?
+  "Whether the question at exit in `session` is open: asked, and no message sent since."
   [session]
-  (last (sort-by :t (concat (:talk session) (:notes session)
-                            (:suggestions session) (:reviews session)))))
+  (let [latest (fn [facts] (last (sort-by :t facts)))
+        asked (latest (filter #(= :exit-question (:kind %)) (:notes session)))
+        said (latest (filter #(= :developer (:turn/role %)) (:talk session)))]
+    (boolean (and asked (or (nil? said) (> (:t asked) (:t said)))))))
 
 (defn input-context
   "The moment of `session`, as [[bare-edit.spar.input/interpret]] takes it."
   [session]
   {:latest (latest-pending session)
-   :exit-question? (= :exit-question (:kind (latest-fact session)))})
+   :exit-question? (exit-question-open? session)})
 
 (def step-back-moves
   "The moves that step back from the detail to the whole document."
@@ -503,14 +516,16 @@
 ;; ── Exit ───────────────────────────────────────────────────────────────
 
 (defn exit-outcome
-  "What ending `session` needs after the exit check: `:close`, or `{:pending n :new k}`.
-  `n` suggestions are pending, `k` of them from the latest exit check."
+  "What ending `session` needs after the exit check: `:close`, `:wait`, or `{:pending n :new k}`.
+  It waits while a message of the developer waits to be sent, and else asks when `n`
+  suggestions are pending, `k` of them from the latest exit check."
   [session]
   (let [ps (map :suggestion (pending session))
         exit-check? #(= :exit-check (:suggestion/source %))
         checks (filter exit-check? (:suggestions session))
         latest (when (seq checks) (apply max (map :suggestion/call checks)))]
-    (if (empty? ps)
-      :close
-      {:pending (count ps)
-       :new (count (filter #(and (exit-check? %) (= latest (:suggestion/call %))) ps))})))
+    (cond
+      (seq (:queued session)) :wait
+      (empty? ps)             :close
+      :else                   {:pending (count ps)
+                               :new (count (filter #(and (exit-check? %) (= latest (:suggestion/call %))) ps))})))

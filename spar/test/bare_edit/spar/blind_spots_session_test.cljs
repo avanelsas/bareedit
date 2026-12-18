@@ -120,6 +120,35 @@
              (d/last-note (d/run c [:spar/send (str "dismiss " two)] [:spar/send (str "talk " one)]
                                  [:spar/send "dismiss all"])))))))
 
+(deftest dismissing-when-the-section-is-gone
+  (let [c (d/edited (found (s/accepted) ["Time" "Cost"]) s/document-path "## Blind spots\n" "")
+        c2 (d/run c [:spar/send "dismiss all"])]
+    (testing "the section comes back, and holds the lines"
+      (is (str/ends-with? (d/text-of c2 s/document-path) "\n\n## Blind spots\n\n- Time: dismissed\n- Cost: dismissed\n")))
+    (testing "so the next run knows them"
+      (is (= ["Cost" "Time"] (get-in (d/request-of (d/run c2 find-them) :spar/call) [:parts :blind-spots-ask :known]))))
+    (testing "with the document closed, they stay open and a note says so"
+      (let [c3 (d/run (assoc-in c [:view :open] {}) [:spar/send "dismiss all"])]
+        (is (= {:kind :closed :path s/document-path :for :dismissed} (d/last-note c3)))
+        (is (= ["Time" "Cost"] (open-areas c3)))))))
+
+(deftest dismissing-under-a-heading-on-the-last-line
+  (let [c (d/edited (found (s/accepted) ["Time"]) s/document-path "## Blind spots\n" "## Blind spots")
+        doc (d/text-of c s/document-path)
+        c2 (d/run c [:spar/send "dismiss all"])]
+    (testing "the heading has no newline after it, and the line goes under it, with no second heading"
+      (is (str/ends-with? doc "## Blind spots"))
+      (is (= (str doc "\n\n- Time: dismissed") (d/text-of c2 s/document-path))))))
+
+(deftest dismissing-after-a-section-is-added-below
+  (let [c (d/edited (found (s/accepted) ["Time"]) s/document-path "## Blind spots\n"
+                    "## Blind spots\n\n## Extra\n\nStuff.\n")
+        c2 (d/run c [:spar/send "dismiss all"])]
+    (testing "the line goes under Blind spots, not under the section after it"
+      (is (str/includes? (d/text-of c2 s/document-path) "## Blind spots\n\n- Time: dismissed\n\n## Extra\n")))
+    (testing "so the next run knows it"
+      (is (= ["Time"] (get-in (d/request-of (d/run c2 find-them) :spar/call) [:parts :blind-spots-ask :known]))))))
+
 (deftest yes-and-no-do-not-answer-a-blind-spot
   (let [c (found (s/accepted) ["Time" "Cost"])
         [one two] (mapv :suggestion/id (talk/open-blind-spots (d/session c)))
@@ -161,8 +190,8 @@
         waiting (d/run busy [:spar/submit line] [:spar/submit "And more"])
         closed #(assoc-in % [:view :open] {})
         draft #(get-in % [:spar :pane :draft])]
-    (testing "it waits, and is open until it is sent"
-      (is (= ["Time" "Cost"] (open-areas waiting)))
+    (testing "it waits, and is discussed while it waits"
+      (is (= ["Cost"] (open-areas waiting)))
       (is (= [line "And more"] (map :message/line (:queued (d/session waiting))))))
     (testing "when the reply ends, the messages go as one, and it is closed"
       (let [c2 (d/run waiting reply)
@@ -175,10 +204,17 @@
         (is (= :closed (:kind (d/last-note c2))))
         (is (= ["Time" "Cost"] (open-areas c2)))
         (is (= (str line "\n\nAnd more") (draft c2)))))
-    (testing "one dismissed while it waits keeps that one decision"
-      (let [c2 (d/run waiting [:spar/send (str "dismiss " one)] reply)]
-        (is (= [:dismissed] (keep #(when (= one (:decision/suggestion %)) (:decision/answer %))
-                                 (:decisions (d/session c2)))))))
+    (testing "so dismiss does not answer it, and dismiss all leaves it to the talk"
+      (let [c2 (d/run waiting [:spar/send (str "dismiss " one)])]
+        (is (= {:kind :not-answered :id one :reason :discussed} (d/last-note c2))))
+      (let [c2 (d/run waiting [:spar/send "dismiss all"] reply)]
+        (is (= [:discussed] (keep #(when (= one (:decision/suggestion %)) (:decision/answer %))
+                                  (:decisions (d/session c2)))))
+        (is (not (str/includes? (d/text-of c2 s/document-path) "- Time: dismissed")))))
+    (testing "and a second talk about it is refused, and given back"
+      (let [c2 (d/run waiting [:spar/submit (str "talk " one)])]
+        (is (= {:kind :not-answered :id one :reason :discussed} (d/last-note c2)))
+        (is (= (str "talk " one) (draft c2)))))
     (testing "with the document closed, it waits as chat does"
       (is (= [line] (map :message/line (:queued (d/session (d/run (closed busy) [:spar/submit line])))))))))
 

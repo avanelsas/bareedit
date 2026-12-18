@@ -174,12 +174,15 @@
 
 (defn- close-session
   "Returns the result `r` with the session ended.
-  Its document is saved first, and the scratch namespaces of runs not yet stopped are removed."
+  A call that runs is stopped, its document is saved, and the scratch namespaces of runs not
+  yet stopped are removed."
   [{spar :spar :as r}]
   (let [a (:session spar)
-        path (:path a)]
+        path (:path a)
+        running (talk/running a)]
     (-> r
-        (cond-> path (effect [:save path]))
+        (cond-> running (send :spar/stop {:call (:call/id running)})
+                path    (effect [:save path]))
         (#(reduce remove-scratch % (session/runs-going a)))
         end)))
 
@@ -407,10 +410,11 @@
 
 (defn- send-messages
   "Returns the result `r` with `messages` sent to the model as one turn of the developer.
-  In code, it is about `given-scope`, or else what the open tab shows."
-  [{spar :spar v :view :as r} messages given-scope]
+  In code, it is about the scope one of them has, or else what the open tab shows."
+  [{spar :spar v :view :as r} messages]
   (let [levels? (assistants/levels? (:kind (:session spar)))
-        scope (when levels? (or given-scope (scope-now v)))
+        scope (when levels?
+                (or (some :message/scope messages) (scope-now v)))
         text (talk/messages-text messages)]
     (-> r
         (discuss-blind-spots (keep :message/blind-spot messages))
@@ -421,35 +425,81 @@
 
 (defn- deliver
   "Returns the result `r` with `messages` sent, waiting for the running reply, or refused.
-  A message is `{:message/text :message/line :message/blind-spot}`: what the model reads,
-  the line the developer typed, when they did, and the blind spot it answers, if any. A
-  refusal gets a note and gives the typed lines back. `given-scope` is what it is about in
-  code, or `nil`, and a message that waits does not keep it. See also [[send-messages]]."
-  [{spar :spar v :view :as r} messages given-scope]
+  A message is `{:message/text :message/line :message/blind-spot :message/scope}`: what the
+  model reads, and, when there is one, the line the developer typed, the blind spot it
+  answers and the code it is about. A refusal gets a note and gives the typed lines back.
+  An advice waits as `{:message/advice id}`, see [[send-queued]]."
+  [{spar :spar v :view :as r} messages]
   (let [way (way-out spar v)]
     (case way
       :wait (change-session r update :queued into messages)
-      :send (send-messages r messages given-scope)
+      :send (send-messages r messages)
       (let [[kind values] way]
         (-> r (note kind values) (give-back (keep :message/line messages)))))))
 
 (defn- say
   "Returns the result `r` after `text`, which the developer did not type, goes to the model.
-  In code, it is about `given-scope`, when there is one. See [[deliver]]."
+  In code, it is about `scope`, when there is one. See [[deliver]]."
   ([r text] (say r text nil))
-  ([r text given-scope] (deliver r [{:message/text text}] given-scope)))
+  ([r text scope] (deliver r [(cond-> {:message/text text} scope (assoc :message/scope scope))])))
 
 (defn- say-typed
   "Returns the result `r` after the developer typed `text` for the model, see [[deliver]]."
   [r text]
-  (deliver r [{:message/text text :message/line text}] nil))
+  (deliver r [{:message/text text :message/line text}]))
+
+(defn- advice
+  "Returns the result `r` with a new thread about the point `id` of a review of code.
+  It starts at Direction, selects the point's code, and asks the model for help. While a
+  reply runs, it waits, see [[send-queued]]. Any other suggestion, or a point in a closed
+  file, gets a note."
+  [{spar :spar v :view :as r} id]
+  (let [a (:session spar)
+        sugg (talk/suggestion a id)
+        file (:suggestion/path sugg)
+        open (get-in v [:open file])
+        [from to] (or (:range (talk/anchor-of a sugg))
+                      (some-> (anchors/point-now sugg (talk/changes-of a file)) (#(vector % %))))
+        way (way-out spar v)]
+    (cond
+      (nil? sugg)
+      (note r :not-answered {:id id :reason :unknown})
+
+      (not= :point (:suggestion/op sugg))
+      (note r :not-answered {:id id :reason (if (talk/blind-spot? sugg) :blind-spot :not-point)})
+
+      (= :wait way)
+      (change-session r update :queued conj {:message/advice id})
+
+      (vector? way)
+      (note r (first way) (second way))
+
+      (or (nil? open) (nil? from))
+      (note r :closed {:path file :for :advice})
+
+      :else
+      (let [scope (scope-in file open from to)]
+        (-> r
+            ;; the selection shows the point, and the scope says what the thread is about
+            (effect [:select file from to])
+            (new-thread scope {:thread/point id})
+            (say (str "Help me with point " id ": " (:suggestion/point sugg)) scope))))))
+
 
 (defn- send-queued
-  "Returns the result `r` with the waiting messages delivered, when there are any."
+  "Returns the result `r` with the waiting messages sent, as many as go in the next turn.
+  An advice is a turn of its own, and the messages up to the next advice are one turn. The
+  rest wait for its reply, or go next when it cannot be sent."
   [{spar :spar :as r}]
-  (if-let [messages (seq (:queued (:session spar)))]
-    (-> r (change-session assoc :queued []) (deliver messages nil))
-    r))
+  (let [[m :as messages] (:queued (:session spar))
+        id (:message/advice m)]
+    (if (empty? messages)
+      r
+      (let [[now later] (if id [[m] (rest messages)] (split-with (complement :message/advice) messages))
+            r (cond-> (change-session r assoc :queued (vec later))
+                id       (advice id)
+                (not id) (deliver now))]
+        (if (talk/running (:session (:spar r))) r (recur r))))))
 
 ;; ── Commands ───────────────────────────────────────────────────────────
 
@@ -651,32 +701,6 @@
           (note :sent-result (select-keys (evaluation-sent fact) [:form :status :value :err :message]))))
     (note r :nothing-to-send)))
 
-(defn- advice
-  "Returns the result `r` with a new thread about the point `id` of a review of code.
-  It starts at Direction, selects the point's code, and asks the model for help. A point
-  not in code, or in a closed file, gets a note."
-  [{spar :spar v :view :as r} id]
-  (let [a (:session spar)
-        sugg (talk/suggestion a id)
-        file (:suggestion/path sugg)
-        open (get-in v [:open file])
-        [from to] (or (:range (talk/anchor-of a sugg))
-                      (some-> (anchors/point-now sugg (talk/changes-of a file)) (#(vector % %))))]
-    (cond
-      (or (nil? sugg) (not (string? file)))
-      (note r :not-answered {:id id :reason :unknown})
-
-      (or (nil? open) (nil? from))
-      (note r :closed {:path file :for :advice})
-
-      :else
-      (let [scope (scope-in file open from to)]
-        (-> r
-            ;; the selection shows the point, and the scope says what the thread is about
-            (effect [:select file from to])
-            (new-thread scope {:thread/point id})
-            (say (str "Help me with point " id ": " (:suggestion/point sugg)) scope))))))
-
 (defn- refusal
   "Why a command of the session cannot run now, in BareSpar's value `spar`, as a sentence, or `nil`.
   It needs an open session, and no call that runs."
@@ -830,12 +854,13 @@
   (with-session-in r document-assistants (:label command) #(review % :whole)))
 
 (defn- finish-exit
-  "Returns the result `r` with the session closed, or with the exit question.
-  The question comes when something is pending, see [[bare-edit.spar.talk/exit-outcome]]."
+  "Returns the result `r` with the session closed, kept open, or with the exit question.
+  It stays open for a waiting message, see [[bare-edit.spar.talk/exit-outcome]]."
   [{spar :spar :as r}]
   (let [outcome (talk/exit-outcome (:session spar))]
-    (if (= :close outcome)
-      (close-session r)
+    (case outcome
+      :close (close-session r)
+      :wait  (note r :exit-waits)
       (note r :exit-question outcome))))
 
 (defn- exit-session
@@ -1182,7 +1207,7 @@
       (cond-> (reduce #(add %1 :decisions (talk/decision %2 answer version)) r ids)
         (seq ids)     (note answer {:ids ids})
         (seq skipped) (note :skipped {:ids skipped})))
-    (note r :closed {:path (if (= :document file) (:path (:session spar)) file) :for :accept})))
+    (note r :closed {:path (if (= :document file) (:path (:session spar)) file) :for answer})))
 
 (defn- accept
   "Returns the result `r` with the suggestions `ready` applied, one change for each file.
@@ -1192,17 +1217,32 @@
           r
           (sort-by (comp str key) (group-by (comp :suggestion/path :suggestion) ready))))
 
-(defn- reject
-  "Returns the result `r` with the suggestions `ids` rejected, and a note.
-  A point of a review of code is dismissed."
-  [{spar :spar :as r} ids]
-  (let [a (:session spar)
-        version (talk/version a)
-        point? (set (keep #(when (= :point (:suggestion/op %)) (:suggestion/id %)) (:suggestions a)))
-        {points true edits false} (group-by (comp boolean point?) ids)]
-    (cond-> (reduce #(add %1 :decisions (talk/decision %2 :rejected version)) r ids)
-      (seq edits)  (note :rejected {:ids (vec edits)})
-      (seq points) (note :dismissed {:ids (vec points)}))))
+(defn- dismiss
+  "Returns the result `r` with the blind spots `ready` dismissed, see [[accept-in]].
+  Their lines go at the end of the Blind spots section, which is added again when it is gone."
+  [{spar :spar v :view :as r} ready]
+  (-> r
+      (cond-> (session/text-in (:session spar) (:open v) :document) with-blind-spots-section)
+      (accept :dismissed ready)))
+
+(defn- make-edits
+  "Returns the result `r` with the suggestions `ready` applied by the answer `answer`.
+  It is `:accepted` or `:dismissed`, see [[accept]] and [[dismiss]]."
+  [r answer ready]
+  (case answer
+    :accepted  (accept r answer ready)
+    :dismissed (dismiss r ready)))
+
+(defn- decline
+  "Returns the result `r` with the suggestions of `declined` decided, and a note for each answer.
+  `declined` maps an answer to its ids, see [[bare-edit.spar.talk/declined]]."
+  [{spar :spar :as r} declined]
+  (let [version (talk/version (:session spar))]
+    (reduce (fn [r [answer ids]]
+              (-> (reduce #(add %1 :decisions (talk/decision %2 answer version)) r ids)
+                  (note answer {:ids ids})))
+            r
+            (sort-by key declined))))
 
 (defn- talk-about
   "Returns the result `r` with the blind spot `id` taken into the talk.
@@ -1223,8 +1263,7 @@
                                     (:suggestion/point s)
                                     (when reply (str "\n\nMy answer: " reply)))
                  :message/line text
-                 :message/blind-spot id}]
-               nil))))
+                 :message/blind-spot id}]))))
 
 (defn- answer-ids
   "The ids that the answer `meaning` names, given the session `a`, or the kind of a note.
@@ -1255,14 +1294,15 @@
 (defn- answered
   "What the answer `meaning` does in the session `a`, as data.
   `meaning` is `{:answer :ids}` or `{:answer :which}`. It returns `{:note kind}` when it
-  names no suggestion, or else `{:answer :refused :rejected :edits :runs}`, with the answer
-  and four vectors: the `:not-answered` notes of the ids that cannot take it, the ids it
-  rejects, the edits it applies, each `{:suggestion :range}`, and the experiments it accepts."
+  names no suggestion, or else `{:answer :refused :declined :edits :runs}`, with the answer,
+  the `:not-answered` notes of the ids that cannot take it, the ids that `no` declines as a
+  map from their answer to them, see [[bare-edit.spar.talk/declined]], the edits it applies,
+  each `{:suggestion :range}`, and the experiments it accepts."
   [a {:keys [answer] :as meaning}]
   (let [ids (answer-ids a meaning)]
     (if (keyword? ids)
       {:note ids}
-      (let [checked (for [id ids
+      (let [checked (for [id (distinct ids)
                           :let [sugg (talk/suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
                       {:id id :suggestion sugg :status st
@@ -1274,32 +1314,34 @@
             {runs true edits false} (group-by #(= :run (:suggestion/op (:suggestion %))) accepted)]
         {:answer answer
          :refused (vec (keep :why checked))
-         :rejected (if (= :rejected answer) (mapv :id ok) [])
+         :declined (if (= :rejected answer)
+                     (update-vals (group-by (comp talk/declined :suggestion) ok) #(mapv :id %))
+                     {})
          :edits (vec (for [{:keys [suggestion status]} edits] {:suggestion suggestion :range (:range status)}))
          :runs (mapv :suggestion runs)}))))
 
 (defn- apply-answer
   "Returns the result `r` after the answer described by `outcome`, see [[answered]].
   An accepted experiment is shown first, see [[confirm-experiment]]."
-  [r {kind :note :keys [answer refused rejected edits runs]}]
+  [r {kind :note :keys [answer refused declined edits runs]}]
   (if kind
     (note r kind)
     (as-> (reduce #(note %1 :not-answered %2) r refused) r
       (cond-> r
-        (seq rejected) (reject rejected)
-        (seq edits)    (accept answer edits))
+        (seq declined) (decline declined)
+        (seq edits)    (make-edits answer edits))
       (reduce confirm-experiment r runs))))
 
 (defn- answer-suggestions
   "Returns the result `r` after the answer `meaning`, see [[answered]].
   A bare yes or no then goes to the model as the next turn, unless a call runs or it
-  accepts an experiment. A `discard` at exit closes the session."
+  accepts an experiment. A `discard` at exit ends it as [[finish-exit]] does."
   [{spar :spar :as r} {:keys [said exit] :as meaning}]
   (let [a (:session spar)
         outcome (answered a meaning)]
     (cond-> (apply-answer r outcome)
       (and said (empty? (:runs outcome)) (not (talk/running a))) (say said)
-      exit close-session)))
+      exit finish-exit)))
 
 ;; ── Controls ───────────────────────────────────────────────────────────
 

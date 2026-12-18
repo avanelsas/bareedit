@@ -100,7 +100,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 
 **The key.** The assistants call the API of the provider that the settings name, Anthropic by default, with your own key. BareEdit reads the key from the environment variable that the provider's entry names, `ANTHROPIC_API_KEY` by default, when it starts. Get a key from the provider, such as the Anthropic Console, set the variable in the shell you start `bareedit` from, then start it. A local server, such as Ollama, needs no key. See [Settings](#settings) for the providers. The key is never written to a file or sent to the browser. Without it, the commands are still there, and the pane says how to set it.
 
-**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends. A message that cannot be sent, such as when BareEdit is not connected, is put back in the box.
+**Chatting.** Type in the box at the bottom of the pane. `Enter` sends, `Shift-Enter` starts a new line, `Esc` stops a reply, and `↑` in an empty box brings back your last message. A message typed while a reply runs waits until it ends. Messages that wait go as one turn, except `advice`, which is a turn of its own. A message that cannot be sent, such as when BareEdit is not connected, is put back in the box. With a message waiting, **Exit assistant** and `discard` keep the session open for it.
 
 **Suggestions.** A change the model proposes is a suggestion. It shows in the pane with its number, and in the file in place: new text in a tinted block, old text struck through. Nothing is written until you accept. A suggestion whose text you edit, or whose file changes on disk, becomes stale, and is shown as such. A point of a review that has no edit marks a place and says something about it.
 
@@ -118,13 +118,13 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | `read path`, `forget path`, `files` | lets the model read a file of the project too, stops it, lists them | every assistant |
 | `request` | shows the last request exactly as it was sent | every assistant |
 | `principles` | lists the design principles, with what to watch for at this stage, and its practices. **Show the design principles** in the palette does the same | every assistant |
-| `discard` | right after the question at exit: rejects what is open and exits | every assistant |
+| `discard` | after the question at exit, until you send a message: rejects what is open and exits, stopping a reply that runs | every assistant |
 | `more`, `less` | a more specific or a more general answer, see [Levels](#writing-code-with-the-assistant) | coding |
 | `callers` | sends up to five places that call the var you ask about with your next message | coding |
 | `new` | starts a new thread | coding |
 | `review`, `review file`, `review changes` | reviews the code you ask about, its file, or what changed since the last commit | coding |
 | `review bugs`, `lenses` | reviews through one lens, lists the lenses | coding |
-| `advice 3` | asks for help with point 3 of a review | coding |
+| `advice 3` | asks for help with point 3 of a review, in a new thread on its code | coding |
 | `send` | shares your last failed evaluation | coding |
 
 **What is sent.** Each assistant sends a fixed set of things with every message, listed in its section, and the files you named with `read`, and nothing else of the project. Each call is one snapshot: a file open in a tab is sent as it shows, unsaved edits included, and any other file as it is on disk. In a chat, the earlier messages are sent as they were, so the API can read them from its cache, and only a chat's messages are cached, since nothing else reads them back: a document or file the model has seen is sent as the same as its last copy, or as the changes to it when they are small. Files that match `:never-send` in [Settings](#settings), such as `.env`, `*.pem` or `id_rsa*`, are never sent, also not with `read`. A pattern matches the file's name in any letter case, and a file you name with `read` is checked by the file it leads to as well, so a symlink with another name does not carry it.

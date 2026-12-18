@@ -294,6 +294,85 @@
         (is (empty? (:queued (d/session c3))))
         (is (= "Second\n\nThird" (get-in c3 [:spar :pane :draft])))))))
 
+(deftest a-message-typed-during-the-exit-check-keeps-the-session
+  (let [c (d/run (s/accepted) (s/command :spar/exit))
+        end (d/ended (d/request-of c :spar/call) {:points [] :text "Fine."})
+        c2 (d/run c [:spar/submit "One more thing"] end)]
+    (testing "the message is sent, and a note says why the session stays open"
+      (is (some? (d/session c2)))
+      (is (= "One more thing" (get-in (d/request-of c2 :spar/call) [:parts :text])))
+      (is (some #{:exit-waits} (d/notes c2))))
+    (testing "without one, the session closes"
+      (is (nil? (d/session (d/run c end)))))))
+
+(deftest a-waiting-advice-is-about-its-point
+  (let [busy (d/run (s/reviewed) [:spar/submit "Hi"])
+        waiting (d/run busy [:spar/submit "advice 1"])
+        end (d/ended (d/request-of busy :spar/call) {:text "Ok."})
+        asked #(:turn/scope (last (filter (comp #{:developer} :turn/role) (:talk (d/session %)))))
+        about (asked (d/run (s/reviewed) [:spar/submit "advice 1"]))]
+    (testing "it starts its thread when it is sent"
+      (is (= [{:message/advice 1}] (:queued (d/session waiting))))
+      (is (= (count (:threads (d/session busy))) (count (:threads (d/session waiting))))))
+    (testing "also when the cursor moved while it waited"
+      (is (= about (asked (d/run (assoc-in waiting [:view :active :selection] [0 0]) end)))))))
+
+(deftest two-waiting-advices-are-two-turns
+  (let [busy (d/run (s/reviewed) [:spar/submit "Hi"])
+        waiting (d/run busy [:spar/submit "advice 1"] [:spar/submit "advice 2"] [:spar/submit "And this"])
+        c (d/run waiting (d/ended (d/request-of busy :spar/call) {:text "Ok."}))
+        req (d/request-of c :spar/call)]
+    (testing "the first goes alone, in a thread on its point, and the others wait"
+      (is (= "Help me with point 1: Two things in one." (get-in req [:parts :text])))
+      (is (= 1 (:thread/point (threads/current (d/session c)))))
+      (is (= [{:message/advice 2} "And this"]
+             (map #(or (:message/line %) %) (:queued (d/session c))))))
+    (let [c2 (d/run c (d/ended req {:text "Split it."}))
+          req2 (d/request-of c2 :spar/call)]
+      (testing "then the second, in a thread on its own point"
+        (is (= "Help me with point 2: Says little." (get-in req2 [:parts :text])))
+        (is (= 2 (:thread/point (threads/current (d/session c2))))))
+      (testing "and then the message typed after it"
+        (is (= "And this" (get-in (d/request-of (d/run c2 (d/ended req2 {:text "Rename."})) :spar/call)
+                                  [:parts :text])))))))
+
+(deftest a-number-given-twice-answers-once
+  (let [c (d/run (s/suggested) [:spar/send "yes 1 1"])]
+    (is (= {:kind :accepted :ids [1]} (d/last-note c)))
+    (is (= 1 (count (re-seq #"Flashcards from my notes" (d/text-of c s/document-path)))))
+    (is (= 1 (count (:decisions (d/session c)))))))
+
+(deftest ending-with-a-message-that-waits
+  (let [checking (d/run (s/accepted) exit)
+        c (d/run checking [:spar/submit "Wait"])
+        end (d/ended (d/request-of checking :spar/call) {:points [] :text "Fine."})]
+    (testing "a message that cannot be sent then is given back, and the session stays open"
+      (let [c2 (d/run (assoc-in c [:view :open] {}) end)]
+        (is (some? (d/session c2)))
+        (is (= "Wait" (get-in c2 [:spar :pane :draft])))
+        (is (some #{:exit-waits} (d/notes c2))))))
+  (let [check {:why "From the chat" :point "A decision."
+               :edit {:section "Decisions" :op "add" :find "" :text "- Cards."}}
+        c (d/run (s/accepted) exit)
+        req (d/request-of c :spar/call)
+        asking (d/run c (d/event (:call req) :spar/point {:point check}) (d/ended req {:points [check] :text "One."}))
+        finding (d/run asking (s/command :spar/find-blind-spots {:label "Find blind spots"}))
+        running (:call (d/request-of finding :spar/call))]
+    (testing "discard with a message waiting keeps the session open for it"
+      (let [c2 (d/run finding [:spar/submit "One more thing"] [:spar/send "discard"])]
+        (is (some? (d/session c2)))
+        (is (= :exit-waits (:kind (d/last-note c2))))))
+    (testing "discard while a call runs stops the call and closes"
+      (let [c2 (d/run finding [:spar/send "discard"])]
+        (is (nil? (d/session c2)))
+        (is (= running (:call (d/request-of c2 :spar/stop))))))
+    (testing "discard still closes after an answer at the exit question"
+      (is (nil? (d/session (d/run asking [:spar/send "no all"] [:spar/send "discard"])))))
+    (testing "and is chat once a message went to the model after the question"
+      (let [c2 (d/run asking [:spar/send "Hmm"])
+            c3 (d/run c2 (d/ended (d/request-of c2 :spar/call) {:move "ask" :text "Yes?"}) [:spar/send "discard"])]
+        (is (= "discard" (get-in (d/request-of c3 :spar/call) [:parts :text])))))))
+
 (deftest a-waiting-message-nobody-typed-is-not-given-back
   (let [busy (d/run (s/reviewed) [:spar/submit "Hi"])
         waiting (d/run busy [:spar/submit "advice 1"])
