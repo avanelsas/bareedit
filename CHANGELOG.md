@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-18
+
+A file or a folder can be deleted, after a confirmation that names what goes, and many open
+tabs stay on one line in a bar that scrolls.
+
 ### Added
 
 - **Delete a file or folder.** *Delete file or folder* asks for a path, starting from the
@@ -496,7 +501,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.14.0
 [0.13.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.13.0
 [0.12.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.11.0
