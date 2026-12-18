@@ -412,6 +412,14 @@
            :on-click (fn [^js e] (.stopPropagation e) (dispatch [:close-tab id]))}
     "×"]])
 
+(def tab-bar-class
+  "The class of the bar of open files, by which the app finds it to scroll it."
+  "tab-bar")
+
+(def tab-bar-selector
+  "The CSS selector of the bar of open files."
+  (str "." tab-bar-class))
+
 (def brand
   "The editor's name in the style of the BareDOM logo: `<BareEdit>`, with blue brackets."
   [:span {:class "brand"} [:span {:class "bracket"} "<"] "BareEdit" [:span {:class "bracket"} ">"]])
@@ -540,7 +548,7 @@
                        :on-x-split-pane-resize-end (fn [^js e] (dispatch [:spar/position (.. e -detail -position)]))}
         [:div {:slot "start" :class "editor-area"}
          ;; the tab bar shows even with no tabs, so its line meets the results bar's
-         [:x-tabs {:class "bar" :value (str active) :label "Open files"
+         [:x-tabs {:class (str "bar " tab-bar-class) :value (str active) :label "Open files"
                    :on-value-change-request (fn [^js e]
                                               (.preventDefault e)
                                               (dispatch [:select-tab (js/parseInt (.. e -detail -value))]))}
