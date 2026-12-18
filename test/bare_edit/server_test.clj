@@ -96,6 +96,15 @@
         (is (= {:id 17 :status :ok :version v}
                (ask c (p/request :rename 17 {:from "src/a.clj" :to "src/c.clj" :version v}))))
         (is (= ["src/b.clj" "src/c.clj"] (:paths (ask c (p/request :paths 18 {})))))))
+    (testing "delete: a file or a folder goes, never outside the project"
+      (ask c (p/request :save 19 {:path "old/x.clj" :text "" :version :absent}))
+      (is (= :error (:status (ask c (p/request :delete 20 {:path ".." :files [] :known {}})))))
+      (is (= :error (:status (ask c (p/request :delete 21 {:path "old" :files [] :known {}})))))
+      (is (= {:id 22 :status :ok} (ask c (p/request :delete 22 {:path "old" :files ["old/x.clj"] :known {}}))))
+      (is (= ["src/b.clj" "src/c.clj"] (:paths (ask c (p/request :paths 23 {})))))
+      (ask c (p/request :save 24 {:path "hidden.txt" :text "" :version :absent}))
+      (is (= "BareEdit does not show hidden.txt. Delete it outside the editor."
+             (:message (ask c (p/request :delete 25 {:path "hidden.txt" :files [] :known {}}))))))
     (testing "paths that leave the project are refused"
       (is (= :error (:status (ask c (p/request :read 8 {:paths ["../etc/passwd"] :known {}})))))
       (is (= :error (:status (ask c (p/request :save 9 {:path "/tmp/x" :text "" :version :absent}))))))

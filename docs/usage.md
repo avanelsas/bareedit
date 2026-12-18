@@ -72,7 +72,7 @@ The find bar opens at the bottom of the editor, so it never covers the text. Sel
 ## Files
 
 - **The tree** lists the project's files. In a git repository, git decides which: the files `.gitignore` ignores are left out, except in the folders you name under `:files :show` in [Settings](#settings). Otherwise, and inside a shown folder, the editor skips the folders that tools generate, such as `.git`, `node_modules` and `target`. A folder that cannot be read is left out, and a warning names it.
-- **New file** asks for a path, and the file is written at the first save. **Rename file** (`F2`) moves the open file.
+- **New file** asks for a path, and the file is written at the first save. **Rename file** (`F2`) moves the open file. **Delete file or folder** asks for a path, starting from the open file, and lists what it deletes before you confirm. It is permanent, and it leaves alone a folder that holds files the tree does not show.
 - **Changes on disk.** When the window gets focus, open files are checked. A file changed elsewhere reloads, or the editor asks whether to keep your changes or take the disk's.
 
 ## Languages

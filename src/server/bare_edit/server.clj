@@ -79,6 +79,22 @@
         :else       (p/failure id :conflict (str from " changed on disk since it was loaded."
                                                  (when (= :absent conflict) " It no longer exists.")))))))
 
+(defmethod handle :delete [{:keys [root]} {:keys [id path files known]}]
+  (if-let [bad (outside root (into [path] files))]
+    (p/failure id :error (str "Not a file or folder in this project: " bad))
+    (let [{:keys [deleted absent linked unlisted conflict]} (files/delete! root path files known)]
+      (cond
+        deleted  (p/reply id :ok {})
+        absent   (p/failure id :error (str "Nothing is at " path "."))
+        linked   (p/failure id :error (str path " is a link, or its name differs in case from the one on disk."
+                                           " Delete it outside the editor."))
+        unlisted (p/failure id :error (str (if (= [path] unlisted)
+                                                 (str "BareEdit does not show " path ".")
+                                                 (str path " holds files BareEdit does not show, such as "
+                                                      (first unlisted) "."))
+                                               " Delete it outside the editor."))
+        :else    (p/failure id :conflict (str conflict " changed on disk since it was loaded, or is gone."))))))
+
 (defmethod handle :project [{:keys [root]} {:keys [id]}]
   (p/reply id :ok {:name (str (fs/file-name root))}))
 

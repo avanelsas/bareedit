@@ -128,20 +128,50 @@
          (mapcat #(sort-names identity (map second %)))
          (into [] (take limit)))))
 
-(defn path-problem
-  "Why `path` cannot be a new file in the project, as a sentence, or `nil` when it can."
+(defn place-problem
+  "Why `path` cannot name a file or folder in the project, as a sentence, or `nil` when it can.
+  The project folder itself is not in the project."
   [path]
   (let [p (str/trim (or path ""))]
     (cond (str/blank? p)                                     "Enter a path."
           (or (str/starts-with? p "/") (re-find #"^[A-Za-z]:" p)
-              (some #{".."} (str/split p #"/")))             "Use a path inside the project."
-          (re-find #"(^|/)\.?$" p)                          "Add a file name.")))
+              (some #{".."} (str/split p #"/"))
+              (every? #{"" "."} (str/split p #"/")))         "Use a path inside the project.")))
+
+(defn path-problem
+  "Why `path` cannot be a new file in the project, as a sentence, or `nil` when it can."
+  [path]
+  (or (place-problem path)
+      (when (re-find #"(^|/)\.?$" (str/trim path)) "Add a file name.")))
 
 (defn normalize-path
   "The path `path` without spaces around it, empty parts and `.` parts.
   So `./src//a.clj` is `src/a.clj`."
   [path]
   (str/join "/" (remove #{"" "."} (str/split (str/trim path) #"/"))))
+
+(defn under?
+  "Whether `path` is `place` or lies in the folder `place`."
+  [place path]
+  (or (= place path) (str/starts-with? path (str place "/"))))
+
+(defn files-text
+  "The count `n` of files in words, such as `1 file` or `3 files`."
+  [n]
+  (str n (if (= 1 n) " file" " files")))
+
+(defn deletion
+  "What deleting `place`, a normalized path, would remove from the project with the files `paths`.
+  Returns `{:deletion/path :deletion/kind :deletion/files}`. The kind is `:file`, `:folder`
+  with the files under it, or `:unlisted` when no file in `paths` is at or under `place`,
+  as for an empty folder."
+  [place paths]
+  (let [files (filterv #(under? place %) paths)]
+    {:deletion/path  place
+     :deletion/kind  (cond (= [place] files) :file
+                           (seq files)       :folder
+                           :else             :unlisted)
+     :deletion/files files}))
 
 (defn folder-of
   "The folder of `path` with a trailing `/`, or `\"\"` for a file at the top or no path."

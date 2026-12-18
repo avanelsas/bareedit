@@ -48,6 +48,7 @@
 (deftest nothing-changes
   (doseq [[op args] [[:save {:path "src/a.clj" :text "" :version "v1"}]
                      [:rename {:from "src/a.clj" :to "src/b.clj" :version "v1"}]
+                     [:delete {:path "src" :files ["src/a.clj"] :known {}}]
                      [:save-settings {:text "" :version :absent}]
                      [:eval {:path "src/a.clj" :ns "a" :line 1 :code "1"}]]]
     (is (= {:id 1 :status :unavailable :message server/refusal} (ask op args)) (str op))))

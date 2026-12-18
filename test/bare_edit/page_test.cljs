@@ -78,6 +78,30 @@
       (is (= 1 (count (elements h :x-modal))))
       (is (= ["Take disk" "Keep mine"] (map text (elements (elements h :x-modal) :x-button)))))))
 
+(deftest the-delete-dialog-says-what-goes
+  (let [events  (atom [])
+        confirm (fn [s path] (elements (render (steps/ask s {:kind :confirm-delete :path path}) events) :x-modal))]
+    (testing "a folder lists its files, marks the unsaved ones, and its button counts them"
+      (let [h (confirm state "src")]
+        (is (re-find #"Delete src\?" (text h)))
+        (is (= ["src/a.clj (unsaved)" "src/b.clj"] (map text (elements h :li))))
+        (is (re-find #"Unsaved changes in 1 file are lost too\." (text h)))
+        (is (= ["Cancel" "Delete 2 files"] (map text (elements h :x-button))))
+        (doseq [b (elements h :x-button)] ((:on-click (second b)) nil))
+        (is (= [[:answer :cancel] [:answer :delete]] @events))))
+    (testing "a long list ends with how many more"
+      (let [many (assoc state :paths (mapv #(str "src/f" % ".clj") (range 12)))]
+        (is (= "and 2 more" (text (last (elements (confirm many "src") :li)))))))
+    (testing "a file names itself, and a path with no file says what happens"
+      (is (= "Delete file" (text (last (elements (confirm state "src/b.clj") :x-button)))))
+      (is (re-find #"If it is an empty folder" (text (confirm state "src/empty")))))
+    (testing "a file never saved says its text is lost"
+      (let [s (-> state
+                  (assoc-in [:buffers 3] {:buffer/path "src/n.clj" :buffer/disk {:file/text "" :file/version :absent}
+                                          :buffer/state (editor/new-state "typed")})
+                  (update :tabs conj 3))]
+        (is (re-find #"src/n\.clj was never saved\. Its tab closes, and its text is lost\." (text (confirm s "src/n.clj"))))))))
+
 (defn- fake-event
   "A DOM event stand-in with `detail`, which records a call to `preventDefault` in `prevented`."
   [detail prevented]
@@ -236,7 +260,7 @@
     (testing "the groups come in their order, each once"
       (is (= (map :label steps/command-groups) runs)))
     (testing "a group keeps the order of the command list"
-      (is (= ["Go to file" "New file" "Rename file" "Save" "Save all" "Refresh file tree"]
+      (is (= ["Go to file" "New file" "Rename file" "Delete file or folder" "Save" "Save all" "Refresh file tree"]
              (map :label (filter #(= "File" (:group %)) items)))))
     (testing "a command with keys shows them, and one without shows none"
       (let [item (fn [label] (first (filter #(= label (:label %)) items)))]

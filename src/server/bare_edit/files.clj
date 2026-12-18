@@ -1,5 +1,5 @@
 (ns bare-edit.files
-  "Files on disk: the path list, reading, and compare-and-set saving and renaming.
+  "Files on disk: the path list, reading, and compare-and-set saving, renaming and deleting.
   A file's version is the SHA-256 of its bytes, or `:absent` when it does not exist."
   (:require [bare-edit.paths :as paths]
             [bare-edit.folders :as folders]
@@ -217,3 +217,43 @@
               (move-to-another-case! src dst)
               (fs/move src dst))
             {:version current})))))
+
+(defn- held
+  "The project-relative paths of everything but folders at or under `place`, under `root`.
+  Links are listed, never followed."
+  [root place]
+  (letfn [(walk [p] (if (fs/directory? p {:nofollow-links true})
+                      (mapcat walk (fs/list-dir p))
+                      [(paths/relative root p)]))]
+    (vec (walk place))))
+
+(defn delete!
+  "Deletes `rel` under `root`, a file or a folder, when it holds exactly the files `files`.
+  `known` maps some of `files` to the version they must still have. Returns `{:deleted true}`,
+  `{:absent true}` when nothing is at `rel`, `{:linked true}` when `rel` leads through a link,
+  `{:unlisted paths}` when it holds other files, or `{:conflict path}` when one of `files`
+  changed or is gone."
+  [root rel files known]
+  (locking save-lock
+    (let [root  (fs/canonicalize root)
+          place (fs/normalize (fs/path root rel))
+          on-disk (when (fs/exists? place {:nofollow-links true}) (held root place))
+          listed (set files)]
+      (cond
+        (nil? on-disk)
+        {:absent true}
+
+        (not= place (fs/canonicalize place))
+        {:linked true}
+
+        (seq (remove listed on-disk))
+        {:unlisted (vec (sort (remove listed on-disk)))}
+
+        :else
+        (if-let [changed (or (first (remove (set on-disk) files))
+                             (some (fn [[p v]] (when (and (listed p) (not= v (version (fs/path root p)))) p)) known))]
+          {:conflict changed}
+          (do (if (fs/directory? place {:nofollow-links true})
+                (fs/delete-tree place)
+                (fs/delete place))
+              {:deleted true}))))))

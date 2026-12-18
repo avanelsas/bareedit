@@ -84,6 +84,26 @@
     "./src/a.clj"      nil
     "src//./a.clj"     nil))
 
+(deftest place-problem
+  (are [path problem] (= problem (model/place-problem path))
+    "src"        nil
+    "src/a.clj"  nil
+    ""           "Enter a path."
+    "."          "Use a path inside the project."
+    "./"         "Use a path inside the project."
+    "../src"     "Use a path inside the project."
+    "/src"       "Use a path inside the project."))
+
+(deftest what-a-deletion-removes
+  (let [paths ["src/a.clj" "src/old/b.clj" "src/old/c/d.clj" "src/older.clj"]]
+    (is (= {:deletion/path "src/a.clj" :deletion/kind :file :deletion/files ["src/a.clj"]}
+           (model/deletion "src/a.clj" paths)))
+    (is (= {:deletion/path "src/old" :deletion/kind :folder :deletion/files ["src/old/b.clj" "src/old/c/d.clj"]}
+           (model/deletion "src/old" paths))
+        "a folder takes in what lies under it, and no file whose name only starts the same")
+    (is (= {:deletion/path "src/empty" :deletion/kind :unlisted :deletion/files []}
+           (model/deletion "src/empty" paths)))))
+
 (deftest normalize-path
   (are [path want] (= want (model/normalize-path path))
     "src/a.clj"        "src/a.clj"

@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Delete a file or folder.** *Delete file or folder* asks for a path, starting from the
+  open file, then names every file that goes before you confirm. A folder holding files
+  the tree does not show is left alone.
+
 ### Fixed
 
 - **Many open files no longer squeeze the tabs.** The tabs stay on one line and the bar

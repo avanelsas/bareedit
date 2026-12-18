@@ -41,6 +41,47 @@
         (button "secondary" (:label other) (answer (:choice other))))
       [:x-button {:variant "primary" :disabled (boolean problem) :on-click (answer choice)} label]]]))
 
+(def max-listed
+  "How many files the dialog that confirms a delete lists by name."
+  10)
+
+(defn delete-label
+  "The label of the button that deletes, for a deletion of `kind` with `n` files."
+  [kind n]
+  (case kind
+    :file     "Delete file"
+    :folder   (str "Delete " (model/files-text n))
+    (:unlisted :never-saved) "Delete"))
+
+(defn- delete-dialog
+  "The dialog that confirms deleting `path`, in the state `s`, with what it removes.
+  Its buttons call `dispatch` with `[:answer :cancel]` or `[:answer :delete]`."
+  [s {:keys [path]} dispatch]
+  (let [{:deletion/keys [kind files]} (steps/deletion-in s path)
+        unsaved (steps/unsaved-in s files)
+        n       (count files)
+        listed  (take max-listed files)
+        answer  (fn [choice] (fn [_] (dispatch [:answer choice])))]
+    [:x-modal {:open true :label "Delete" :size "sm" :on-x-modal-dismiss (answer :cancel)}
+     [:div {:slot "header"} (str "Delete " path "?")]
+     [:p (case kind
+           :file        "The file is deleted."
+           :folder      (str "The folder is deleted with the " (model/files-text n) " in it:")
+           :unlisted    "No file in the tree is there. If it is an empty folder, it is deleted."
+           :never-saved (str path " was never saved. Its tab closes, and its text is lost."))]
+     (when (= :folder kind)
+       [:ul {:class "deleted-files"}
+        (for [f listed] [:li f (when (unsaved f) " (unsaved)")])
+        (when (> n max-listed) [:li (str "and " (- n max-listed) " more")])])
+     (when (seq unsaved)
+       [:p (if (= :file kind)
+             "It has unsaved changes, which are lost too."
+             (str "Unsaved changes in " (model/files-text (count unsaved)) " are lost too."))])
+     [:p "This cannot be undone."]
+     [:div {:slot "footer" :class "actions"}
+      (button "secondary" "Cancel" (answer :cancel))
+      (button "danger" (delete-label kind n) (answer :delete))]]))
+
 (defn question-view
   "The dialog for the first open question in the state `s`, or `nil` when there is none.
   Each button calls `dispatch` with `[:answer choice]`."
@@ -75,6 +116,13 @@
       :rename
       (path-dialog question (steps/question-problem s question) dispatch
                    {:title (str "Rename " file) :label "Rename" :choice :rename})
+
+      :delete
+      (path-dialog question (steps/question-problem s question) dispatch
+                   {:title "Delete a file or folder" :label "Next" :choice :next})
+
+      :confirm-delete
+      (delete-dialog s question dispatch)
 
       :spar/new-document
       (let [passed-over (:passed-over question)]
