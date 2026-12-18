@@ -96,6 +96,7 @@
     :read        {:request {:paths :strings :known :versions}             :reply #{:files}}
     :save        {:request {:path :string :text :string :version :version} :reply #{:version}}
     :rename      {:request {:from :string :to :string :version :version}  :reply #{:version}}
+    :delete      {:request {:path :string :files :strings :known :versions} :reply #{}}
     :eval        {:request {:path :string :ns :ns :line :int :code :string} :reply #{:out :err :value}}
     :load-file   {:request {:path :string :text :string}                  :reply #{:out :err :value}}
     :interrupt   {:request {:eval :int}                                   :reply #{}}

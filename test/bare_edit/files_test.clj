@@ -1,5 +1,6 @@
 (ns bare-edit.files-test
-  "Tests the path list, versions, reading, and compare-and-set saving and renaming on real folders."
+  "Tests the path list, versions, reading, and compare-and-set writes on real folders.
+  The writes are saving, renaming and deleting."
   (:require [bare-edit.files :as files]
             [babashka.fs :as fs]
             [babashka.process :as process]
@@ -125,6 +126,40 @@
       (is (= {:conflict (files/version (fs/path root "src/b.clj"))}
              (files/rename! root "src/b.clj" "src/d.clj" v)))
       (is (= {:conflict :absent} (files/rename! root "src/gone.clj" "src/d.clj" v))))))
+
+(deftest deleting
+  (testing "a file goes when it still has the version it was loaded at"
+    (let [root (project {"src/a.clj" "(ns a)" "src/b.clj" "(ns b)"})
+          v    (files/version (fs/path root "src/a.clj"))]
+      (is (= {:conflict "src/a.clj"} (files/delete! root "src/a.clj" ["src/a.clj"] {"src/a.clj" "old"})))
+      (is (fs/exists? (fs/path root "src/a.clj")))
+      (is (= {:deleted true} (files/delete! root "src/a.clj" ["src/a.clj"] {"src/a.clj" v})))
+      (is (not (fs/exists? (fs/path root "src/a.clj"))))
+      (is (fs/exists? (fs/path root "src/b.clj")))))
+  (testing "a folder goes with the files listed, and its folders"
+    (let [root (project {"src/old/b.clj" "" "src/old/c/d.clj" "" "src/older.clj" ""})]
+      (is (= {:deleted true} (files/delete! root "src/old" ["src/old/b.clj" "src/old/c/d.clj"] {})))
+      (is (not (fs/exists? (fs/path root "src/old"))))
+      (is (fs/exists? (fs/path root "src/older.clj")))))
+  (testing "a folder holding a file that is not listed stays whole"
+    (let [root (project {"src/old/b.clj" "" "src/old/.env" "KEY=1"})]
+      (is (= {:unlisted ["src/old/.env"]} (files/delete! root "src/old" ["src/old/b.clj"] {})))
+      (is (fs/exists? (fs/path root "src/old/b.clj")))))
+  (testing "a listed file that is gone conflicts"
+    (let [root (project {"src/old/b.clj" ""})]
+      (is (= {:conflict "src/old/x.clj"} (files/delete! root "src/old" ["src/old/b.clj" "src/old/x.clj"] {})))
+      (is (fs/exists? (fs/path root "src/old/b.clj")))))
+  (testing "an empty folder goes, and nothing is not there to go"
+    (let [root (project {"a.clj" ""})]
+      (fs/create-dirs (fs/path root "empty/inner"))
+      (is (= {:deleted true} (files/delete! root "empty" [] {})))
+      (is (not (fs/exists? (fs/path root "empty"))))
+      (is (= {:absent true} (files/delete! root "empty" [] {})))))
+  (testing "a link is never deleted"
+    (let [root (project {"src/a.clj" ""})]
+      (fs/create-sym-link (fs/path root "link") (fs/path root "src"))
+      (is (= {:linked true} (files/delete! root "link" ["link"] {})))
+      (is (fs/exists? (fs/path root "src/a.clj"))))))
 
 (deftest renaming-to-another-case
   (let [root (project {"src/a.clj" "(ns a)"})

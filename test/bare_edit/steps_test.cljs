@@ -108,7 +108,7 @@
   (let [s (typed (opened "(ns a)") "(ns a) 1")]
     (testing "a second save while the first waits is refused with a toast"
       (let [{fx :fx} (run s [:command {:id :save}] [:command {:id :save}])]
-        (is (= [[:toast :info "Still saving or renaming a.clj."]] fx))))
+        (is (= [[:toast :info "Still saving, renaming or deleting a.clj."]] fx))))
     (testing "the reply records the text that was sent as the disk text"
       (let [r (run s [:command {:id :save}])
             s (:state (run (:state (update r :state typed "(ns a) 12")) (reply-to r :ok {:version "v2"})))]
@@ -605,11 +605,11 @@
   (let [s (typed (opened "(ns a)") "(ns a) 1")]
     (testing "a save during a rename is refused"
       (let [r (renaming s "src/c.clj")]
-        (is (= [[:toast :info "Still saving or renaming a.clj."]]
+        (is (= [[:toast :info "Still saving, renaming or deleting a.clj."]]
                (:fx (run (:state r) [:command (steps/command-by-name "save")]))))))
     (testing "a rename during a save is refused"
       (let [r (run s [:command (steps/command-by-name "save")])]
-        (is (= [[:toast :info "Still saving or renaming a.clj."]]
+        (is (= [[:toast :info "Still saving, renaming or deleting a.clj."]]
                (:fx (renaming (:state r) "src/c.clj"))))))))
 
 (deftest every-group-is-known
@@ -817,3 +817,56 @@
     (testing "a new query drops the old results at once"
       (is (= {:searching (get-in r [:state :next-id])}
              (get-in (run (:state r) [:find-set :query/match-case? true]) [:state :find :results]))))))
+
+(defn- deleting
+  "The result of asking to delete `path` from the state `s`, then confirming with `choice`."
+  [s path choice]
+  (run s [:command (steps/command-by-name "delete-file")] [:question-path path] [:answer :next] [:answer choice]))
+
+(deftest deleting-a-file-or-folder
+  (let [s (typed (opened "(ns a)") "(ns a) 1")]
+    (testing "the question starts from the active file's path, and confirms before it deletes"
+      (is (= [{:kind :delete :path "src/a.clj"}]
+             (:questions (:state (run s [:command (steps/command-by-name "delete-file")])))))
+      (is (= [{:kind :confirm-delete :path "src/a.clj"}]
+             (:questions (:state (run s [:command (steps/command-by-name "delete-file")] [:answer :next]))))))
+    (testing "the project folder itself is refused, and the question stays open"
+      (let [s2 (:state (run s [:command (steps/command-by-name "delete-file")] [:question-path "."] [:answer :next]))]
+        (is (= :delete (:kind (first (:questions s2)))))
+        (is (= "Use a path inside the project." (steps/question-problem s2 (first (:questions s2)))))))
+    (testing "cancelled, nothing is sent"
+      (is (empty? (sent (deleting s "src/a.clj" :cancel)))))
+    (let [r (deleting s "src/a.clj" :delete)]
+      (testing "a file is deleted on disk, with the version it was loaded at"
+        (is (= [{:op :delete :path "src/a.clj" :files ["src/a.clj"] :known {"src/a.clj" "v1"}}] (sent r))))
+      (testing "once deleted, its tab closes, unsaved or not, and the tree is read again"
+        (let [r2 (run (:state r) (reply-to r :ok {}))]
+          (is (empty? (get-in r2 [:state :tabs])))
+          (is (some #{[:toast :info "Deleted a.clj."]} (:fx r2)))
+          (is (= [{:op :paths}] (sent r2)))))
+      (testing "a file changed on disk stays open, and the tree and the file are read again"
+        (let [r2 (run (:state r) (reply-to r :conflict {:message "src/a.clj changed on disk."}))]
+          (is (= [1] (get-in r2 [:state :tabs])))
+          (is (= [{:op :paths} {:op :read :paths ["src/a.clj"] :known {"src/a.clj" "v1"}}] (sent r2)))))
+      (testing "a delete that failed part way reads the tree and the files again too"
+        (let [r2 (run (:state r) (reply-to r :error {:message "Operation :delete failed."}))]
+          (is (some #{[:toast :error "Operation :delete failed."]} (:fx r2)))
+          (is (= [:paths :read] (map :op (sent r2))))))
+      (testing "a save while the delete waits is refused"
+        (is (= [[:toast :info "Still saving, renaming or deleting a.clj."]]
+               (:fx (run (:state r) [:command (steps/command-by-name "save")]))))))
+    (testing "a folder is deleted with every file the tree shows in it"
+      (let [r (deleting s "src/" :delete)]
+        (is (= [{:op :delete :path "src" :files ["src/a.clj" "src/b.clj"] :known {"src/a.clj" "v1"}}] (sent r)))
+        (is (some #{[:toast :info "Deleted src and its 2 files."]} (:fx (run (:state r) (reply-to r :ok {})))))))
+    (testing "a new file in a deleted folder, never saved and so never listed, stays open"
+      (let [s2 (:state (run s [:command (steps/command-by-name "new-file")] [:question-path "src/n.clj"] [:answer :create]))
+            r  (deleting s2 "src" :delete)
+            r2 (run (:state r) (reply-to r :ok {}))]
+        (is (= [2] (get-in r2 [:state :tabs])))))
+    (testing "a new file never saved just closes"
+      (let [s2 (:state (run s [:command (steps/command-by-name "new-file")] [:question-path "src/n.clj"] [:answer :create]))
+            r  (deleting s2 "src/n.clj" :delete)]
+        (is (= [1] (get-in r [:state :tabs])))
+        (is (empty? (sent r)))
+        (is (some #{[:toast :info "Closed n.clj, which was never saved."]} (:fx r)))))))

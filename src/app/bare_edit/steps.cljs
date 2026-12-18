@@ -136,13 +136,13 @@
 
 (def path-questions
   "The kinds of question whose `:path` the developer types, see [[ask]]."
-  #{:new-file :rename :spar/new-document})
+  #{:new-file :rename :delete :spar/new-document})
 
 (defn question-problem
   "Why the path typed in `question`, the first in the state `s`, cannot be used, or `nil`.
   The answer is a sentence, see [[bare-edit.model/path-problem]]."
   [s {:keys [kind buffer path language]}]
-  (or (model/path-problem path)
+  (or (if (= :delete kind) (model/place-problem path) (model/path-problem path))
       (let [to (model/normalize-path path)]
         (or (when (and language (not= language (model/language-of to)))
               (str "The file must be " (str/capitalize (name language)) "."))
@@ -156,6 +156,40 @@
                       (seq (buffer-ids-for s to))   "That file is open in a tab."))
               nil)))))
 
+(defn unsaved-in
+  "The paths among `paths` that a buffer in the state `s` holds with unsaved changes, as a set."
+  [s paths]
+  (set (for [path paths
+             id   (buffer-ids-for s path)
+             :when (unsaved? (get-in s [:buffers id]))]
+         path)))
+
+(defn never-saved?
+  "Whether the buffer `b` holds a file that was never written to disk."
+  [b]
+  (= :absent (get-in b [:buffer/disk :file/version])))
+
+(defn deletion-in
+  "What deleting `place`, a normalized path, would remove in the state `s`.
+  It is [[bare-edit.model/deletion]], except where the tree shows nothing at `place` and a
+  buffer holds it as a file never saved. That one is of the kind `:never-saved`, with the
+  ids of those buffers as `:deletion/buffers`."
+  [s place]
+  (let [{:deletion/keys [kind] :as d} (model/deletion place (:paths s))
+        new-ids (filterv #(never-saved? (get-in s [:buffers %])) (buffer-ids-for s place))]
+    (if (and (= :unlisted kind) (seq new-ids))
+      (assoc d :deletion/kind :never-saved :deletion/buffers new-ids)
+      d)))
+
+(defn deleted-text
+  "The toast after `place` was deleted with the files `files`."
+  [place files]
+  (let [n (count files)]
+    (case (:deletion/kind (model/deletion place files))
+      :file     (str "Deleted " (model/file-name place) ".")
+      :folder   (str "Deleted " place " and its " (model/files-text n) ".")
+      :unlisted (str "Deleted " place "."))))
+
 (defn- rename-buffers
   "Returns the state `s` with every buffer of the file `from` holding the file `to`.
   The buffers keep their text and history, and take the language of `to`."
@@ -167,18 +201,19 @@
     (reduce #(update-in %1 [:buffers %2] moved) s (buffer-ids-for s from))))
 
 (defn busy?
-  "Whether, in the state `s`, a save or a rename of the file `path` waits for its reply."
+  "Whether, in the state `s`, a save, a rename or a delete of the file `path` waits for its reply."
   [s path]
   (some #(case (:op %)
            :save   (= path (:path %))
            :rename (= path (:from %))
+           :delete (some #{path} (:files %))
            false)
         (vals (:pending s))))
 
 (defn- busy-toast
-  "Returns the result `r` with a toast saying the file `path` is still being saved or renamed."
+  "Returns the result `r` with a toast saying a save, rename or delete of `path` still waits."
   [r path]
-  (toast r :info (str "Still saving or renaming " (model/file-name path) ".")))
+  (toast r :info (str "Still saving, renaming or deleting " (model/file-name path) ".")))
 
 (defn blocked?
   "Whether the state `s` has a question open, so commands wait until it is answered."
@@ -188,8 +223,9 @@
 (defn ask
   "Returns the state `s` with `question` added to the end of the queue of open questions.
   A question is a map with a `:kind`: `:close`, `:disk-change`, `:new-file`, `:rename`,
-  `:spar/new-document` or `:spar/experiment`. One of the same kind about the same buffer
-  and experiment replaces the one there. Asking closes an open palette."
+  `:delete`, `:confirm-delete`, `:spar/new-document` or `:spar/experiment`. One of the
+  same kind about the same buffer and experiment replaces the one there. Asking closes an
+  open palette."
   [s question]
   (let [about (juxt :kind :buffer :experiment)
         same? #(= (about %) (about question))]
@@ -432,6 +468,7 @@
    [{:id :file-palette      :group :file      :label "Go to file"              :keys "Mod-p"}
     {:id :new-file          :group :file      :label "New file"}
     {:id :rename-file       :group :file      :label "Rename file"             :keys "F2"}
+    {:id :delete-file       :group :file      :label "Delete file or folder"}
     {:id :save              :group :file      :label "Save"                    :keys "Mod-s"}
     {:id :save-all          :group :file      :label "Save all"                :keys "Mod-Alt-s"}
     {:id :refresh-file-tree :group :file      :label "Refresh file tree"}
@@ -549,6 +586,10 @@
                     (if-let [{:buffer/keys [path]} (active-buffer s)]
                       (change r ask {:kind :rename :buffer (:active s) :path path})
                       r))))
+
+(defmethod run-command :delete-file [{s :state :as r} _]
+  (let [path (:buffer/path (active-buffer s))]
+    (change r ask {:kind :delete :path (if (string? path) path "")})))
 
 (defmethod run-command :refresh-file-tree [r _] (send r :paths {}))
 
@@ -743,6 +784,18 @@
     :conflict (-> r (toast :error message) (read-paths [from]))
     (toast r :error message)))
 
+(defmethod on-reply :delete [{s :state :as r} {:keys [path files]} {:keys [status message]}]
+  (case status
+    :ok       (-> r
+                  (change (fn [s] (reduce close-buffer s (mapcat #(buffer-ids-for s %) files))))
+                  (send :paths {})
+                  (toast :info (deleted-text path files)))
+    ;; part of it may be gone, so the tree and the open files are read again to show what is left
+    (-> r
+        (toast :error message)
+        (send :paths {})
+        (read-paths (filter #(seq (buffer-ids-for s %)) files)))))
+
 (defn- refresh-project
   "Returns the result `r` with the project searched again for the find bar's query.
   Only the reply to the newest search counts."
@@ -924,13 +977,25 @@
   "Returns the result `r` with the file of the buffer `id` renamed to `to`.
   A [[busy?]] file is refused with a toast. A file never saved takes the new path at once."
   [{s :state :as r} id to]
-  (let [{:buffer/keys [path disk]} (get-in s [:buffers id])
-        disk-version             (:file/version disk)]
+  (let [{:buffer/keys [path disk] :as b} (get-in s [:buffers id])]
     (cond
-      (= to path)                r
-      (busy? s path)             (busy-toast r path)
-      (= :absent disk-version)   (-> r (change rename-buffers path to) (step [:spar/renamed path to]))
-      :else                      (send r :rename {:from path :to to :version disk-version}))))
+      (= to path)        r
+      (busy? s path)     (busy-toast r path)
+      (never-saved? b)   (-> r (change rename-buffers path to) (step [:spar/renamed path to]))
+      :else              (send r :rename {:from path :to to :version (:file/version disk)}))))
+
+(defn- delete-place
+  "Returns the result `r` with `place`, a file or folder, deleted, see [[deletion-in]].
+  A file never saved just closes. A [[busy?]] file is refused with a toast."
+  [{s :state :as r} place]
+  (let [{:deletion/keys [kind files buffers]} (deletion-in s place)
+        waiting (first (filter #(busy? s %) files))]
+    (cond
+      (= :never-saved kind) (-> r
+                                (change #(reduce close-buffer % buffers))
+                                (toast :info (str "Closed " (model/file-name place) ", which was never saved.")))
+      waiting               (busy-toast r waiting)
+      :else                 (send r :delete {:path place :files files :known (known-versions s files)}))))
 
 (defn- new-file
   "Returns the result `r` with a tab for `path`, a file that need not exist yet.
@@ -958,6 +1023,16 @@
     :rename (rename-file r buffer path)
     :cancel r))
 
+(defmethod answer :delete [r {:keys [path]} choice]
+  (case choice
+    :next   (change r ask {:kind :confirm-delete :path path})
+    :cancel r))
+
+(defmethod answer :confirm-delete [r {:keys [path]} choice]
+  (case choice
+    :delete (delete-place r path)
+    :cancel r))
+
 (defmethod answer :close [r {:keys [buffer]} choice]
   (case choice
     :save    (save-buffer r buffer [:close-tab buffer])
@@ -975,7 +1050,7 @@
     (cond
       (nil? question) r
       ;; a path with a problem keeps its question open
-      (and (#{:create :rename :start} choice) (question-problem s question)) r
+      (and (#{:create :rename :start :next} choice) (question-problem s question)) r
       ;; a typed path is answered in the form the path list uses, once for every dialog
       :else (answer (change r update :questions #(vec (rest %)))
                     (cond-> question (path-questions (:kind question)) (update :path model/normalize-path))
