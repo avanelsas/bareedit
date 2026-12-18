@@ -203,6 +203,26 @@
     (when-not (false? (.-stick t))
       (set! (.-scrollTop t) (.-scrollHeight t)))))
 
+(defn reveal-tab!
+  "Scrolls the bar of open files in `app` to the tab of the buffer `active`."
+  [^js app active]
+  (some-> (.querySelector app (str page/tab-bar-selector " x-tab[value=\"" active "\"]"))
+          (.scrollIntoView #js {:block "nearest" :inline "nearest"})))
+
+(def ^:private line-px
+  "The pixels the tab bar scrolls for each line of a wheel event that counts in lines."
+  16)
+
+(defn- scroll-tabs!
+  "Scrolls the bar of open files sideways by the vertical turn of the wheel event `e`."
+  [^js e]
+  (when-let [^js bar (some-> (.-target e) (.closest page/tab-bar-selector))]
+    (when (and (zero? (.-deltaX e)) (not (zero? (.-deltaY e))))
+      (.preventDefault e)
+      (set! (.-scrollLeft bar)
+            (+ (.-scrollLeft bar)
+               (* (.-deltaY e) (if (= (.-deltaMode e) 1) line-px 1)))))))
+
 (defn show!
   "Renders the page for the state `s` into the element `app`.
   It then sets the root's font size and lets the transcript follow its newest text."
@@ -278,8 +298,12 @@
     (swap! editor-view assoc :view (editor/mount! (js/document.getElementById "editor")
                                                   (fn [old new] (dispatch! [:editor-state old new]))
                                                   complete!))
-    (add-watch state ::render (fn [_ _ _ s] (show! app s)))
-    (.addEventListener app "scroll" stick! true))
+    (add-watch state ::render (fn [_ _ old new]
+                                (show! app new)
+                                (when (not= (:active old) (:active new))
+                                  (reveal-tab! app (:active new)))))
+    (.addEventListener app "scroll" stick! true)
+    (.addEventListener app "wheel" scroll-tabs! #js {:passive false}))
   (.addEventListener js/window "keydown" on-keydown)
   (.addEventListener js/window "focus" #(dispatch! [:focus]))
   (.addEventListener js/window "beforeunload"

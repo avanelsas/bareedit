@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Many open files no longer squeeze the tabs.** The tabs stay on one line and the bar
+  scrolls sideways, with the mouse wheel too, and keeps the active tab in view.
+
 ## [0.13.0] - 2026-12-18
 
 A blind spot is answered in one line, with `dismiss` or `talk`, and what you answer, type
