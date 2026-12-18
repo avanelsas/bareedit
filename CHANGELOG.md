@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-18
+
+A blind spot is answered in one line, with `dismiss` or `talk`, and what you answer, type
+while a reply runs or accept together ends up in the session and the document as you meant it.
+
 ### Added
 
 - **Answer a blind spot in one line.** `talk 4: your answer` sends blind spot 4 to the
@@ -480,7 +485,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.13.0
 [0.12.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.11.0
 [0.10.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.10.0
