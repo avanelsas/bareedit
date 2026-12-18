@@ -31,6 +31,27 @@ the command's options and the keys may still change.
 - **A blind spot shows what became of it.** One you talked about shows "discussed", where it
   showed "rejected", and one you dismissed shows "dismissed", where it showed "accepted".
   An open one shows "(dismiss or talk)", the words that answer it.
+- **A message that waits is not lost when the session ends.** Exit assistant and `discard`
+  keep the session open for it, where they closed and dropped it. `discard` also stops a
+  reply that runs, and still works after you answered a suggestion at the exit question.
+- **Dismissing a blind spot writes its line under Blind spots.** When the section was gone,
+  or another section came after it, the line went elsewhere and later runs named the area
+  again. The section is put back when it is gone.
+- **A section heading is found as Markdown reads it.** A heading with spaces after it, on the
+  last line of the file, or with Windows line endings is found, and one inside a code block
+  is not. A heading of level one ends a section. The Blind spots section no longer gets a
+  second heading.
+- **Suggestions accepted together write what accepting them one at a time would.** Two
+  paragraphs could become one, list items could be split or joined wrongly, and the file
+  could lose its last newline.
+- **A number given twice answers once.** `yes 1 1` wrote the suggestion twice.
+- **A blind spot you asked to talk about is discussed while your message waits.** `dismiss all`
+  dismissed it too, and a second `talk` sent it twice.
+- **`advice` waits for a running reply as a turn of its own**, about its point, also when the
+  cursor has moved. Two at once went as one turn, about the first point's code. On a
+  suggestion that is not a point, it says so, where it sent an empty request.
+- **A point of a review of code that you dismissed says so when you answer it again.** It said
+  "rejected".
 
 ## [0.12.0] - 2026-12-17
 

@@ -28,7 +28,11 @@
       (is (= "\n- My notes hold good questions.\n- I review.\n\n" (subs doc from to)))))
   (testing "the last section runs to the end, and a missing one is nil"
     (is (= [(dec (count doc)) (count doc)] (anchors/section-range doc "Unknowns")))
-    (is (nil? (anchors/section-range doc "Tensions")))))
+    (is (nil? (anchors/section-range doc "Tensions"))))
+  (testing "a heading on the last line, with no newline after it, has an empty body at the end"
+    (is (= [19 19] (anchors/section-range "# Plan\n\n## Unknowns" "Unknowns")))
+    (is (= [11 11] (anchors/section-range "## Unknowns" "Unknowns")))
+    (is (nil? (anchors/section-range "## Unknowns later" "Unknowns")))))
 
 (deftest placing
   (are [s want] (= want (anchors/place doc s))
@@ -154,6 +158,62 @@
       ;; after an item in the middle of a list
       "## A\n\n- a\n- c\n"       {:suggestion/op :add :suggestion/section "A" :suggestion/find "- a" :suggestion/text "- b"}
       "## A\n\n- a\n- b\n- c\n")))
+
+(deftest adding-two-at-one-place
+  (let [accept (fn [d t1 t2]
+                 (let [s (fn [id t] {:suggestion/id id :suggestion/op :add :suggestion/section "A"
+                                     :suggestion/find "" :suggestion/text t})
+                       {:keys [at]} (anchors/place d (s 1 t1))
+                       {:keys [edits ids]} (anchors/edits-for d [{:suggestion (s 1 t1) :range at}
+                                                                 {:suggestion (s 2 t2) :range at}])]
+                   (is (= [1 2] ids))
+                   (apply-edits d edits)))]
+    (are [d t1 t2 result] (= result (accept d t1 t2))
+      ;; paragraphs stay apart, and items make one list, at the end of the document, which
+      ;; keeps its last newline
+      "## A\n"               "One." "Two." "## A\n\nOne.\n\nTwo.\n"
+      "## A\n"               "- a"  "- b"  "## A\n\n- a\n- b\n"
+      "## A"                 "- a"  "- b"  "## A\n\n- a\n- b"
+      ;; and before the next heading
+      "## A\n\n## B\n"       "One." "Two." "## A\n\nOne.\n\nTwo.\n\n## B\n"
+      "## A\n\n## B\n"       "- a"  "- b"  "## A\n\n- a\n- b\n\n## B\n"
+      "## A\n\n- z\n\n## B\n" "- a"  "- b"  "## A\n\n- z\n- a\n- b\n\n## B\n"
+      "## A\n\nZ.\n\n## B\n"  "- a"  "Two." "## A\n\nZ.\n\n- a\n\nTwo.\n\n## B\n")))
+
+(deftest reading-headings
+  (testing "spaces after a heading do not matter, and a carriage return ends its line too"
+    (is (= [16 18] (anchors/section-range "## Blind spots \nx\n" "Blind spots")))
+    (is (= [6 12] (anchors/section-range "## X\r\nbody\r\n" "X"))))
+  (testing "a heading in a code block is no heading, and does not end a section"
+    (let [d "# Doc\n\n```\n## B\n```\n\n## B\n- a\n"]
+      (is (= "- a\n" (apply subs d (anchors/section-range d "B")))))
+    (let [d "## X\nbody\n~~~\n## Y\n~~~\nmore\n"]
+      (is (= "body\n~~~\n## Y\n~~~\nmore\n" (apply subs d (anchors/section-range d "X"))))))
+  (testing "a heading of level one ends a section, and one of level three does not"
+    (let [d "## X\na\n### Y\nb\n# Z\nc\n"]
+      (is (= "a\n### Y\nb\n" (apply subs d (anchors/section-range d "X"))))))
+  (testing "a heading needs a space after its marks"
+    (is (nil? (anchors/section-range "##X\n" "X")))))
+
+(deftest accepting-together-gives-what-one-at-a-time-gives
+  (let [add (fn [t] {:suggestion/op :add :suggestion/section "X" :suggestion/find "" :suggestion/text t})
+        change (fn [op find t] {:suggestion/op op :suggestion/section "X" :suggestion/find find :suggestion/text t})
+        together (fn [d & ss]
+                   (let [ss (map-indexed #(assoc %2 :suggestion/id %1) ss)
+                         {:keys [edits ids]} (anchors/edits-for d (for [s ss] {:suggestion s :range (:at (anchors/place d s))}))]
+                     (is (= (range (count ss)) ids))
+                     (apply-edits d edits)))]
+    (are [d ss result] (= result (apply together d ss))
+      ;; a delete or a replace, with an addition after it in its section
+      "## X\nPara\n"         [(change :delete "Para" nil) (add "New")]        "## X\n\nNew\n"
+      "## X\nPara\n"         [(change :replace "Para" "- a") (add "- b")]     "## X\n- a\n- b\n"
+      "## X\n- a\n"          [(change :replace "- a" "Para") (add "- b")]     "## X\nPara\n\n- b\n"
+      ;; text that ends in newlines adds no more blank lines
+      "## X\nPara\n\n## Y\n" [(add "New\n\n")]                             "## X\nPara\n\nNew\n\n## Y\n"
+      ;; three at one place, before the next section
+      "## X\n\n## Y\n"      [(add "- a") (add "- b") (add "Para.")]          "## X\n\n- a\n- b\n\nPara.\n\n## Y\n"
+      ;; at the end of an empty section, also at the end of the document
+      "Text.\n\n## X\n"     [(add "- a") (add "- b") (add "- c")]            "Text.\n\n## X\n\n- a\n- b\n- c\n")))
 
 (deftest the-point-of-a-stale-suggestion
   (let [s {:suggestion/at [10 20] :suggestion/version 0}]

@@ -105,7 +105,7 @@
 (defn in-context
   "What the parsed line `parsed` means at a moment, or talk when the moment does not allow it.
   The moment is `:latest`, the id of the latest reply's pending suggestion,
-  `:exit-question?`, whether the question at exit is the latest thing in the pane, and
+  `:exit-question?`, whether the question at exit is open, with no message sent since, and
   `:levels?`, whether the chat climbs levels. A bare answer answers `:latest`, and keeps
   the typed word as `:said`. `discard` rejects every pending suggestion and exits."
   [parsed {:keys [latest exit-question? levels?]}]

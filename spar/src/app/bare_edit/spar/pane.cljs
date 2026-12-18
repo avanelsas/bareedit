@@ -125,7 +125,6 @@
   "What a suggestion line shows on its right, by its operation and status, where it differs."
   {[:point :pending]  "(advice or no)"
    [:point :stale]    "changed"
-   [:point :rejected] "dismissed"
    [:run :pending]    "(see it? yes / skip? no)"
    [:run :accepted]   "ran"
    [:run :rejected]   "skipped"})

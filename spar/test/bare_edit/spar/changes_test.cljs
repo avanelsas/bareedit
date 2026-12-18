@@ -71,7 +71,8 @@
     (testing "no all dismisses the points"
       (let [c2 (d/run c [:spar/send "no all"])]
         (is (= {:kind :dismissed :ids [1 2]} (d/last-note c2)))
-        (is (= [:rejected :rejected] (map #(:decision/answer (talk/decision-of (d/session c2) %)) [1 2])))))))
+        (is (= [:dismissed :dismissed] (map #(:decision/answer (talk/decision-of (d/session c2) %)) [1 2])))
+        (is (= {:kind :not-answered :id 1 :reason :dismissed} (d/last-note (d/run c2 [:spar/send "no 1"]))))))))
 
 (deftest a-point-that-overlaps-another
   (let [c (d/run (d/talked (s/suggested) "yes" {:move "ask" :text "Who?"}) (s/command :spar/review-document))

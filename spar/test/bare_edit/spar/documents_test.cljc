@@ -48,7 +48,9 @@
   (is (not (documents/of-kind? :exploration (documents/markdown :spec))))
   (is (not (documents/of-kind? :exploration "# Notes\n\n## Ideas\n")))
   (testing "a heading that a suggestion could not be placed under does not count"
-    (is (not (documents/of-kind? :spec (str/replace (documents/markdown :spec) "## Purpose\n" "## Purpose  \n")))))
+    (is (not (documents/of-kind? :spec (str/replace (documents/markdown :spec) "## Purpose\n" "##Purpose\n")))))
+  (testing "spaces after a heading do not matter"
+    (is (documents/of-kind? :spec (str/replace (documents/markdown :spec) "## Purpose\n" "## Purpose  \n"))))
   (testing "text in the sections does not matter, only the headings"
     (is (documents/of-kind? :spec (str (documents/markdown :spec) "More.\n")))))
 

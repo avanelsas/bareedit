@@ -286,7 +286,14 @@
   (testing "with nothing pending, the session can close"
     (is (= :close (talk/exit-outcome (update session :decisions conj
                                                                {:t 40 :decision/suggestion 2
-                                                                :decision/answer :rejected}))))))
+                                                                :decision/answer :rejected})))))
+  (testing "with a message waiting, the session waits, also when something is pending"
+    (is (= :wait (talk/exit-outcome (assoc session :queued [{:message/text "Hi"}]))))))
+
+(deftest what-no-gives
+  (is (= :dismissed (talk/declined {:suggestion/op :point})))
+  (is (= :rejected (talk/declined {:suggestion/op :replace})))
+  (is (= :rejected (talk/declined {:suggestion/op :add}))))
 
 (deftest following-only-the-new-changes
   (let [s {:suggestion/id 1 :suggestion/at [10 20] :suggestion/version 0}
