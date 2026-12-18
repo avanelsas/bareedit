@@ -12,6 +12,12 @@ the command's options and the keys may still change.
 - **Answer a blind spot in one line.** `talk 4: your answer` sends blind spot 4 to the
   model together with your answer, and closes it.
 
+### Changed
+
+- **A blind spot is answered with `dismiss` or `talk` only.** `yes 4`, `no 4`, `yes all` and
+  `no all` leave it open and say what to type. Before, yes dismissed it and no closed it
+  without a trace, though a blind spot asks a question that yes or no could also answer.
+
 ### Fixed
 
 - **Numbers may be written with a `#`, commas or a colon at the end.** `talk 4:`, `talk #4`
@@ -22,6 +28,9 @@ the command's options and the keys may still change.
 - **A message that cannot be sent is put back in the box.** Without a connection, or with
   the document closed, the text was lost. The same holds for a message that waited for a
   reply to end.
+- **A blind spot shows what became of it.** One you talked about shows "discussed", where it
+  showed "rejected", and one you dismissed shows "dismissed", where it showed "accepted".
+  An open one shows "(dismiss or talk)", the words that answer it.
 
 ## [0.12.0] - 2026-12-17
 

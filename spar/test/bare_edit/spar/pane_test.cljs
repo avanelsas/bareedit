@@ -10,6 +10,7 @@
             [bare-edit.spar.principles :as principles]
             [bare-edit.spar.scenes :as s]
             [bare-edit.spar.steps :as steps]
+            [bare-edit.spar.talk :as talk]
             [clojure.string :as str]
             [clojure.test :refer [are deftest is testing]]))
 
@@ -301,6 +302,16 @@
       (is (= ["#1 Add to The idea as first stated: type yes or no"] (texts h :div "awaiting")))
       (is (= "yes or no, or type to talk" (:placeholder (second (first (elements h :x-text-area)))))))
     (is (= "Type to talk" (:placeholder (second (first (elements (view (s/started)) :x-text-area))))))))
+
+(deftest a-blind-spot-shows-what-became-of-it
+  (let [spot (fn [area] {:area area :missing "Not touched." :question "Does it matter?"})
+        asked (d/run (s/accepted) (s/command :spar/find-blind-spots {:label "Find blind spots"}))
+        c (d/run asked (d/ended (d/request-of asked :spar/call)
+                                {:blind-spots [(spot "Time") (spot "Cost")] :text ""}))
+        [one two] (map :suggestion/id (talk/open-blind-spots (d/session c)))
+        c2 (d/run c [:spar/send (str "dismiss " two)] [:spar/send (str "talk " one)])]
+    (is (= ["(dismiss or talk)" "(dismiss or talk)"] (take-last 2 (texts (view c) :span "answer"))))
+    (is (= ["discussed" "dismissed"] (take-last 2 (texts (view c2) :span "answer"))))))
 
 (deftest the-words-of-what-the-pane-waits-for
   (are [waiting words] (= words (pane/awaiting-text waiting))

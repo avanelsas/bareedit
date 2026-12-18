@@ -109,7 +109,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 | Typed | What it does | Where |
 |---|---|---|
 | `yes`, `no` | answers the suggestion of the latest reply, and the chat goes on from there | every assistant |
-| `yes 12 14`, `no 12` | answers those suggestions. `no` on a point of a review of code dismisses it | every assistant |
+| `yes 12 14`, `no 12` | answers those suggestions. `no` on a point of a review of code dismisses it. A blind spot takes `dismiss` or `talk` instead | every assistant |
 | `yes all`, `no all` | answers the points of the latest review, exit check or skeleton | every assistant |
 | `no stale` | rejects every suggestion that an edit has made stale | every assistant |
 | `dismiss all`, `dismiss 4 5` | dismisses every open blind spot, or those, see Blind spots under [BareSpar](#barespar-the-assistants) | exploration, spec, plan |
@@ -136,7 +136,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 **Blind spots.** **Find blind spots**, in the palette of the exploration, spec and plan assistants, names what the document never touches, such as concurrency or undo in a spec, or rollout in a plan. A blind spot is not a fault: you only need to know it is there. Each run names at most three, the ones that would cost most, under BLIND SPOTS, with what is missing and one question. Answer each:
 
 - `dismiss 4`, or `dismiss all`: you know, and leave it. A line such as `- Concurrency: dismissed` goes into the document's Blind spots section, and later runs, in this session or another, skip that area.
-- `talk 4`: it goes into the chat as your message, and is no longer open. Put your answer after a colon, such as `talk 4: one user at a time`, and it goes along. When it cannot be sent, the blind spot stays open and your line is back in the box.
+- `talk 4`: it goes into the chat as your message, and is no longer open. The pane shows it as discussed, and one you dismissed as dismissed. Put your answer after a colon, such as `talk 4: one user at a time`, and it goes along. When it cannot be sent, the blind spot stays open and your line is back in the box.
 
 Blind spots you have not answered come back first: a run with three still open sends nothing and says so, and a run with one open looks for two more. When nothing is left worth naming, the run says so. Every document ends with the Blind spots section. One without it gets it at its end on the first run, and the assistants' own edits never touch it.
 

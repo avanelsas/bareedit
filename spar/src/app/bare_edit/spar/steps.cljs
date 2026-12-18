@@ -397,11 +397,11 @@
   [r lines]
   (change r update-in [:pane :draft] #(str/join "\n\n" (remove str/blank? (concat lines [%])))))
 
-(defn- answer-blind-spots
-  "Returns the result `r` with the blind spots `ids` answered, those that have no decision yet."
+(defn- discuss-blind-spots
+  "Returns the result `r` with the blind spots `ids` discussed, those that have no decision yet."
   [{spar :spar :as r} ids]
   (let [a (:session spar)]
-    (reduce #(add %1 :decisions (talk/decision %2 :rejected (talk/version a)))
+    (reduce #(add %1 :decisions (talk/decision %2 :discussed (talk/version a)))
             r
             (remove #(talk/decision-of a %) (distinct ids)))))
 
@@ -413,7 +413,7 @@
         scope (when levels? (or given-scope (scope-now v)))
         text (talk/messages-text messages)]
     (-> r
-        (answer-blind-spots (keep :message/blind-spot messages))
+        (discuss-blind-spots (keep :message/blind-spot messages))
         (cond-> levels? (with-thread scope))
         (add :talk (cond-> {:turn/role :developer :turn/call (next-call spar) :turn/text text}
                      scope (assoc :turn/scope scope)))
@@ -1106,7 +1106,7 @@
     (cond
       (nil? st)                             {:id id :reason :unknown}
       (and (= :point op) (= :accepted verdict)) {:id id :reason :point}
-      (#{:accepted :rejected} reason)       {:id id :reason reason}
+      (talk/answers reason)                 {:id id :reason reason}
       (= :pending reason)                   nil
       (= :rejected verdict)                 nil
       :else                                 (merge {:id id :reason reason} (talk/why-not-pending st)))))
@@ -1169,30 +1169,26 @@
                         :run/repl (:repl req) :run/thread (:thread/id (threads/current a))}))))))
 
 (defn- accept-in
-  "Returns the result `r` with the suggestions `ready` in the file `file` accepted, as one change.
-  Each of `ready` is `{:suggestion :range}`, and the effect is `[:edit path edits]`. A
-  blind spot accepted is dismissed, and its note says so. Without a tab of the file, a
-  note says so."
-  [{spar :spar v :view :as r} file ready]
+  "Returns the result `r` with the suggestions `ready` in the file `file` applied, as one change.
+  Each of `ready` is `{:suggestion :range}`, and the effect is `[:edit path edits]`. The
+  decisions and the note hold `answer`, `:accepted` or `:dismissed`. Without a tab of the
+  file, a note says so."
+  [{spar :spar v :view :as r} answer file ready]
   (if-let [before (session/text-in (:session spar) (:open v) file)]
     (let [language (if (= :document file) :markdown (get-in v [:open file :language]))
           {:keys [edits ids skipped]} (anchors/edits-for before ready language)
-          blind-spot-ids (set (keep #(when (talk/blind-spot? (:suggestion %)) (:suggestion/id (:suggestion %)))
-                                    ready))
-          {dismissed true accepted false} (group-by (comp boolean blind-spot-ids) ids)
           version (talk/next-version (:session spar))
           r (with-edits r file before edits ids)]
-      (cond-> (reduce #(add %1 :decisions (talk/decision %2 :accepted version)) r ids)
-        (seq accepted)  (note :accepted {:ids accepted})
-        (seq dismissed) (note :dismissed {:ids dismissed})
+      (cond-> (reduce #(add %1 :decisions (talk/decision %2 answer version)) r ids)
+        (seq ids)     (note answer {:ids ids})
         (seq skipped) (note :skipped {:ids skipped})))
     (note r :closed {:path (if (= :document file) (:path (:session spar)) file) :for :accept})))
 
 (defn- accept
-  "Returns the result `r` with the suggestions `ready` accepted, one change for each file.
-  See [[accept-in]]."
-  [r ready]
-  (reduce (fn [r [path in-file]] (accept-in r path in-file))
+  "Returns the result `r` with the suggestions `ready` applied, one change for each file.
+  `answer` is `:accepted` or `:dismissed`, see [[accept-in]]."
+  [r answer ready]
+  (reduce (fn [r [path in-file]] (accept-in r answer path in-file))
           r
           (sort-by (comp str key) (group-by (comp :suggestion/path :suggestion) ready))))
 
@@ -1211,7 +1207,7 @@
 (defn- talk-about
   "Returns the result `r` with the blind spot `id` taken into the talk.
   The developer's message asks about it, with their `reply` at its end when there is one,
-  and the blind spot is answered when the message is sent, see [[deliver]]. For any other
+  and the blind spot is discussed when the message is sent, see [[deliver]]. For any other
   id, a note says why, and the typed line `text` is given back."
   [{spar :spar :as r} {:keys [id reply text]}]
   (let [a (:session spar)
@@ -1244,14 +1240,25 @@
     :pending (mapv (comp :suggestion/id :suggestion) (talk/pending a))
     ids))
 
+(defn- why-not-kind
+  "Why the suggestion `sugg` is not of the kind that takes the answer `meaning`, or `nil`.
+  A blind spot takes `:dismissed`, and any other suggestion `:accepted` or `:rejected`. What
+  clears suggestions of every kind, `no stale` and `discard`, clears a blind spot too."
+  [sugg {:keys [answer which]}]
+  (let [blind-spot? (talk/blind-spot? sugg)
+        dismissed? (= :dismissed answer)
+        clears? (contains? #{:stale :pending} which)]
+    (cond
+      (and dismissed? (not blind-spot?))              :not-blind-spot
+      (and blind-spot? (not dismissed?) (not clears?)) :blind-spot)))
+
 (defn- answered
   "What the answer `meaning` does in the session `a`, as data.
-  `meaning` is `{:answer :ids}` or `{:answer :which}`, with `:only` `:blind-spots` when
-  only blind spots may take it. It returns `{:note kind}` when it
-  names no suggestion, or else `{:refused :rejected :edits :runs}`, each a vector: the
-  `:not-answered` notes of the ids that cannot take it, the ids it rejects, the edits it
-  accepts, each `{:suggestion :range}`, and the experiments it accepts."
-  [a {:keys [answer only] :as meaning}]
+  `meaning` is `{:answer :ids}` or `{:answer :which}`. It returns `{:note kind}` when it
+  names no suggestion, or else `{:answer :refused :rejected :edits :runs}`, with the answer
+  and four vectors: the `:not-answered` notes of the ids that cannot take it, the ids it
+  rejects, the edits it applies, each `{:suggestion :range}`, and the experiments it accepts."
+  [a {:keys [answer] :as meaning}]
   (let [ids (answer-ids a meaning)]
     (if (keyword? ids)
       {:note ids}
@@ -1259,13 +1266,14 @@
                           :let [sugg (talk/suggestion a id)
                                 st (some->> sugg (talk/suggestion-status a))]]
                       {:id id :suggestion sugg :status st
-                       :why (if (and sugg only (not (talk/blind-spot? sugg)))
-                              {:id id :reason :not-blind-spot}
-                              (why-not id st (:suggestion/op sugg) answer))})
+                       :why (or (why-not id st (:suggestion/op sugg) answer)
+                                (when-let [reason (why-not-kind sugg meaning)]
+                                  {:id id :reason reason}))})
             ok (remove :why checked)
-            accepted (if (= :accepted answer) ok [])
+            accepted (if (= :rejected answer) [] ok)
             {runs true edits false} (group-by #(= :run (:suggestion/op (:suggestion %))) accepted)]
-        {:refused (vec (keep :why checked))
+        {:answer answer
+         :refused (vec (keep :why checked))
          :rejected (if (= :rejected answer) (mapv :id ok) [])
          :edits (vec (for [{:keys [suggestion status]} edits] {:suggestion suggestion :range (:range status)}))
          :runs (mapv :suggestion runs)}))))
@@ -1273,13 +1281,13 @@
 (defn- apply-answer
   "Returns the result `r` after the answer described by `outcome`, see [[answered]].
   An accepted experiment is shown first, see [[confirm-experiment]]."
-  [r {kind :note :keys [refused rejected edits runs]}]
+  [r {kind :note :keys [answer refused rejected edits runs]}]
   (if kind
     (note r kind)
     (as-> (reduce #(note %1 :not-answered %2) r refused) r
       (cond-> r
         (seq rejected) (reject rejected)
-        (seq edits)    (accept edits))
+        (seq edits)    (accept answer edits))
       (reduce confirm-experiment r runs))))
 
 (defn- answer-suggestions

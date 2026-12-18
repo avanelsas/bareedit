@@ -12,8 +12,9 @@
     "no 2   4"     {}           {:answer :rejected :ids [2 4]}
     "yes all"      {}           {:answer :accepted :which :latest}
     "No All"       {}           {:answer :rejected :which :latest}
-    "dismiss 1, 2" {}           {:answer :accepted :ids [1 2] :only :blind-spots}
-    "dismiss 1,2." {}           {:answer :accepted :ids [1 2] :only :blind-spots}
+    "dismiss all"  {}           {:answer :dismissed :which :blind-spots}
+    "dismiss 1, 2" {}           {:answer :dismissed :ids [1 2]}
+    "dismiss 1,2." {}           {:answer :dismissed :ids [1 2]}
     "yes #3 #4"    {}           {:answer :accepted :ids [3 4]}
     "no 3:"        {}           {:answer :rejected :ids [3]}
     "no stale"     {}           {:answer :rejected :which :stale}

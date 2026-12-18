@@ -212,7 +212,7 @@
   `decision` is the latest decision on it, or `nil`, `changes` all the session's
   changes, and `earlier` the suggestions its call made before it. In this order:
 
-  - `{:status :accepted}` or `{:status :rejected}` when there is a decision
+  - `{:status answer}` when there is a decision, with its answer, such as `:accepted`
   - `{:status :unplaced}` when it has no `:suggestion/at`
   - `{:status :stale :change c}` when a change touched it, with that change
   - `{:status :conflicting :with id}` when it overlaps an earlier suggestion of its call
