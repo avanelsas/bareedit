@@ -12,6 +12,9 @@ the command's options and the keys may still change.
 - **A file keeps its place when you switch tabs.** Going back to a file shows it scrolled
   where you left it, and a file opened for the first time starts at the top, instead of
   where the file before it was scrolled.
+- **Tab no longer reformats the whole file.** In a Clojure file, Tab indents the line with
+  the cursor, or the selected lines, and *Reindent the current form* changes only
+  indentation. The spaces you wrote between words, such as aligned pairs, stay as they are.
 
 ## [0.14.0] - 2026-12-18
 
