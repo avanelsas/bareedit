@@ -338,13 +338,15 @@
     (let [re (:pattern (search/pattern q))]
       {:query q :pattern re :matches (if re (vec (matches-between doc re 1 (.-lines doc))) [])})))
 
-(def ^:private set-find
-  "The `StateEffect` that gives an editor state the query of the find bar, or `nil`."
+(defonce ^{:private true
+           :doc "The `StateEffect` that gives an editor state the query of the find bar, or `nil`."}
+  set-find
   (.define StateEffect))
 
-(def ^:private find-field
-  "The `StateField` that holds the find bar's query and its matches in the text, or `nil`.
-  Its value is that of [[found-in]], for the text of the state that holds it."
+(defonce ^{:private true
+           :doc "The `StateField` that holds the find bar's query and its matches in the text, or `nil`.
+  Its value is that of [[found-in]], for the text of the state that holds it."}
+  find-field
   (.define StateField
            #js {:create (fn [_] nil)
                 :update (fn [value ^js tr]
@@ -402,8 +404,9 @@
           (.add builder from to (if (and (= from (.-from sel)) (= to (.-to sel))) selected-mark match-mark)))
         (.finish builder)))))
 
-(def ^:private match-highlighter
-  "The extension that marks the matches of the find bar's query, see [[match-decorations]]."
+(defonce ^{:private true
+           :doc "The extension that marks the matches of the find bar's query, see [[match-decorations]]."}
+  match-highlighter
   (.define ViewPlugin
            (fn [view]
              (let [plugin #js {:decorations (match-decorations view)}]
@@ -418,8 +421,9 @@
 
 ;; ── Suggestions ────────────────────────────────────────────────────────
 
-(def ^:private set-suggestions
-  "The `StateEffect` that gives an editor state the suggestions it shows, as data."
+(defonce ^{:private true
+           :doc "The `StateEffect` that gives an editor state the suggestions it shows, as data."}
+  set-suggestions
   (.define StateEffect))
 
 (defn- map-mark
@@ -527,9 +531,10 @@
                                        (filter #(<= (:to %) (.-length doc)) marks)))
                       true)})
 
-(def ^:private suggestions-field
-  "The `StateField` that holds the suggestions an editor state shows, and their decorations.
-  Its marks follow each change of the text until [[set-suggestions]] gives new ones."
+(defonce ^{:private true
+           :doc "The `StateField` that holds the suggestions an editor state shows, and their decorations.
+  Its marks follow each change of the text until [[set-suggestions]] gives new ones."}
+  suggestions-field
   (.define StateField
            #js {:create  (fn [^js state] (shown [] (.-doc state)))
                 :update  (fn [value ^js tr]
@@ -698,8 +703,9 @@
    :javascript (standard-editing (javascript #js {:jsx true}))
    :text       #js [plain-layer spelling]})
 
-(def ^:private language-slot
-  "The `Compartment` that holds a state's [[language-extensions]], so they can be swapped."
+(defonce ^{:private true
+           :doc "The `Compartment` that holds a state's [[language-extensions]], so they can be swapped."}
+  language-slot
   (Compartment.))
 
 (defn new-state
