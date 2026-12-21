@@ -35,6 +35,7 @@ Then add an alias to `~/.zshrc` or `~/.bashrc`: `alias bareedit='bb --config /pa
 The server and the browser app run on different runtimes, so each needs its own REPL.
 
 - **Server and shared code** (`src/server`, `src/shared`, and the same folders under `spar/src`) run on Babashka. Start its nREPL in the clone with `bb nrepl-server 0`. It picks a free port and writes it to `.nrepl-port`, where BareEdit finds it. It reads `bb.edn`, so `babashka.fs`, `babashka.process` and http-kit are there. A JVM nREPL started from `deps.edn` cannot load the server code, since that file is only for the browser build.
+- **Server code that reloads itself**: `bb dev` starts the editor on the clone with an nREPL server in the same process, and reloads each `.clj` or `.cljc` file under `src/server`, `src/shared`, `spar/src/server` and `spar/src/shared` when it is saved. The editor's own REPL then evaluates in the running server. A value captured when the server started, such as its routes or a `defonce`, keeps its old version until a restart, and so does a `defmethod` that was deleted. When `.nrepl-port` already exists, the editor's REPL uses that one instead.
 - **Browser code** (`src/app`, `src/shared`, and the same folders under `spar/src`) is ClojureScript. Run `npx shadow-cljs watch app`. It writes the bundle to `resources/public/js`, which `bb start` serves, so the editor started from the clone is the JavaScript runtime that connects, and reloads each change.
 
 ## Layout

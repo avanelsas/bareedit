@@ -3,6 +3,9 @@
  {:requires ([babashka.fs :as fs])
   start {:doc "Start the editor for the current folder"
          :task (apply (requiring-resolve 'bare-edit.main/-main) *command-line-args*)}
+  dev   {:doc "Start the editor on this clone, reloading the server code as it changes"
+         :extra-paths ["dev"]
+         :task (apply (requiring-resolve 'bare-edit.dev/-main) *command-line-args*)}
   test  {:doc "Run the server and shared tests under bb, every test namespace found by its file name"
          :extra-paths ["test" "spar/test" "dev" "github-pages-demo/src" "github-pages-demo/test"]
          :task (apply (requiring-resolve 'bare-edit.test-runner/-main) *command-line-args*)}
