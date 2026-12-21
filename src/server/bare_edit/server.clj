@@ -178,6 +178,12 @@
         (p/failure id :unavailable "Docs are available for Clojure only."))
       (repl-request! ctx :clj id {"op" "lookup" "sym" sym "ns" (or ns "user")} repl/fold-lookup)))
 
+(defmethod handle :dependencies [_ctx {:keys [id]}]
+  (p/reply id :ok {:dependencies [{:dependency/path "src/fake/file.cljs"
+                                    :dependency/ns "fake.file"
+                                    :dependency/line 3
+                                    :dependency/col 3}]}))
+
 (defmethod handle :interrupt [{:keys [repl reply! channel]} {:keys [id] eval-id :eval}]
   ;; an evaluation that already finished is not in flight, and nothing happens
   (when-not (nrepl/interrupt! repl channel eval-id

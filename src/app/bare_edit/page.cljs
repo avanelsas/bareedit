@@ -333,6 +333,27 @@
           [:x-button {:variant "secondary" :size "sm" :on-click (fn [_] (dispatch [:find-edit :replace-all]))}
            "Replace all"]])])))
 
+(defn dependencies-view
+  "The floating panel with the dependencies in the state `s`, or `nil` when none are shown.
+  `dispatch` takes the event that closes it."
+  [s dispatch]
+  (when-let [{:dependencies/keys [sym found]} (:dependencies s)]
+    (let [title (str "Dependencies of " sym)]
+      [:x-floating-panel
+       {:open true
+        :closable true
+        :label title
+        :style (str "--x-floating-panel-width: 22rem;"
+                 "--x-floating-panel-left: calc(100vw - 22rem - 1rem);"
+                 "--x-floating-panel-top: 3rem;")
+        :on-x-floating-panel-dismiss-request (fn [_] (dispatch [:close-dependencies]))}
+       [:div {:slot "header"} title]
+       (if (seq found)
+         [:ul
+          (for [{:dependency/keys [path line]} found]
+            [:li (str path ":" line)])]
+         [:p "No dependencies found."])])))
+
 (def fold-lines
   "How many lines of a value or of output a folded results entry shows."
   8)
@@ -621,4 +642,5 @@
      [:x-toaster {:id "toaster" :data-keep true}]
      [:div {:class "slot"} (question-view s dispatch)]
      [:div {:class "slot"} (palette-view s dispatch)]
+     [:div {:class "slot"} (dependencies-view s dispatch)]
      [:style {:class "syntax"} (syntax-style (:syntax config))]]))

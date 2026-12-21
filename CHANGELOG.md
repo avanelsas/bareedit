@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **Find dependencies.** *Find dependencies* (Shift-F12) shows, in a panel at the top
+  right, the files and lines that depend on the symbol at the cursor. For now the server
+  answers with a placeholder, not the real dependencies.
+
 ### Fixed
 
 - **A file keeps its place when you switch tabs.** Going back to a file shows it scrolled
