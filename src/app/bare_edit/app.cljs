@@ -15,7 +15,6 @@
             [baredom.exports.x-checkbox :as x-checkbox]
             [baredom.exports.x-code :as x-code]
             [baredom.exports.x-command-palette :as x-command-palette]
-            [baredom.exports.x-floating-panel :as x-floating-panel]
             [baredom.exports.x-form-field :as x-form-field]
             [baredom.exports.x-spinner :as x-spinner]
             [baredom.exports.x-text-area :as x-text-area]
@@ -117,6 +116,7 @@
 (defmethod run-effect! :toast [[_ type message]]
   (when-let [^js t (js/document.getElementById "toaster")]
     (.toast t #js {:type (name type) :message message :timeoutMs 6000})))
+
 
 (defn- complete!
   "Asks for the completions of `prefix` and returns a Promise of the candidates or `nil`.
@@ -282,8 +282,7 @@
   []
   (doseq [init [x-theme/init x-split-pane/init x-tree/init x-tabs/init x-tab/init
                 x-modal/init x-button/init x-toast/init x-toaster/init
-                x-command-palette/init x-floating-panel/init x-form-field/init
-                x-search-field/init x-checkbox/init
+                x-command-palette/init x-form-field/init x-search-field/init x-checkbox/init
                 x-text-area/init x-spinner/init x-code/init]]
     (init)))
 

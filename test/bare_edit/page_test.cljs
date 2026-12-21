@@ -127,27 +127,6 @@
   [el]
   ((:on-click (second el)) nil))
 
-(deftest the-dependencies-panel
-  (let [events (atom [])
-        view   #(page/dependencies-view (assoc state :dependencies %) (fn [e] (swap! events conj e)))
-        found  [{:dependency/path "src/c.clj" :dependency/line 3}
-                {:dependency/path "src/d.cljs" :dependency/line 12}]
-        h      (view {:dependencies/sym "foo" :dependencies/found found})]
-    (testing "with no dependencies, there is no panel"
-      (is (nil? (view nil))))
-    (testing "the panel names the symbol, in its header and as its label"
-      (is (re-find #"Dependencies of foo" (text (elements h :div))))
-      (is (= "Dependencies of foo" (:label (second h)))))
-    (testing "each dependency is one item, with its file and line"
-      (is (= ["src/c.clj:3" "src/d.cljs:12"] (map text (elements h :li)))))
-    (testing "with none found, the panel says so"
-      (let [h2 (view {:dependencies/sym "foo" :dependencies/found []})]
-        (is (empty? (elements h2 :li)))
-        (is (re-find #"No dependencies found" (text h2)))))
-    (testing "a close is dispatched, so the state alone closes the panel"
-      ((:on-x-floating-panel-dismiss-request (second h)) nil)
-      (is (= [[:close-dependencies]] @events)))))
-
 (deftest result-entries
   (let [events (atom [])
         entry  {:entry/id 7 :entry/kind :eval :entry/path "src/a.clj" :entry/line 3 :entry/form "(+ 1 2)" :entry/status :ok :entry/out "hi\n" :entry/value "3"}
