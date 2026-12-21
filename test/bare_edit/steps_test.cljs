@@ -465,6 +465,38 @@
     (testing "with no symbol at the cursor, nothing happens"
       (is (= [] (:fx (run (at-cursor (opened "") "|") [:command (command :go-to-definition)])))))))
 
+(deftest finding-dependencies
+  (let [s     (at-cursor (opened "") "(ns a.b)\n(fo|o 1)")
+        r     (run s [:command (command :find-dependencies)])
+        [[_ req]] (:fx r)
+        found [{:dependency/path "src/c.clj" :dependency/ns "c" :dependency/line 3 :dependency/col 1}]]
+    (testing "it asks the server about the symbol at the cursor"
+      (is (= {:op :dependencies :path "src/a.clj" :sym "foo" :ns "a.b"} (dissoc req :id))))
+    (testing "a reply is shown with the symbol it answers"
+      (is (= {:dependencies/sym "foo" :dependencies/found found}
+             (get-in (run (:state r) (reply-to r :ok {:dependencies found})) [:state :dependencies]))))
+    (testing "an empty reply is shown too, so the panel can say nothing was found"
+      (is (= {:dependencies/sym "foo" :dependencies/found []}
+             (get-in (run (:state r) (reply-to r :ok {:dependencies []})) [:state :dependencies]))))
+    (testing "a failed request shows its message and nothing else"
+      (let [r2 (run (:state r) [:message (p/encode (p/failure (:id req) :unavailable "No REPL."))])]
+        (is (= [[:toast :error "No REPL."]] (:fx r2)))
+        (is (nil? (get-in r2 [:state :dependencies])))))
+    (testing "a file that is not Clojure is refused"
+      (let [s2 (assoc-in s [:buffers 1 :buffer/path] "src/a.md")]
+        (is (= [steps/dependencies-refusal] (:fx (run s2 [:command (command :find-dependencies)]))))))
+    (testing "with no symbol at the cursor, nothing happens"
+      (is (= [] (:fx (run (at-cursor (opened "") "|") [:command (command :find-dependencies)])))))))
+
+(deftest closing-dependencies
+  (let [s (assoc connected :dependencies {:dependencies/sym "foo" :dependencies/found []})]
+    (testing "closing clears the dependencies and gives the editor the focus"
+      (let [r (run s [:close-dependencies])]
+        (is (nil? (get-in r [:state :dependencies])))
+        (is (= [[:focus-editor]] (:fx r)))))
+    (testing "with nothing shown, closing does nothing"
+      (is (= [] (:fx (run connected [:close-dependencies])))))))
+
 (deftest opening-locations
   (let [r (run connected [:open-location "src/b.clj" 7])]
     (is (= "src/b.clj" (get-in r [:state :buffers 1 :buffer/path])))
