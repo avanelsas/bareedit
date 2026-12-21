@@ -298,6 +298,23 @@
     (set! (.-onmessage ws) (fn [e] (dispatch [:message (.-data e)])))
     (fn [text] (.send ws text))))
 
+(def ^:private tabs-key
+  "The key under which the browser tab's session storage keeps its open tabs."
+  "bare-edit/open-tabs")
+
+(defn- remember-tabs!
+  "Keeps `open-tabs` in the browser tab's session storage, for [[remembered-tabs]].
+  `open-tabs` is a value of [[bare-edit.steps/open-tabs]]."
+  [open-tabs]
+  (try (.setItem js/sessionStorage tabs-key (pr-str open-tabs))
+       (catch :default _ nil)))
+
+(defn- remembered-tabs
+  "The open tabs that [[remember-tabs!]] kept in this browser tab, or `nil`."
+  []
+  (try (some-> (.getItem js/sessionStorage tabs-key) p/decode)
+       (catch :default _ nil)))
+
 (defn- page-config
   "The look and feel the server put on the page's `html` element, or `nil` when there is none."
   []
@@ -314,6 +331,7 @@
     (js/console.error "run-effect! has no method for" (str k)))
   (register-components!)
   (when-let [cfg (page-config)] (dispatch! [:page-config cfg]))
+  (when-let [remembered (remembered-tabs)] (dispatch! [:reopen-tabs remembered]))
   (let [app (js/document.getElementById "app")]
     (show! app @state)
     (swap! editor-view assoc :view (editor/mount! (js/document.getElementById "editor")
@@ -322,7 +340,10 @@
     (add-watch state ::render (fn [_ _ old new]
                                 (show! app new)
                                 (when (not= (:active old) (:active new))
-                                  (reveal-tab! app (:active new)))))
+                                  (reveal-tab! app (:active new)))
+                                (let [tabs (steps/open-tabs new)]
+                                  (when (not= tabs (steps/open-tabs old))
+                                    (remember-tabs! tabs)))))
     (.addEventListener app "scroll" stick! true)
     (.addEventListener app "wheel" scroll-tabs! #js {:passive false}))
   (.addEventListener js/window "keydown" on-keydown)

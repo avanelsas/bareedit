@@ -39,6 +39,7 @@
    :buffers {}
    :tabs []
    :active nil
+   :reopen nil
    :questions []
    :palette nil
    :find nil
@@ -700,11 +701,14 @@
            (str/join ", " shown) (when (pos? more) (str " and " more " more")) ". "
            (if (= 1 n) "It is" "They are") " left out of the file tree."))))
 
+(declare reopen)
+
 (defmethod on-reply :paths [r _req {:keys [status paths unreadable message]}]
   (if (= :ok status)
-    (cond-> (change r assoc :paths paths :unreadable unreadable)
-      (and (seq unreadable) (not= unreadable (get-in r [:state :unreadable])))
-      (toast :warning (unreadable-text unreadable)))
+    (-> (change r assoc :paths paths :unreadable unreadable)
+        (cond-> (and (seq unreadable) (not= unreadable (get-in r [:state :unreadable])))
+          (toast :warning (unreadable-text unreadable)))
+        reopen)
     (toast r :error message)))
 
 (defn- loaded-gotos
@@ -972,6 +976,39 @@
         (read-paths [path]))))
 
 (defmethod run-command :open-settings [r _] (open-path r :settings))
+
+(defn open-tabs
+  "The tabs open in the state `s`, as `{:open-tabs/paths :open-tabs/active}`.
+  The paths are in the order of the tabs, and the active one is `nil` when no tab is."
+  [s]
+  {:open-tabs/paths  (mapv #(get-in s [:buffers % :buffer/path]) (:tabs s))
+   :open-tabs/active (get-in s [:buffers (:active s) :buffer/path])})
+
+(defn- reopen
+  "Returns the result `r` with the tabs its state keeps under `:reopen` opened again.
+  A path the project no longer holds, or one already open, is left out. The tab that was
+  active is active again when it opened, and otherwise the last one reopened is."
+  [{s :state :as r}]
+  (if-let [{:open-tabs/keys [paths active]} (:reopen s)]
+    (let [held   (set (:paths s))
+          wanted (->> paths
+                      (filter #(or (model/settings? %) (held %)))
+                      (remove #(seq (buffer-ids-for s %)))
+                      distinct)]
+      (-> r
+          (change #(-> (reduce (fn [s path] (add-buffer s {:buffer/path path})) % wanted)
+                       (assoc :reopen nil)))
+          (read-paths wanted)
+          (change #(if-let [id (first (buffer-ids-for % active))] (assoc % :active id) %))))
+    r))
+
+(defmethod step :reopen-tabs [r [_ remembered]]
+  ;; kept until the path list arrives, so only files that still exist open
+  (let [paths (:open-tabs/paths remembered)]
+    (if (sequential? paths)
+      (change r assoc :reopen {:open-tabs/paths  (vec paths)
+                               :open-tabs/active (:open-tabs/active remembered)})
+      r)))
 
 (defmethod step :open-file [{s :state :as r} [_ path]]
   (if (some #{path} (:paths s))
