@@ -47,10 +47,12 @@
       (second form))))
 
 (defn- reload!
-  "Reloads the namespace of the file `path` and prints what happened."
+  "Loads the file `path` into its namespace and prints what happened.
+  A load that fails keeps the namespace and its vars, so the next good load still reaches
+  the code that holds them, such as the running server."
   [path]
   (if-let [ns-sym (ns-of (slurp path))]
-    (try (require ns-sym :reload)
+    (try (load-file path)
          (println "Reloaded" ns-sym)
          (catch Throwable e
            (println "Failed to reload" ns-sym "from" path)
