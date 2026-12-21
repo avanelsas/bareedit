@@ -13,9 +13,6 @@ the command's options and the keys may still change.
   the same order, with the same tab active. A file deleted in the meantime stays closed.
   Text that was not saved is not kept, so the browser still warns before a reload.
   Restarting BareEdit still starts with no tabs.
-- **Find dependencies.** *Find dependencies* (Shift-F12) shows, in a panel at the top
-  right, the files and lines that depend on the symbol at the cursor. For now the server
-  answers with a placeholder, not the real dependencies.
 
 ### Fixed
 

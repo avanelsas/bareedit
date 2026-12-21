@@ -483,7 +483,6 @@
     {:id :interrupt         :group :repl      :label "Interrupt evaluation"    :keys "Mod-."}
     {:id :show-docs         :group :repl      :label "Show docs"               :keys "Mod-i"           :scope :editor}
     {:id :go-to-definition  :group :repl      :label "Go to definition"        :keys "F12"             :scope :editor}
-    {:id :find-dependencies :group :repl      :label "Find dependencies"        :keys "Shift-F12"      :scope :editor}
     {:id :clear-results     :group :results   :label "Clear results"}
     {:id :toggle-results    :group :results   :label "Toggle results column"   :keys "Alt-r"}
     {:id :find              :group :edit      :label "Find and replace"        :keys "Mod-f"}
@@ -568,11 +567,6 @@
     r
     (change r assoc :palette {:kind kind :query ""})))
 
-(defn- close-dependencies
-  "Returns the result `r` with the dependencies closed and the editor given the focus."
-  [r]
-  (-> r (change assoc :dependencies nil) (update :fx conj [:focus-editor])))
-
 (defmethod run-command :file-palette    [r _] (open-palette r :files))
 (defmethod run-command :command-palette [r _] (open-palette r :commands))
 
@@ -643,10 +637,6 @@
   "The toast for go to definition in a file that is not Clojure."
   [:toast :info "Go to definition works in .clj and .cljc files."])
 
-(def dependencies-refusal
-  "The toast for find dependencies in a file that is not Clojure or ClojureScript."
-  [:toast :info "Find dependencies works in .clj, .cljc and .cljs files."])
-
 (defmethod run-command :go-to-definition [{s :state :as r} _]
   (let [{:keys [path] :as args} (lookup-args (active-buffer s))]
     (cond (nil? args)                   r
@@ -658,13 +648,6 @@
                     (if-let [{:keys [path sym] :as args} (lookup-args (active-buffer s))]
                       (send-with-entry r :lookup args {:entry/kind :doc :entry/path path :entry/sym sym})
                       r))))
-
-(defmethod run-command :find-dependencies [{s :state :as r} _]
-  (let [{:keys [path] :as args} (lookup-args (active-buffer s))]
-    (cond
-      (nil? args) r
-      (nil? (p/kind-for path)) (update r :fx conj dependencies-refusal)
-      :else (send r :dependencies args))))
 
 ;; ── Replies ─────────────────────────────────────────────────────────────────
 
@@ -786,17 +769,6 @@
 
 (defmethod on-reply :lookup [r {:keys [to-definition sym]} reply]
   (if to-definition (definition-reply r sym reply) (fill-entry r reply)))
-
-(defn- dependencies-reply
-  "Returns the result `r` after `reply`, with the dependencies of `sym` shown."
-  [r sym {:keys [status message dependencies]}]
-  (if (not= :ok status)
-    (toast r :error message)
-    (change r assoc :dependencies {:dependencies/sym   sym
-                                   :dependencies/found dependencies})))
-
-(defmethod on-reply :dependencies [r {:keys [sym]} reply]
-  (dependencies-reply r sym reply))
 
 (defmethod on-reply :completions [r {:keys [token]} {:keys [status candidates]}]
   ;; any status but :ok answers nil, so the editor offers the words of the file instead
@@ -1169,9 +1141,6 @@
     (if (and state (= :clj (p/kind-for path)) (connected? s))
       (send r :completions {:prefix prefix :ns (model/ns-of (editor/text state))} {:token token})
       (update r :fx conj [:completed token nil]))))
-
-(defmethod step :close-dependencies [{s :state :as r} _]
-  (if (:dependencies s) (close-dependencies r) r))
 
 ;; ── Find ────────────────────────────────────────────────────────────────────
 

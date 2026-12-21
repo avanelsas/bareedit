@@ -92,24 +92,24 @@
   The reply keys are those of an `:ok` reply, and `:optional` names the keys it may hold.
   BareSpar's operations are merged in, see [[bare-edit.spar.protocol/ops]]."
   (merge
-   {:paths         {:request {}                                               :reply #{:paths :unreadable}}
-    :read          {:request {:paths :strings :known :versions}               :reply #{:files}}
-    :save          {:request {:path :string :text :string :version :version}  :reply #{:version}}
-    :rename        {:request {:from :string :to :string :version :version}    :reply #{:version}}
-    :delete        {:request {:path :string :files :strings :known :versions} :reply #{}}
-    :eval          {:request {:path :string :ns :ns :line :int :code :string} :reply #{:out :err :value}}
-    :load-file     {:request {:path :string :text :string}                    :reply #{:out :err :value}}
-    :interrupt     {:request {:eval :int}                                     :reply #{}}
-    :completions   {:request {:prefix :string :ns :ns}                        :reply #{:candidates}}
-    :lookup        {:request {:path :string :sym :string :ns :ns}             :reply #{:info}}
-    :dependencies  {:request {:path :string :sym :string :ns :ns}             :reply #{:dependencies}}
-    :config        {:request {}                                               :reply #{:config :spar :problems}}
-    :read-settings {:request {}                                               :reply #{:file}}
-    :save-settings {:request {:text :string :version :version}                :reply #{:version}}
-    :project       {:request {}                                               :reply #{:name}
+   {:paths       {:request {}                                             :reply #{:paths :unreadable}}
+    :read        {:request {:paths :strings :known :versions}             :reply #{:files}}
+    :save        {:request {:path :string :text :string :version :version} :reply #{:version}}
+    :rename      {:request {:from :string :to :string :version :version}  :reply #{:version}}
+    :delete      {:request {:path :string :files :strings :known :versions} :reply #{}}
+    :eval        {:request {:path :string :ns :ns :line :int :code :string} :reply #{:out :err :value}}
+    :load-file   {:request {:path :string :text :string}                  :reply #{:out :err :value}}
+    :interrupt   {:request {:eval :int}                                   :reply #{}}
+    :completions {:request {:prefix :string :ns :ns}                      :reply #{:candidates}}
+    :lookup      {:request {:path :string :sym :string :ns :ns}           :reply #{:info}}
+    :config      {:request {}                                             :reply #{:config :spar :problems}}
+    :read-settings {:request {}                                           :reply #{:file}}
+    :save-settings {:request {:text :string :version :version}            :reply #{:version}}
+    :project     {:request {}                                             :reply #{:name}
                   :optional {:read-only :boolean}}
-    :search        {:request {:query :query}                                  :reply #{:matches :more}}
-    :git/changes   {:request {}                                               :reply #{:paths :diff :texts}}}
+    :search      {:request {:query :query}
+                  :reply #{:matches :more}}
+    :git/changes {:request {}                                             :reply #{:paths :diff :texts}}}
    sp/ops))
 
 (def events
