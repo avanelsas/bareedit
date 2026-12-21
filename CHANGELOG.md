@@ -7,6 +7,10 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-21
+
+Open tabs come back after a page reload, and Tab and switching tabs leave a file as it was.
+
 ### Added
 
 - **Open tabs come back after a reload.** Reloading the page opens the same files again, in
@@ -517,7 +521,8 @@ The first release.
 - **Command line.** `--help`, `--version`, `--no-open` and `--build`. An unknown option
   stops with a message.
 
-[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/avanelsas/bareedit/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.15.0
 [0.14.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.14.0
 [0.13.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.13.0
 [0.12.0]: https://github.com/avanelsas/bareedit/releases/tag/v0.12.0
