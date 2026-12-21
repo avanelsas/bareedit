@@ -497,6 +497,54 @@
     (testing "with nothing shown, closing does nothing"
       (is (= [] (:fx (run connected [:close-dependencies])))))))
 
+(defn- answer-paths
+  "The `:message` event that answers the `:paths` request `r` sent with `paths`."
+  [r paths]
+  (let [[_ req] (first (filter (fn [[k req]] (and (= :send k) (= :paths (:op req)))) (:fx r)))]
+    [:message (p/encode (p/reply (:id req) :ok {:paths paths :unreadable []}))]))
+
+(deftest the-open-tabs
+  (let [r (run connected [:open-file "src/a.clj"] [:open-file "src/b.clj"] [:select-tab 1])]
+    (testing "the paths in the order of the tabs, and the active one"
+      (is (= {:open-tabs/paths ["src/a.clj" "src/b.clj"] :open-tabs/active "src/a.clj"}
+             (steps/open-tabs (:state r)))))
+    (testing "with no tab, no paths and no active one"
+      (is (= {:open-tabs/paths [] :open-tabs/active nil} (steps/open-tabs connected))))))
+
+(deftest reopening-tabs
+  (let [remembered {:open-tabs/paths  ["src/a.clj" "src/gone.clj" :settings "src/b.clj"]
+                    :open-tabs/active "src/b.clj"}
+        r  (run steps/initial-state [:reopen-tabs remembered] [:connected])
+        r2 (run (:state r) (answer-paths r ["src/a.clj" "src/b.clj"]))
+        s2 (:state r2)]
+    (testing "nothing opens before the path list arrives"
+      (is (empty? (get-in r [:state :tabs]))))
+    (testing "the files that still exist open in their order, the settings with them"
+      (is (= ["src/a.clj" :settings "src/b.clj"] (:open-tabs/paths (steps/open-tabs s2)))))
+    (testing "the tab that was active is active again"
+      (is (= "src/b.clj" (:open-tabs/active (steps/open-tabs s2)))))
+    (testing "they are read from disk"
+      (is (= [{:op :read :paths ["src/a.clj" "src/b.clj"] :known {}} {:op :read-settings}]
+             (for [[k req] (:fx r2) :when (= :send k)] (dissoc req :id)))))
+    (testing "a tab closed afterwards stays closed when the path list comes again"
+      (let [r3 (run s2 [:close-tab (first (:tabs s2))] [:focus])]
+        (is (= [:settings "src/b.clj"]
+               (:open-tabs/paths (steps/open-tabs (:state (run (:state r3) (answer-paths r3 ["src/a.clj" "src/b.clj"]))))))))))
+  (testing "a tab already open is not opened twice"
+    (let [r  (run steps/initial-state [:reopen-tabs {:open-tabs/paths ["src/a.clj"]}] [:connected])
+          s  (:state (run (:state r) [:open-file "src/a.clj"]))
+          r2 (run s (answer-paths r ["src/a.clj"]))]
+      (is (= ["src/a.clj"] (:open-tabs/paths (steps/open-tabs (:state r2)))))))
+  (testing "when the active tab is gone, the last one reopened is active"
+    (let [r  (run steps/initial-state
+                  [:reopen-tabs {:open-tabs/paths ["src/a.clj" "src/b.clj"] :open-tabs/active "src/gone.clj"}]
+                  [:connected])
+          s2 (:state (run (:state r) (answer-paths r ["src/a.clj" "src/b.clj"])))]
+      (is (= "src/b.clj" (:open-tabs/active (steps/open-tabs s2))))))
+  (testing "anything else kept in the storage is ignored"
+    (doseq [junk [nil 42 "text" {:open-tabs/paths "src/a.clj"} {}]]
+      (is (nil? (get-in (run steps/initial-state [:reopen-tabs junk]) [:state :reopen]))))))
+
 (deftest opening-locations
   (let [r (run connected [:open-location "src/b.clj" 7])]
     (is (= "src/b.clj" (get-in r [:state :buffers 1 :buffer/path])))
