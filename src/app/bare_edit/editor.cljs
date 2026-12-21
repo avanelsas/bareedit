@@ -312,6 +312,12 @@
   [^js editor-state]
   (:query (.field editor-state find-field false)))
 
+(defn cursor-scroll
+  "The effect that scrolls a view to the cursor of `editor-state`, with its line at the top.
+  The cursor of a state that was never moved is at the start, so the view shows the top."
+  [^js editor-state]
+  (.scrollIntoView EditorView (.. editor-state -selection -main -head) #js {:y "start"}))
+
 (defn find-effect
   "The effect that makes an editor state hold and mark the matches of `q`, a query, or none.
   `q` is a query of [[bare-edit.search/query?]]."

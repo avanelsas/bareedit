@@ -32,11 +32,12 @@
   state
   (atom steps/initial-state))
 
-(defonce ^{:doc "The CodeMirror `EditorView` and the buffer it shows, as `{:view :shown}`.
-  `:shown` is the id of the buffer whose state the view was last given. Only
-  [[sync-view!]] changes it."}
+(defonce ^{:doc "The CodeMirror `EditorView` and the buffer it shows, as `{:view :shown :scrolls}`.
+  `:shown` is the id of the buffer whose state the view was last given, and `:scrolls` maps
+  the id of each open buffer that was left to the view's scroll snapshot at that moment.
+  Only [[sync-view!]] and [[show-buffer!]] change them."}
   editor-view
-  (atom {:view nil :shown nil}))
+  (atom {:view nil :shown nil :scrolls {}}))
 
 (defonce ^{:doc "The function that sends a request, as EDN text, to the BareEdit server.
   [[start!]] gets it from its `connect`."}
@@ -231,23 +232,42 @@
   (sync-root! s)
   (follow-transcript! app))
 
+(defn- restore-scroll!
+  "Scrolls the view `v` to `snapshot`, a scroll snapshot it took earlier, when there is one."
+  [^js v snapshot]
+  (when snapshot
+    (.dispatch v #js {:effects snapshot})))
+
+(defn- show-buffer!
+  "Gives the view `v` the `EditorState` `st` of the buffer `id`, after the buffer `shown`.
+  It keeps where `shown` was scrolled, scrolls `id` to where it was when it was left, or to
+  its cursor when it was never shown, and focuses the editor. Only the snapshots of the
+  buffers open in the state `s` are kept."
+  [^js v s id st shown]
+  (let [scrolls (-> (:scrolls @editor-view)
+                    (cond-> shown (assoc shown (.scrollSnapshot v)))
+                    (select-keys (keys (:buffers s))))]
+    ;; before the view dispatches, since a dispatch runs dispatch!, and so sync-view!, again
+    (swap! editor-view assoc :shown id :scrolls (dissoc scrolls id))
+    (.setState v st)
+    (restore-scroll! v (or (get scrolls id) (editor/cursor-scroll st)))
+    (.focus v)))
+
 (defn sync-view!
   "Gives the view the `EditorState` of the active buffer in the state `s`, when it differs.
-  Switching buffers focuses the editor, and a new state for the buffer shown keeps the
-  scroll position. The view also gets the find bar's query and the marks of the active
-  file's suggestions, when they differ from those it shows."
+  A new state for the buffer shown keeps its scroll position, and another buffer is shown
+  with [[show-buffer!]]. The view also gets the find bar's query and the marks of the
+  active file's suggestions, when they differ from those it shows."
   [s]
   (let [{^js v :view shown :shown} @editor-view
         id (:active s)
         st (get-in s [:buffers id :buffer/state])]
     (when (and v st (not (identical? st (.-state v))))
-      (swap! editor-view assoc :shown id)
       (if (= id shown)
         (let [snapshot (.scrollSnapshot v)]
           (.setState v st)
-          (.dispatch v #js {:effects snapshot}))
-        (do (.setState v st)
-            (.focus v))))
+          (restore-scroll! v snapshot))
+        (show-buffer! v s id st shown)))
     (when v
       (let [q (steps/find-query s)]
         (when (not= q (editor/find-of (.-state v)))

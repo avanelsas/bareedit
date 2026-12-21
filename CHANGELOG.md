@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A file keeps its place when you switch tabs.** Going back to a file shows it scrolled
+  where you left it, and a file opened for the first time starts at the top, instead of
+  where the file before it was scrolled.
+
 ## [0.14.0] - 2026-12-18
 
 A file or a folder can be deleted, after a confirmation that names what goes, and many open
