@@ -111,7 +111,7 @@
                           {:action :fail :text (problem-text chosen)}
                           {:action :start :root root :opts opts})))))
 
-(defn- open-browser!
+(defn open-browser!
   "Opens `url` in the default browser, with `open` on macOS and `xdg-open` elsewhere."
   [url]
   (let [mac? (re-find #"(?i)mac" (System/getProperty "os.name"))]
