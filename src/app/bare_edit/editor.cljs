@@ -178,6 +178,52 @@
            (.set answers text pieces)
            pieces)))))
 
+(defn- indentation-changes
+  "The changes that indent the lines numbered `line-numbers` of `state` as clojure-mode does.
+  Only the leading whitespace of each line changes, so aligned forms and the spaces between
+  tokens stay as they were written."
+  [^js state line-numbers]
+  (let [doc     (.-doc state)
+        context (formatting/make-indent-context state)]
+    (.changes state (reduce (fn [changes n]
+                              (let [^js line (.line doc n)]
+                                (formatting/format-line state context (.-from line) (.-text line) n
+                                                        changes false)))
+                            #js []
+                            (distinct line-numbers)))))
+
+(defn- line-numbers
+  "The numbers of the lines of `doc` from position `from` to position `to`."
+  [^js doc from to]
+  (range (.-number (.lineAt doc from)) (inc (.-number (.lineAt doc to)))))
+
+(defn- indent-lines
+  "The transaction that indents the lines numbered `numbers` of `state`, or `nil`.
+  It is `nil` when no line changes. A cursor in a line's leading whitespace ends up after
+  the new indentation. It is marked `noformat`, so clojure-mode leaves its spacing alone."
+  [^js state numbers]
+  (let [^js changes (indentation-changes state numbers)]
+    (when-not (.-empty changes)
+      (.update state #js {:changes   changes
+                          :selection (.map (.-selection state) changes 1)
+                          :userEvent "noformat"}))))
+
+(defn indent-selection
+  "The transaction that indents the lines of each selection in `state`, or `nil`.
+  It is `nil` when no line changes. An empty selection indents the line it is on. This is
+  what Tab does in a Clojure file."
+  [^js state]
+  (indent-lines state (mapcat (fn [^js r] (line-numbers (.-doc state) (.-from r) (.-to r)))
+                              (.. state -selection -ranges))))
+
+(defn- indent-command
+  "The command that runs [[indent-selection]] on the `EditorView` `view`.
+  It always handles the key, so Tab never moves the focus out of the editor."
+  [^js view]
+  (when-let [tr (indent-selection (.-state view))]
+    (.dispatch view tr))
+  true)
+
 (def ^:private command-keys
   "Keys that CodeMirror's keymaps bind but the editor's commands own."
   #{"Ctrl-k" "Ctrl-Space"})
@@ -198,8 +244,9 @@
            historyKeymap))
 
 (def ^:private text-bindings
-  "The bindings of the text-editing layer of a Clojure file, which indents through clojure-mode."
-  (bindings-with commands/enter-and-indent commands/indent))
+  "The bindings of the text-editing layer of a Clojure file, which indents through clojure-mode.
+  Tab indents only the lines of the selection, see [[indent-selection]]."
+  (bindings-with commands/enter-and-indent indent-command))
 
 (def passes-through
   "Keys the text-editing layer binds that also reach the page when they do nothing here.
@@ -825,27 +872,17 @@
                   :else (recur (.-parent node)))))
         [-1 1]))
 
-(defn- format-lines
-  "The transaction that formats the lines of `state` from position `from` to `to`."
-  [^js state from to]
-  (let [doc     (.-doc state)
-        context (formatting/make-indent-context state)
-        changes (reduce (fn [changes n]
-                          (let [^js line (.line doc n)]
-                            (formatting/format-line state context (.-from line) (.-text line) n changes true)))
-                        #js []
-                        (range (.-number (.lineAt doc from)) (inc (.-number (.lineAt doc to)))))]
-    (.update state #js {:changes changes})))
-
 (defn- reindent
   "The transaction that reindents the selection, or the form at the cursor, in `state`.
-  Returns `nil` without a selection when the cursor is between forms."
+  Only indentation changes. Returns `nil` without a selection when the cursor is between
+  forms, and when nothing changes."
   [^js state]
-  (let [^js main (.. state -selection -main)]
+  (let [^js main (.. state -selection -main)
+        doc      (.-doc state)]
     (if (.-empty main)
       (when-let [[from to] (top-form-range state (.-head main))]
-        (format-lines state from to))
-      (format-lines state (.-from main) (.-to main)))))
+        (indent-lines state (line-numbers doc from to)))
+      (indent-lines state (line-numbers doc (.-from main) (.-to main))))))
 
 (defn- state-command
   "The transaction that CodeMirror's state command `command` makes on `state`, or `nil`."
@@ -877,8 +914,9 @@
 
 (defn edit
   "The transaction that runs the command `id` of [[edits]] on `state`, or `nil`.
-  It is `nil` too when the command changes neither the text nor the selection. Only the
-  lines it changed are reformatted."
+  It is `nil` too when the command changes neither the text nor the selection. A structural
+  command reformats the lines it changed, which tidies the spaces it left in them. Reindent
+  changes only indentation, see [[indent-lines]]."
   [^js state id]
   (when-let [^js tr (when-let [f (edits id)] (f state))]
     (when-not (and (.. tr -changes -empty)

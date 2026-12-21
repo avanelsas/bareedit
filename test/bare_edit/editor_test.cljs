@@ -16,15 +16,18 @@
         s (editor/new-state (str (subs text 0 i) (subs text (inc i))))]
     (.-state (.update s #js {:selection #js {:anchor i}}))))
 
+(defn- shown
+  "The text of the editor state `s`, with `|` at the cursor."
+  [^js s]
+  (let [t (editor/text s)
+        c (.. s -selection -main -head)]
+    (str (subs t 0 c) "|" (subs t c))))
+
 (defn- after
   "The text, with `|` at the cursor, after the command `id` runs on `text`."
   [text id]
-  (let [s  (at text)
-        tr (editor/edit s id)
-        s2 (if tr (.-state tr) s)
-        t  (editor/text s2)
-        c  (.. s2 -selection -main -head)]
-    (str (subs t 0 c) "|" (subs t c))))
+  (let [s (at text)]
+    (shown (if-let [tr (editor/edit s id)] (.-state tr) s))))
 
 ;; kill copies the killed text to the clipboard through the DOM, so it is tested in a browser
 (deftest structural-commands
@@ -37,6 +40,34 @@
     "(defn f [x]\n(inc x)|)" :reindent "(defn f [x]\n  (inc x)|)")
   (testing "a structural command tidies only the lines it changed"
     (is (= "(foo\n  (a| b))\nx   y" (after "(foo\n  (a|) b)\nx   y" :slurp-forward)))))
+
+(defn- tabbed
+  "The text, with `|` at the cursor, after Tab in `text`."
+  [text]
+  (let [s (at text)]
+    (shown (if-let [tr (editor/indent-selection s)] (.-state tr) s))))
+
+(deftest tab-indents-only-its-line
+  (testing "the line with the cursor, and no other"
+    (is (= "(defn f [x]\n  |(inc x))\n(def   a\n1)"
+           (tabbed "(defn f [x]\n|(inc x))\n(def   a\n1)"))))
+  (testing "a cursor in the leading whitespace ends up after the new indentation"
+    (is (= "(a\n  |b)" (tabbed "(a\n|b)"))))
+  (testing "the spaces between tokens stay as they were written"
+    (is (= "(case k\n  :a     |1\n  :bbb   2)" (tabbed "(case k\n  :a     |1\n  :bbb   2)"))))
+  (testing "every line of a selection, and only those"
+    (let [s  (editor/new-state "(a\nb\nc\nd)")
+          s  (.-state (.update s #js {:selection #js {:anchor 3 :head 6}}))
+          tr (editor/indent-selection s)]
+      (is (= "(a\n  b\n  c\nd)" (editor/text (.-state tr))))))
+  (testing "a line that is already indented gives no transaction"
+    (is (nil? (editor/indent-selection (at "(a\n  |b)"))))))
+
+(deftest indenting-keeps-what-was-written
+  (testing "reindent changes only leading whitespace, so aligned pairs stay aligned"
+    (is (= "(case k\n  :a     1\n  :bbb   2|)" (after "(case k\n:a     1\n:bbb   2|)" :reindent))))
+  (testing "reindent adds nothing after a docstring of several lines"
+    (is (nil? (editor/edit (at "(defn f\n  \"Doc\n  more.\"\n  [x]\n  |x)") :reindent)))))
 
 (deftest selection-commands
   (let [^js s  (at "(a |bc d)")
