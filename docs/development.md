@@ -40,6 +40,8 @@ The server and the browser app run on different runtimes, so each needs its own 
 
 ## Layout
 
+How the pieces work together, and which files a new feature touches, is in [architecture.md](architecture.md).
+
 - `src/server` holds the Babashka server.
 - `src/app` holds the browser app.
 - `src/shared` holds the protocol that both use.
