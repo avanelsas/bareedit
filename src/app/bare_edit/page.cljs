@@ -612,7 +612,7 @@
           (when (empty? tabs)
             [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
          [:div {:class "slot"} (find-bar s dispatch)]]
-        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar (spar-host/document-text s) editor/highlighted))]]
+        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar (spar-host/open-files s) editor/highlighted))]]
        [:div {:class "slot"} (when bar? (pane/bar-view spar))]]
       [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)

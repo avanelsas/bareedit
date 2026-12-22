@@ -28,7 +28,7 @@
         (.set read-states state v)
         v)))
 
-(defn- open-files
+(defn open-files
   "The open files of the state `s`, as `{path {:text :language :repl :forms}}`.
   Of two buffers on one path, the one with the lowest id is taken."
   [s]
@@ -88,13 +88,6 @@
   Of two tabs on one path, it is the one with the lowest id."
   [s path]
   (first (sort (steps/buffer-ids-for s path))))
-
-(defn document-text
-  "The text of the document of BareSpar's session in the state `s`, or `nil`.
-  It is the text of the [[tab-of]] its path, or `nil` when no tab holds it."
-  [s]
-  (when-let [path (get-in s [:spar :session :path])]
-    (some-> (get-in s [:buffers (tab-of s path) :buffer/state]) read-state :text)))
 
 (defn- run-effect
   "Returns the result `r` with BareSpar's effect `fx` done, as the editor's changes and effects.

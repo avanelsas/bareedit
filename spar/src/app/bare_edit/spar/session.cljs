@@ -81,6 +81,28 @@
   [a open file]
   (get-in open [(if (= :document file) (:path a) file) :text]))
 
+(defn line-of
+  "The line of the position `pos` in the text `text`, from 1."
+  [text pos]
+  (let [end (min pos (count text))]
+    (loop [at 0 line 1]
+      (let [nl (.indexOf text "\n" at)]
+        (if (and (<= 0 nl) (< nl end))
+          (recur (inc nl) (inc line))
+          line)))))
+
+(defn suggestion-line
+  "The line, from 1, where the start of the suggestion `s` of the session `a` is now, or `nil`.
+  It is the line in the text of the open files `open`, also for a stale suggestion. For a
+  file in no tab, it is the line in the text the suggestion's call saw."
+  [a open s]
+  (let [path (:suggestion/path s)
+        from (anchors/point-now s (talk/changes-of a path))
+        text (text-in a open path)
+        seen (when-not (= :document path) (get-in (talk/call-of a (:suggestion/call s)) [:call/code path]))]
+    (when from
+      (some-> (or text seen) (line-of from)))))
+
 (defn- watch-opened
   "Returns the session `a` watching the code files with suggestions that `open` now holds.
   What differs from the text their call saw is a change by the disk. A suggestion whose

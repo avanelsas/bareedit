@@ -156,9 +156,10 @@
 
 (defn suggestion-view
   "The line of the suggestion `s` in the session `a`, with its change under it.
-  Long text is folded unless `unfolded?`. An experiment shows what it finds out, and its
-  code only in the [[experiment-dialog]]."
-  [a {:suggestion/keys [id op section path find text why principle] :as s} unfolded?]
+  Its place links to it and, in a file, names its line in the text of the open files
+  `open`. Long text is folded unless `unfolded?`. An experiment shows what it finds out,
+  and its code only in the [[experiment-dialog]]."
+  [a open {:suggestion/keys [id op section path find text why principle] :as s} unfolded?]
   (let [status (:status (talk/suggestion-status a s))
         [old old-cut?] (when (#{:replace :delete} op) (folded-text "old" find unfolded?))
         [new new-cut?] (when (#{:add :replace} op) (folded-text "new" text unfolded?))]
@@ -166,7 +167,9 @@
      [:div {:class "suggestion-head"}
       [:span {:class "id" :title "Show it in the document" :on-click [:spar/goto id]}
        (str "#" id)]
-      [:span (str (op-words op) " " (or section path))]
+      [:span (str (op-words op) " ")
+       [:span {:class "place" :title "Show where it is" :on-click [:spar/goto id]}
+        (or section (str path (some->> (session/suggestion-line a open s) (str ":"))))]]
       (when principle [:span {:class "principle"} principle])
       [:span {:class "fill"}]
       [:span {:class "answer"} (or (when (talk/blind-spot? s) (blind-spot-words status))
@@ -292,8 +295,9 @@
 
 (defn points-view
   "The view of the points row `r` of the session `a`: its header, its points, and its answers.
-  `unfolded` are the pane's open folds, and `highlight` colours the points' text."
-  [a unfolded highlight {:keys [ids checks principles running? stopped? latest?] :as r}]
+  `open` are the open files, `unfolded` the pane's open folds, and `highlight` colours the
+  points' text."
+  [a open unfolded highlight {:keys [ids checks principles running? stopped? latest?] :as r}]
   (let [[title count-words] (points-head r)
         by-id (into {} (map (juxt :suggestion/id identity)) (:suggestions a))
         pending (filter #(= :pending (:status (talk/suggestion-status a (by-id %)))) ids)]
@@ -305,7 +309,7 @@
        [:div {:class "point"}
         [:div {:class "move"} (str/upper-case (str (:suggestion/why s)))]
         (markdown-view highlight :div "text" (str (:suggestion/point s)))
-        (suggestion-view a s (contains? unfolded id))])
+        (suggestion-view a open s (contains? unfolded id))])
      (cond
        running? (waiting-view (:recipe r))
        stopped? [:div {:class "muted"} "(stopped)"])
@@ -355,8 +359,8 @@
 
 (defn- row-view
   "The view of the transcript row `r` of the session `a`, with the pane's `unfolded` folds.
-  `highlight` colours its text."
-  [a unfolded highlight {:keys [row] :as r}]
+  `open` are the open files, and `highlight` colours its text."
+  [a open unfolded highlight {:keys [row] :as r}]
   (case row
     :said  [:div {:class "said"} [:span {:class "prompt"} "> "] (:text r)]
     :reply (if (and (:streaming? r) (nil? (:move r)) (= "" (:text r)))
@@ -371,7 +375,7 @@
                 [:div {:class "follows"} "suggestion follows …"])
               (for [id (:suggestions r)
                     :let [s (talk/suggestion a id)]]
-                (suggestion-view a s (contains? unfolded id)))])
+                (suggestion-view a open s (contains? unfolded id)))])
     :note  (let [n (:note r)]
              [:div {:class (str "note " (name (notes/tone n)))}
               (when (= :accepted (:kind n)) "✓ ")
@@ -394,7 +398,7 @@
                 (lenses-view (:lens n)))
               (when (= :principles (:kind n))
                 (principles-view (:stage n)))])
-    :points (points-view a unfolded highlight r)
+    :points (points-view a open unfolded highlight r)
     :cut   [:div {:class "cut"} "Turns above this line are no longer sent to the LLM."]))
 
 (def max-rows
@@ -478,15 +482,15 @@
 (defn pane-view
   "The pane for BareSpar's value: the transcript, what it waits for, and the input box.
   Above them is the [[progress]] of the document. It reads the `:session` and the
-  `:pane`'s `:draft` and `:unfolded`. `document` is the text of the session's document
-  as the editor holds it, or `nil`. `highlight` takes a text and a language and gives
-  `[piece class]` pairs."
-  [{a :session {:keys [draft unfolded]} :pane} document highlight]
-  (let [waiting (awaiting a)]
+  `:pane`'s `:draft` and `:unfolded`. `open` are the open files as the editor holds them,
+  `{path {:text}}`. `highlight` takes a text and a language and gives `[piece class]` pairs."
+  [{a :session {:keys [draft unfolded]} :pane} open highlight]
+  (let [waiting (awaiting a)
+        document (when a (session/text-in a open :document))]
     [:div {:class "spar"}
      [:div {:class "slot"} (some-> (progress a document) progress-view)]
      [:div {:class transcript-class}
-      (for [r (transcript a)] (row-view a (or unfolded #{}) highlight r))
+      (for [r (transcript a)] (row-view a open (or unfolded #{}) highlight r))
       (when-let [queued (seq (:queued a))]
         [:div {:class "said queued"} [:span {:class "prompt"} "> "] (talk/messages-text queued)
          [:span {:class "muted"} "  sends when the reply ends"]])]
