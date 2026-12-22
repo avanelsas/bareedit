@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="716" viewBox="0 0 1200 716" role="img" aria-label="BareEdit's architecture. In the browser, keys and clicks become events that go through app/dispatch! into the pure steps/step, which returns a new state and effects. The state is drawn by page.cljs and render.cljs; effects run in app/run-effect!, which sends requests over the WebSocket to server.clj. The server answers through files, nrepl and config, and BareSpar's server half calls a model API. BareSpar has its own pure step in the browser, reached through spar_host.">
+    <style>
+.zone{fill:#161c27} .wire{fill:#132a40}
+.bx{fill:#0f121a;stroke:#2f3a4b;stroke-width:1.2}
+.core{fill:#132a40;stroke:#79bde8;stroke-width:2}
+.sz{fill:#211a33;stroke:#b99cf0;stroke-width:1.2;stroke-dasharray:6 4}
+.sc{fill:#0f121a;stroke:#b99cf0;stroke-width:2}
+.ext{fill:none;stroke:#9aa5b5;stroke-width:1.2;stroke-dasharray:4 3}
+.ar{fill:none;stroke:#9aa5b5;stroke-width:1.4}
+text{fill:#e7ecf3}
+.t{font:700 15px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace} .n{font:700 13.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace} .nb{font:700 16px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace}
+.d{font:12px Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#9aa5b5} .l{font:500 11.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;fill:#9aa5b5}
+.sp{fill:#b99cf0}
+</style>
+<rect width="1200" height="716" fill="#0f121a"/>
+    <defs>
+     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9aa5b5"/></marker>
+    </defs>
+    <rect class="zone" x="16" y="16" width="744" height="600" rx="14"/>
+    <text class="t" x="36" y="48">Browser</text><text class="d" x="112" y="48">ClojureScript · src/app</text>
+    <rect class="wire" x="776" y="16" width="80" height="600" rx="14"/>
+    <text class="n" x="816" y="330" text-anchor="middle" transform="rotate(-90 816 330)">WebSocket · EDN messages · protocol.cljc</text>
+    <rect class="zone" x="872" y="16" width="312" height="600" rx="14"/>
+    <text class="t" x="892" y="48">Server</text><text class="d" x="958" y="48">Babashka · src/server</text>
+    <rect class="bx" x="36" y="76" width="110" height="56" rx="8"/>
+    <text class="n" x="91" y="99" text-anchor="middle">You</text><text class="d" x="91" y="118" text-anchor="middle">keys, clicks</text>
+    <rect class="bx" x="200" y="76" width="150" height="56" rx="8"/>
+    <text class="n" x="275" y="99" text-anchor="middle">keys · handlers</text><text class="d" x="275" y="118" text-anchor="middle">DOM event → event</text>
+    <rect class="bx" x="404" y="76" width="150" height="56" rx="8"/>
+    <text class="n" x="479" y="99" text-anchor="middle">app/dispatch!</text><text class="d" x="479" y="118" text-anchor="middle">the one way in</text>
+    <rect class="bx" x="608" y="76" width="132" height="56" rx="8"/>
+    <text class="n" x="674" y="99" text-anchor="middle">editor.cljs</text><text class="d" x="674" y="118" text-anchor="middle">CodeMirror 6</text>
+
+    <path class="ar" d="M146 104 H196" marker-end="url(#a)"/><text class="l" x="173" y="68" text-anchor="middle">press</text>
+    <path class="ar" d="M350 104 H400" marker-end="url(#a)"/><text class="l" x="377" y="68" text-anchor="middle">[:command …]</text>
+    <path class="ar" d="M554 94 H604" marker-end="url(#a)"/><text class="l" x="581" y="68" text-anchor="middle">sync-view!</text>
+    <path class="ar" d="M608 116 H558" marker-end="url(#a)"/><text class="l" x="581" y="150" text-anchor="middle">[:editor-state]</text>
+    <path class="ar" d="M479 132 V186" marker-end="url(#a)"/><text class="l" x="487" y="166">event</text>
+    <rect class="core" x="230" y="190" width="350" height="72" rx="10"/>
+    <text class="nb" x="405" y="220" text-anchor="middle">steps.cljs · step</text>
+    <text class="d" x="405" y="244" text-anchor="middle">pure: {:state :fx} + event → {:state :fx}</text>
+
+    <path class="ar" d="M776 226 H584" marker-end="url(#a)"/><text class="l" x="680" y="218" text-anchor="middle">[:message reply]</text>
+    <path class="ar" d="M300 262 V286 H111 V306" marker-end="url(#a)"/><text class="l" x="205" y="281" text-anchor="middle">new state</text>
+    <path class="ar" d="M520 262 V286 H673 V306" marker-end="url(#a)"/><text class="l" x="600" y="281" text-anchor="middle">effects</text>
+    <rect class="bx" x="36" y="310" width="150" height="56" rx="8"/>
+    <text class="n" x="111" y="333" text-anchor="middle">state atom</text><text class="d" x="111" y="352" text-anchor="middle">one value</text>
+    <rect class="bx" x="236" y="310" width="150" height="56" rx="8"/>
+    <text class="n" x="311" y="333" text-anchor="middle">page.cljs</text><text class="d" x="311" y="352" text-anchor="middle">hiccup = f(state)</text>
+    <rect class="bx" x="436" y="310" width="130" height="56" rx="8"/>
+    <text class="n" x="501" y="333" text-anchor="middle">render.cljs</text><text class="d" x="501" y="352" text-anchor="middle">patches the DOM</text>
+    <rect class="bx" x="606" y="310" width="134" height="56" rx="8"/>
+    <text class="n" x="673" y="333" text-anchor="middle">run-effect!</text><text class="d" x="673" y="352" text-anchor="middle">app.cljs</text>
+    <path class="ar" d="M186 338 H232" marker-end="url(#a)"/><text class="l" x="209" y="384" text-anchor="middle">watch</text>
+    <path class="ar" d="M386 338 H432" marker-end="url(#a)"/><text class="l" x="409" y="384" text-anchor="middle">hiccup</text>
+    <path class="ar" d="M740 338 H772" marker-end="url(#a)"/><text class="l" x="756" y="384" text-anchor="middle">[:send]</text>
+    <rect class="sz" x="36" y="430" width="704" height="170" rx="10"/>
+    <text class="n sp" x="52" y="456">BareSpar</text><text class="d" x="126" y="456">spar/src/app · the assistants · never requires editor code</text>
+    <path class="ar" d="M230 240 H26 V520 H52" marker-end="url(#a)"/><text class="l" x="40" y="412">spar/* events</text>
+    <path class="ar" d="M311 366 V410 H641 V486" marker-end="url(#a)"/><text class="l" x="476" y="404" text-anchor="middle">pane-view</text>
+    <rect class="bx" x="56" y="490" width="190" height="60" rx="8"/>
+    <text class="n" x="151" y="514" text-anchor="middle">spar_host.cljs</text><text class="d" x="151" y="534" text-anchor="middle">the seam: view in, edits out</text>
+    <rect class="sc" x="300" y="490" width="200" height="60" rx="8"/>
+    <text class="n" x="400" y="514" text-anchor="middle">spar/steps.cljs</text><text class="d" x="400" y="534" text-anchor="middle">pure step of {:spar :view :fx}</text>
+    <rect class="bx" x="556" y="490" width="170" height="60" rx="8"/>
+    <text class="n" x="641" y="514" text-anchor="middle">spar/pane.cljs</text><text class="d" x="641" y="534" text-anchor="middle">pane = f(spar value)</text>
+    <path class="ar" d="M246 506 H296" marker-end="url(#a)"/><text class="l" x="271" y="482" text-anchor="middle">event</text>
+    <path class="ar" d="M300 534 H250" marker-end="url(#a)"/><text class="l" x="273" y="572" text-anchor="middle">effects</text>
+    <path class="ar" d="M860 98 H888" marker-end="url(#a)"/>
+    <path class="ar" d="M892 120 H864" marker-end="url(#a)"/>
+    <rect class="core" x="892" y="76" width="276" height="56" rx="8"/>
+    <text class="n" x="1030" y="99" text-anchor="middle">server.clj · handle</text><text class="d" x="1030" y="118" text-anchor="middle">one method per :op, replies with data</text>
+    <path class="ar" d="M912 132 V408"/>
+
+    <path class="ar" d="M912 172 H926" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="152" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="169" text-anchor="middle">files.clj</text><text class="d" x="1000" y="184" text-anchor="middle">read, save, rename</text>
+    <path class="ar" d="M1070 172 H1086" marker-end="url(#a)"/>
+    <rect class="ext" x="1090" y="152" width="82" height="40" rx="7"/><text class="n" x="1131" y="177" text-anchor="middle">Disk</text>
+
+    <path class="ar" d="M912 228 H926" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="208" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="225" text-anchor="middle">nrepl · repl</text><text class="d" x="1000" y="240" text-anchor="middle">evaluate, complete</text>
+    <path class="ar" d="M1070 228 H1086" marker-end="url(#a)"/>
+    <rect class="ext" x="1090" y="208" width="82" height="40" rx="7"/><text class="n" x="1131" y="233" text-anchor="middle">nREPL</text>
+
+    <path class="ar" d="M912 284 H926" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="264" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="281" text-anchor="middle">config.clj</text><text class="d" x="1000" y="296" text-anchor="middle">settings, checked</text>
+    <path class="ar" d="M1070 284 H1086" marker-end="url(#a)"/>
+    <rect class="ext" x="1090" y="264" width="82" height="40" rx="7"/><text class="n" x="1131" y="289" text-anchor="middle">EDN file</text>
+
+    <rect class="sz" x="886" y="340" width="292" height="264" rx="10"/>
+    <text class="n sp" x="900" y="364">BareSpar</text><text class="d" x="974" y="364">spar/src/server</text>
+    <path class="ar" d="M912 408 H926" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="388" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="405" text-anchor="middle">spar/server.clj</text><text class="d" x="1000" y="420" text-anchor="middle">:spar/* ops</text>
+    <path class="ar" d="M1000 428 V436" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="440" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="457" text-anchor="middle">request · context</text><text class="d" x="1000" y="472" text-anchor="middle">recipe + files</text>
+    <path class="ar" d="M1000 480 V488" marker-end="url(#a)"/>
+    <rect class="bx" x="930" y="492" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="509" text-anchor="middle">transport</text><text class="d" x="1000" y="524" text-anchor="middle">anthropic · openai</text>
+    <path class="ar" d="M1070 512 H1086" marker-end="url(#a)"/>
+    <rect class="ext" x="1090" y="492" width="82" height="40" rx="7"/><text class="n" x="1131" y="517" text-anchor="middle">Model API</text>
+    <path class="ar" d="M1131 532 V564 H1074" marker-end="url(#a)"/><text class="l" x="1138" y="552">stream</text>
+    <rect class="bx" x="930" y="544" width="140" height="40" rx="7"/>
+    <text class="n" x="1000" y="561" text-anchor="middle">stream · json</text><text class="d" x="1000" y="576" text-anchor="middle">reply → events</text>
+    <rect class="wire" x="16" y="632" width="1168" height="68" rx="14"/>
+    <text class="n" x="36" y="660">Shared .cljc, runs on both sides</text>
+    <text class="d" x="36" y="684">src/shared: protocol · search · folders, and spar/src/shared: talk, anchors, documents, json, notes, plan, threads, …</text>
+   </svg>
