@@ -65,6 +65,29 @@
       (is (= 1000 (:max_completion_tokens body)))
       (is (not (contains? body :max_tokens))))))
 
+(deftest the-body-for-deepseek
+  (let [a (:deepseek adapters/by-name)
+        body ((:body a) a request)
+        system (:content (first (:messages body)))]
+    (testing "it goes to DeepSeek's address"
+      (is (= "https://api.deepseek.com/chat/completions" (:url a))))
+    (testing "the reply is any JSON object, since the API holds no reply to a schema"
+      (is (= {:type "json_object"} (:response_format body))))
+    (testing "the schema, as JSON, ends the system prompt instead"
+      (is (str/starts-with? system "Be brief.\n\nAnswer in JSON.\n\n"))
+      (is (str/ends-with? system (openai/schema-text {:type "object"})))
+      (is (str/ends-with? system "{\"type\":\"object\"}")))
+    (testing "the last turn ends with the reminder to reply in that JSON, and no other turn does"
+      (is (str/ends-with? (:content (last (:messages body))) (str "\n\n" openai/reply-reminder)))
+      (is (= 1 (count (filter #(str/includes? (:content %) openai/reply-reminder) (:messages body))))))
+    (testing "the openai adapter adds no reminder"
+      (let [o (:openai adapters/by-name)]
+        (is (not-any? #(str/includes? (:content %) openai/reply-reminder) (:messages ((:body o) o request))))))
+    (testing "the turns, the stream and the most tokens are as for any server of the API"
+      (is (= 4 (count (:messages body))))
+      (is (= {:include_usage true} (:stream_options body)))
+      (is (= 1000 (:max_tokens body))))))
+
 (deftest a-stream-as-pieces
   (let [ps (pieces events)]
     (testing "each chunk names the model"

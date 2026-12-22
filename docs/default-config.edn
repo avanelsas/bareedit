@@ -46,7 +46,7 @@
  ;; plans and code. Its calls go to the entry of the providers that :provider names,
  ;; so changing it switches the model. Each entry names its :adapter, the way its API
  ;; is spoken to, and its :model. The adapter :anthropic is supported. Those for the
- ;; Chat Completions API are experimental: :openai, :openrouter, :ollama
+ ;; Chat Completions API are experimental: :openai, :openrouter, :deepseek, :ollama
  ;; and :lm-studio, and also :openai-compatible, which needs its own :url. The key is
  ;; read from the environment variable that :key-env names, never from this file, and
  ;; an entry without :key-env sends no key. An entry may also set :url, :max-output,
@@ -61,6 +61,7 @@
  ;; million tokens, by model, for the cost line, and the ones you set are added to
  ;; these. The files in :never-send are never sent to the model: each is a pattern
  ;; matched against a file's name, where * stands for any characters.
+
  ;; Cost and quality. Each kind of call has its own model and effort. In an entry, :by-role
  ;; sets a :model and :options for a role in every assistant: the chat :talk, the reviews :review
  ;; and :review-changes, :exit-check, the spec's :skeleton, :blind-spots, or :what-next,
@@ -90,6 +91,25 @@
  ;; leaves out the share :talk-drop of its oldest turns. The cache keeps a chat for an
  ;; hour, so a pause between messages costs nothing extra. Set :cache-ttl to "5m" only
  ;; when you answer within minutes.
+
+ ;; The default entry for Claude, as BareEdit ships it. It stays in BareEdit even when
+ ;; this file leaves it out, so setting :provider back to "anthropic" is enough to use it
+ ;; again. This copy is for when you have changed the entry and want it back: replace
+ ;; yours with it and take off all its ;; marks.
+ ;; ;; "anthropic" {:adapter      :anthropic
+ ;; ;;              :model        "claude-opus-5-5"
+ ;; ;;              :key-env      "ANTHROPIC_API_KEY"
+ ;; ;;              :options      {:effort "high", :cache-ttl "1h"}
+ ;; ;;              :by-role      {:talk        {:options {:effort "medium"}}
+ ;; ;;                             :skeleton    {:model "claude-sonnet-5-5", :options {:effort "medium"}}
+ ;; ;;                             :what-next   {:model "claude-sonnet-5-5", :options {:effort "medium"}}
+ ;; ;;                             :exit-check  {:model "claude-sonnet-5-5", :options {:effort "low"}}
+ ;; ;;                             :blind-spots {:model "claude-sonnet-5-5"}}
+ ;; ;;              :by-assistant {:coding {:talk {:model "claude-sonnet-5-5"}}}
+ ;; ;;              :prices       {"claude-opus-5-5"   {:input 4, :output 20, :cache-read 0.2, :cache-write 5, :cache-write-1h 8}
+ ;; ;;                             "claude-sonnet-5-5" {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5, :cache-write-1h 4}
+ ;; ;;                             "claude-haiku-5-5"  {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125, :cache-write-1h 0.2}}}
+
  ;; An example for OpenAI, tried on each kind of call but not measured for quality: the
  ;; same choices on OpenAI's models, gpt-6.3-astra where Opus answers and gpt-6.2-sol
  ;; where Sonnet does. Astra costs about twice as much as Opus. To use it, copy the entry
@@ -99,16 +119,46 @@
  ;; ;;           :model        "gpt-6.3-astra"
  ;; ;;           :key-env      "OPENAI_API_KEY"
  ;; ;;           :options      {:reasoning_effort "high"}
- ;; ;;           :by-role      {:talk {:options {:reasoning_effort "medium"}}, :skeleton {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}, :what-next {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}, :exit-check {:model "gpt-6.2-sol", :options {:reasoning_effort "low"}}, :blind-spots {:model "gpt-6.2-sol"}}
+ ;; ;;           :by-role      {:talk        {:options {:reasoning_effort "medium"}}
+ ;; ;;                          :skeleton    {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}
+ ;; ;;                          :what-next   {:model "gpt-6.2-sol", :options {:reasoning_effort "medium"}}
+ ;; ;;                          :exit-check  {:model "gpt-6.2-sol", :options {:reasoning_effort "low"}}
+ ;; ;;                          :blind-spots {:model "gpt-6.2-sol"}}
  ;; ;;           :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
- ;; ;;           :prices       {"gpt-6.3-astra" {:input 8, :output 40, :cache-read 0.4, :cache-write 10}, "gpt-6.2-sol" {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5}, "gpt-6-luna" {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125}}}
+ ;; ;;           :prices       {"gpt-6.3-astra" {:input 8, :output 40, :cache-read 0.4, :cache-write 10}
+ ;; ;;                          "gpt-6.2-sol"   {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5}
+ ;; ;;                          "gpt-6-luna"    {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125}}}
+
+ ;; An example for DeepSeek, tried on each kind of call: deepseek-v4-pro for the chats,
+ ;; the skeleton and the reviews, and deepseek-flash for blind spots, the exit check and
+ ;; what next. Flash runs with thinking off, at the effort none: with thinking on, it
+ ;; often sends a blank reply, which the pane shows as one that could not be used. A
+ ;; review on Pro takes a few minutes. The prices are the peak ones; off-peak, they are
+ ;; half. To use it, copy the entry next to the "anthropic" one, take off all its ;;
+ ;; marks, and set :provider to "deepseek". The efforts are none, low, high and max.
+ ;; ;; "deepseek" {:adapter      :deepseek
+ ;; ;;             :model        "deepseek-v4-pro"
+ ;; ;;             :key-env      "DEEPSEEK_API_KEY"
+ ;; ;;             :options      {:reasoning_effort "high"}
+ ;; ;;             :by-role      {:blind-spots {:model "deepseek-flash", :options {:reasoning_effort "none"}}
+ ;; ;;                            :exit-check  {:model "deepseek-flash", :options {:reasoning_effort "none"}}
+ ;; ;;                            :what-next   {:model "deepseek-flash", :options {:reasoning_effort "none"}}}
+ ;; ;;             :prices       {"deepseek-v4-pro" {:input 1.32, :output 3.96, :cache-read 0.044}
+ ;; ;;                            "deepseek-flash"  {:input 0.3, :output 1.2, :cache-read 0.006}}}
+
  ;; :spar {:provider   "anthropic"
  ;;        :providers  {"anthropic" {:adapter      :anthropic
  ;;                                  :model        "claude-opus-5-5"
  ;;                                  :key-env      "ANTHROPIC_API_KEY"
  ;;                                  :options      {:effort "high", :cache-ttl "1h"}
- ;;                                  :by-role      {:talk {:options {:effort "medium"}}, :skeleton {:model "claude-sonnet-5-5", :options {:effort "medium"}}, :what-next {:model "claude-sonnet-5-5", :options {:effort "medium"}}, :exit-check {:model "claude-sonnet-5-5", :options {:effort "low"}}, :blind-spots {:model "claude-sonnet-5-5"}}
+ ;;                                  :by-role      {:talk        {:options {:effort "medium"}}
+ ;;                                                 :skeleton    {:model "claude-sonnet-5-5", :options {:effort "medium"}}
+ ;;                                                 :what-next   {:model "claude-sonnet-5-5", :options {:effort "medium"}}
+ ;;                                                 :exit-check  {:model "claude-sonnet-5-5", :options {:effort "low"}}
+ ;;                                                 :blind-spots {:model "claude-sonnet-5-5"}}
  ;;                                  :by-assistant {:coding {:talk {:model "claude-sonnet-5-5"}}}
- ;;                                  :prices       {"claude-opus-5-5" {:input 4, :output 20, :cache-read 0.2, :cache-write 5, :cache-write-1h 8}, "claude-sonnet-5-5" {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5, :cache-write-1h 4}, "claude-haiku-5-5" {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125, :cache-write-1h 0.2}}}}
+ ;;                                  :prices       {"claude-opus-5-5"   {:input 4, :output 20, :cache-read 0.2, :cache-write 5, :cache-write-1h 8}
+ ;;                                                 "claude-sonnet-5-5" {:input 2, :output 10, :cache-read 0.1, :cache-write 2.5, :cache-write-1h 4}
+ ;;                                                 "claude-haiku-5-5"  {:input 0.1, :output 0.5, :cache-read 0.01, :cache-write 0.125, :cache-write-1h 0.2}}}}
  ;;        :never-send [".env" ".env.*" "*.pem" "*.key" "*credentials*" "*secret*" "id_rsa*" "id_ed25519*" "id_ecdsa*" "id_dsa*" "*.p12" "*.pfx" "*.jks" "*.keystore" ".netrc" ".npmrc" ".pgpass" "*.kdbx"]}
 }

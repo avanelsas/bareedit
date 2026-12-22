@@ -75,7 +75,7 @@ BareSpar is BareEdit's sparring partner. It tests your work against the design p
 
 Start and end each one from the command palette. A change the model proposes shows in the file as a suggestion, and nothing is written until you type `yes`.
 
-The assistants use Anthropic's API by default, with your own key. Set it in `ANTHROPIC_API_KEY` in the shell you start `bareedit` from. OpenAI, OpenRouter, Ollama, LM Studio and any server of the Chat Completions API work too, and are experimental. The key is never written to a file or sent to the browser. The pane shows what each session costs.
+The assistants use Anthropic's API by default, with your own key. Set it in `ANTHROPIC_API_KEY` in the shell you start `bareedit` from. OpenAI, OpenRouter, DeepSeek, Ollama, LM Studio and any server of the Chat Completions API work too, and are experimental. The key is never written to a file or sent to the browser. The pane shows what each session costs.
 
 How to use them, what you can type and what is sent are in [docs/usage.md](docs/usage.md#barespar-the-assistants).
 
