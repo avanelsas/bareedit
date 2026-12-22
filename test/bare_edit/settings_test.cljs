@@ -8,9 +8,11 @@
             [clojure.test :refer [deftest is testing]]))
 
 (defn- uncommented
-  "The text `text` with the comment mark taken off every line that holds a setting."
+  "The text `text` with the comment mark taken off every line that holds a setting.
+  Such a line starts with a keyword, or, inside a map that shows a key on each line, with
+  spaces and then a string key whose value is a map."
   [text]
-  (str/replace text #"(?m)^(\s*);; (\s*:)" "$1$2"))
+  (str/replace text #"(?m)^(\s*);; (\s*:|\s+\"[^\"]*\"\s+\{)" "$1$2"))
 
 (deftest the-default-text
   (let [text (settings/default-text)]

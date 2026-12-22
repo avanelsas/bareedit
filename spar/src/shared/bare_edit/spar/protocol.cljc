@@ -29,22 +29,51 @@
                 ".netrc" ".npmrc" ".pgpass" "*.kdbx"]})
 
 (def example-entries
-  "Provider entries the settings file shows as examples, by name, not used unless copied.
-  The `\"openai\"` entry makes the default Anthropic entry's choices on OpenAI's models,
-  tried but not measured for quality: the flagship where Opus answers and the balanced model where Sonnet does."
-  {"openai" {:adapter      :openai
-             :model        "gpt-6.3-astra"
-             :key-env      "OPENAI_API_KEY"
-             :options      {:reasoning_effort "high"}
-             :by-role      {:talk        {:options {:reasoning_effort "medium"}}
-                            :skeleton    {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
-                            :what-next   {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
-                            :exit-check  {:model "gpt-6.2-sol" :options {:reasoning_effort "low"}}
-                            :blind-spots {:model "gpt-6.2-sol"}}
-             :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
-             :prices       {"gpt-6.3-astra" {:input 8.00 :output 40.00 :cache-read 0.40 :cache-write 10.00}
-                            "gpt-6.2-sol"   {:input 2.00 :output 10.00 :cache-read 0.10 :cache-write 2.50}
-                            "gpt-6-luna"    {:input 0.10 :output 0.50 :cache-read 0.01 :cache-write 0.125}}}})
+  "Provider entries the settings file shows as examples, in order, not used unless copied.
+  Each is `{:example/name :example/about :example/entry}`: the entry's name, the paragraph
+  the file shows above it, and the entry."
+  [{:example/name  "anthropic"
+    :example/about (str "The default entry for Claude, as BareEdit ships it. It stays in BareEdit even when "
+                        "this file leaves it out, so setting :provider back to \"anthropic\" is enough to "
+                        "use it again. This copy is for when you have changed the entry and want it back: "
+                        "replace yours with it and take off all its ;; marks.")
+    :example/entry (get-in default-settings [:providers "anthropic"])}
+   {:example/name  "openai"
+    :example/about (str "An example for OpenAI, tried on each kind of call but not measured for quality: "
+                        "the same choices on OpenAI's models, gpt-6.3-astra where Opus answers and "
+                        "gpt-6.2-sol where Sonnet does. Astra costs about twice as much as Opus. To use it, "
+                        "copy the entry next to the \"anthropic\" one, take off all its ;; marks, and set "
+                        ":provider to \"openai\". The efforts go from low to xhigh.")
+    :example/entry {:adapter      :openai
+                    :model        "gpt-6.3-astra"
+                    :key-env      "OPENAI_API_KEY"
+                    :options      {:reasoning_effort "high"}
+                    :by-role      {:talk        {:options {:reasoning_effort "medium"}}
+                                   :skeleton    {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
+                                   :what-next   {:model "gpt-6.2-sol" :options {:reasoning_effort "medium"}}
+                                   :exit-check  {:model "gpt-6.2-sol" :options {:reasoning_effort "low"}}
+                                   :blind-spots {:model "gpt-6.2-sol"}}
+                    :by-assistant {:coding {:talk {:model "gpt-6.2-sol"}}}
+                    :prices       {"gpt-6.3-astra" {:input 8.00 :output 40.00 :cache-read 0.40 :cache-write 10.00}
+                                   "gpt-6.2-sol"   {:input 2.00 :output 10.00 :cache-read 0.10 :cache-write 2.50}
+                                   "gpt-6-luna"    {:input 0.10 :output 0.50 :cache-read 0.01 :cache-write 0.125}}}}
+   {:example/name  "deepseek"
+    :example/about (str "An example for DeepSeek, tried on each kind of call: deepseek-v4-pro for the chats, "
+                        "the skeleton and the reviews, and deepseek-flash for blind spots, the exit check "
+                        "and what next. Flash runs with thinking off, at the effort none: with thinking on, "
+                        "it often sends a blank reply, which the pane shows as one that could not be used. "
+                        "A review on Pro takes a few minutes. The prices are the peak ones; off-peak, they "
+                        "are half. To use it, copy the entry next to the \"anthropic\" one, take off all its "
+                        ";; marks, and set :provider to \"deepseek\". The efforts are none, low, high and max.")
+    :example/entry {:adapter :deepseek
+                    :model   "deepseek-v4-pro"
+                    :key-env "DEEPSEEK_API_KEY"
+                    :options {:reasoning_effort "high"}
+                    :by-role {:blind-spots {:model "deepseek-flash" :options {:reasoning_effort "none"}}
+                              :exit-check  {:model "deepseek-flash" :options {:reasoning_effort "none"}}
+                              :what-next   {:model "deepseek-flash" :options {:reasoning_effort "none"}}}
+                    :prices  {"deepseek-v4-pro" {:input 1.32 :output 3.96 :cache-read 0.044}
+                              "deepseek-flash"  {:input 0.30 :output 1.20 :cache-read 0.006}}}}])
 
 (defn over
   "The map `top` laid over the map `base`, all the way down.

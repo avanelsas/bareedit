@@ -12,6 +12,16 @@ the command's options and the keys may still change.
 - **A review point names its line.** Each point of a review, and each suggested change to a
   file, shows the file and the line it is on, such as `src/app/core.clj:42`. The line
   follows your edits, and a click on it opens the file there.
+- **DeepSeek as a provider.** A provider entry with `:adapter :deepseek` sends the
+  assistants' calls to DeepSeek's API, with the key in the environment variable its
+  `:key-env` names, such as `"deepseek" {:adapter :deepseek :model "deepseek-v4-pro"
+  :key-env "DEEPSEEK_API_KEY"}`. Like the other Chat Completions providers it is
+  experimental. DeepSeek cannot hold a reply to a schema, so the schema goes in the prompt,
+  and a reply of the wrong shape shows in the pane as one that could not be used. Run
+  `deepseek-flash` with thinking off, at the effort `"none"`, since with thinking on it
+  often sends a blank reply. A new settings file shows a DeepSeek entry as an example,
+  tried on each kind of call, and the default Claude entry too, to go back to after
+  changing it.
 
 ## [0.15.0] - 2026-12-21
 

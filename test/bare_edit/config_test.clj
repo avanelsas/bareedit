@@ -185,9 +185,18 @@
       (is (= [[:invalid [:spar :providers "openai" :options :reasoning_effort]]]
              (map (juxt :problem :path) (problems "max")))))))
 
+(deftest deepseek-efforts
+  (testing "a DeepSeek entry takes none, low, high and max, and refuses medium"
+    (let [problems #(:problems (config/check (pr-str {:spar {:providers {"deepseek" {:adapter :deepseek :model "m"
+                                                                                    :options {:reasoning_effort %}}}}})))]
+      (is (= [] (problems "none")))
+      (is (= [] (problems "max")))
+      (is (= [[:invalid [:spar :providers "deepseek" :options :reasoning_effort]]]
+             (map (juxt :problem :path) (problems "medium")))))))
+
 (deftest the-example-entries
   (testing "each example entry, copied into the settings, holds and is checked without a problem"
-    (doseq [[entry-name entry] sp/example-entries]
+    (doseq [{:example/keys [entry] entry-name :example/name} sp/example-entries]
       (let [{:keys [spar problems]} (config/check (pr-str {:spar {:provider entry-name :providers {entry-name entry}}}))]
         (is (= [] problems) entry-name)
         (is (= entry-name (:provider spar)) entry-name)))))
