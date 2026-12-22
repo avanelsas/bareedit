@@ -46,3 +46,5 @@ Change the files in the order given. The last one is where the test goes.
 - **Entities have qualified keys,** such as `:buffer/path` or `:suggestion/at`. The state, events, effects and messages keep plain keys.
 
 Each namespace's docstring says what it holds, and [development.md](development.md#layout) lists the folders.
+
+[find-dependencies.md](find-dependencies.md) shows one feature on this map: Find dependencies, as it is being built.
