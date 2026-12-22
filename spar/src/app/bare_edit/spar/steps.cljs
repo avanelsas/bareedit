@@ -262,11 +262,6 @@
    :document document
    :pending  (pending-part a)})
 
-(defn line-of
-  "The line of the position `pos` in the text `text`, from 1."
-  [text pos]
-  (inc (count (filter #(= "\n" %) (subs text 0 (min pos (count text)))))))
-
 (defn- scope-in
   "What a question about the range `from` to `to` of the file `path` is about.
   `file` is `{:text :forms}`. It is `{:path :from :to :text :name :lines}`, see
@@ -275,7 +270,7 @@
   (let [{:keys [from to text form]} (scope/scope-of doc forms from to)]
     {:path path :from from :to to :text text
      :name (threads/defined-name form)
-     :lines [(line-of doc from) (line-of doc to)]}))
+     :lines [(session/line-of doc from) (session/line-of doc to)]}))
 
 (defn- buffer-text
   "The text of the file `path` open in the view `v`, or `nil` when it is not open."
@@ -617,7 +612,7 @@
   (let [path (:path (:active v))]
     (when-let [text (buffer-text v path)]
       {:path path :from 0 :to (count text) :text text :name nil
-       :lines [1 (line-of text (count text))]})))
+       :lines [1 (session/line-of text (count text))]})))
 
 (defn- review-code
   "Returns the result `r` with a review of code sent, through a lens, of a scope.
@@ -1467,16 +1462,10 @@
       r)))
 
 (defmethod step :spar/goto [{spar :spar v :view :as r} [_ id]]
-  ;; where its start is now, also for a stale suggestion, as its chip in the file
   (let [a (:session spar)
         sugg (talk/suggestion a id)
-        path (:suggestion/path sugg)
-        from (some-> sugg (anchors/point-now (talk/changes-of a path)))
-        text (session/text-in a (:open v) path)]
+        path (:suggestion/path sugg)]
     (cond
       (nil? sugg)        r
-      (= :document path) (effect r [:open (:path a) (when (and from text) (line-of text from))])
-      (and from text)    (effect r [:open path (line-of text from)])
-      ;; a file in no tab: its line in the text the suggestion's call saw, where it still is
-      :else              (let [seen (get-in (talk/call-of a (:suggestion/call sugg)) [:call/code path])]
-                           (effect r [:open path (if (and seen from) (line-of seen from) 1)])))))
+      (= :document path) (effect r [:open (:path a) (session/suggestion-line a (:open v) sugg)])
+      :else              (effect r [:open path (or (session/suggestion-line a (:open v) sugg) 1)]))))

@@ -4,6 +4,7 @@
             [bare-edit.spar.documents :as documents]
             [bare-edit.spar.drive :as d]
             [bare-edit.spar.scenes :as s :refer [asked]]
+            [bare-edit.spar.session :as session]
             [bare-edit.spar.steps :as steps]
             [bare-edit.spar.talk :as talk]
             [bare-edit.spar.threads :as threads]
@@ -695,3 +696,14 @@
   (testing "with nothing evaluated, send says so"
     (is (= {:kind :nothing-to-send} (d/last-note (d/run (s/coding) [:spar/send "send"]))))))
 
+(deftest the-line-of-a-position
+  (let [text "ab\ncd\n\nef"]
+    (testing "a position counts the line breaks before it, from line 1"
+      (is (= 1 (session/line-of text 0)))
+      (is (= 1 (session/line-of text 2)))
+      (is (= 2 (session/line-of text 3)))
+      (is (= 4 (session/line-of text 7))))
+    (testing "a position past the end is on the last line"
+      (is (= 4 (session/line-of text 99))))
+    (testing "an empty text has one line"
+      (is (= 1 (session/line-of "" 0))))))

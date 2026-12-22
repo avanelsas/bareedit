@@ -147,6 +147,19 @@
         (is (= ["(yes/no)"] (texts line :span "answer")))
         (is (= ["\"Cards.\""] (texts line :div "new")))))))
 
+(deftest where-a-point-in-a-file-is
+  (let [place #(texts (pane/pane-view (:spar %) (get-in % [:view :open]) highlight) :span "place")
+        c (s/reviewed)]
+    (testing "it names its file and the line it is on, and goes to it"
+      (is (= ["src/app/settings.clj:5" "src/app/settings.clj:4"] (place c)))
+      (is (= [[:spar/goto 1] [:spar/goto 2]]
+             (map (comp :on-click second) (with-class (view c) :span "place")))))
+    (testing "the line follows an edit above it"
+      (is (= ["src/app/settings.clj:7" "src/app/settings.clj:6"]
+             (place (d/edited c s/settings-path "(ns app.settings)" "(ns app.settings)\n\n")))))
+    (testing "in a file in no tab, its line in the text its call saw"
+      (is (= ["src/app/settings.clj:5" "src/app/settings.clj:4"] (place (assoc-in c [:view :open] {})))))))
+
 (deftest a-reply-that-could-not-be-used
   (let [c (d/run (s/started) [:spar/send "Hi"])
         req (d/request-of c :spar/call)
@@ -207,7 +220,7 @@
   (let [doc (-> (documents/markdown :exploration)
                 (str/replace "## The problem\n" "## The problem\nCards get lost.\n")
                 (str/replace "## Parked\n" (str "## Parked\n" documents/not-needed "\n")))
-        progress #(first (with-class (pane/pane-view (:spar %1) %2 highlight) :div "progress"))
+        progress #(first (with-class (pane/pane-view (:spar %1) (when %2 {(:path (d/session %1)) {:text %2}}) highlight) :div "progress"))
         sections (texts (progress (replied) doc) :span "section section-filled")]
     (testing "each section shows with its state, and a filled one stands out"
       (is (= ["✓ The problem"] sections))

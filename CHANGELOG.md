@@ -7,6 +7,12 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **A review point names its line.** Each point of a review, and each suggested change to a
+  file, shows the file and the line it is on, such as `src/app/core.clj:42`. The line
+  follows your edits, and a click on it opens the file there.
+
 ## [0.15.0] - 2026-12-21
 
 Open tabs come back after a page reload, and Tab and switching tabs leave a file as it was.
