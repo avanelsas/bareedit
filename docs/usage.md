@@ -226,7 +226,9 @@ Run **Open settings** from the command palette. It opens the settings file, `~/.
 
 - **`:preset`** is the colour theme: `default`, `ocean`, `forest`, `sunset`, `neo-brutalist`, `aurora`, `mono-ai` or `warm-mineral`. Each has light and dark colours, and the system setting picks between them.
 - **`:ui-font-size`** scales the whole interface, keeping each part's size relative to the others. Without it, the browser's default is used, normally 16.
-- **`:font-family`** and **`:font-size`** set the editor and the results column, and do not follow `:ui-font-size`.
+- **`:font-family`** is the font of the code, in the editor, the results column and the assistant's pane.
+- **`:editor-font-size`** is the size of the code in the editor, in pixels, and of the text in the assistant's pane. It does not follow `:ui-font-size`. Earlier versions called it `:font-size`. That name still works, with a warning that asks you to rename it.
+- **`:results-font-size`** is the size of the results column, in pixels, such as a smaller one to fit more on a line. Without it, the results take `:editor-font-size`.
 - **`:ruler`** is the column of the guide line, from 40 to 200, or `false` for none. It is 80 by default. Long lines still wrap at the window's edge.
 - **`:files`** holds `:show`, the folders git ignores whose files the file list, Find and the assistants show anyway, such as `["drafts"]`. A name or path matches wherever it is in the project, at whole folders, so `"drafts"` also shows `blog/drafts`. One that starts with `./` matches only at the root, so `"./drafts"` is only the `drafts` at the top. A `/` at the end changes nothing. Name the folder git ignores itself, not one inside it. Inside a shown folder, the folders tools generate are still skipped: `.git`, `node_modules`, `target`, `.cpcache`, `.shadow-cljs`, `.clj-kondo/.cache`, `.lsp/.cache` and `.calva/output-window`.
 - **`:spar`** holds BareSpar's settings, for every assistant. `:providers` maps a name of your choice to a provider entry, and `:provider` names the entry the calls go to. Change `:provider` and save to switch the model from the next call. An entry holds:

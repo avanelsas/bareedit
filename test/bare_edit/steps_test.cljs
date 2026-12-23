@@ -58,10 +58,10 @@
     (testing "it is asked for on connecting"
       (is (some #{[:send {:op :config :id 2}]} (:fx r))))
     (let [r2 (run s (reply-to (update r :fx #(filterv (fn [[_ req]] (= :config (:op req))) %))
-                              :ok {:config {:preset "ocean" :font-size 14} :spar {:model "m"}
+                              :ok {:config {:preset "ocean" :editor-font-size 14} :spar {:model "m"}
                                    :problems ["one" "two"]}))]
       (testing "the reply is stored, and each problem is a warning toast"
-        (is (= {:preset "ocean" :font-size 14} (get-in r2 [:state :config])))
+        (is (= {:preset "ocean" :editor-font-size 14} (get-in r2 [:state :config])))
         (is (= [[:toast :warning "one"] [:toast :warning "two"]] (:fx r2))))
       (testing "the focus asks again, and the same problems do not show again"
         (let [r3 (run (:state r2) [:focus])

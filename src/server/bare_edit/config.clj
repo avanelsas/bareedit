@@ -25,6 +25,11 @@
   {:keys (zipmap p/syntax-tokens
                  (repeat {:valid? css-value? :must "a CSS colour, such as \"#c678dd\""}))})
 
+(def ^:private font-size
+  "The rule for a font size of code, in pixels."
+  {:valid? #(and (number? %) (pos? %))
+   :must   "a number of pixels, such as 14"})
+
 (def rules
   "What the file may hold, as nested rules keyed like the file.
   `:spar` holds [[bare-edit.spar.config/rules]]. See [[check-map]] for the kinds of rule."
@@ -38,8 +43,9 @@
                                    :must   (str "a column from " min " to " max ", or false for none")})
                   :font-family {:valid? css-value?
                                 :must   "a list of fonts, such as \"Menlo, monospace\""}
-                  :font-size   {:valid? #(and (number? %) (pos? %))
-                                :must   "a number of pixels, such as 14"}
+                  :editor-font-size  font-size
+                  :results-font-size font-size
+                  :font-size   {:renamed :editor-font-size}
                   :syntax      {:keys {:light mode-colours
                                        :dark  mode-colours}}}}
    :files {:keys {:show {:valid? vector?
@@ -66,8 +72,9 @@
 (defn- check-map
   "The check of the map `m` at `path` in the file against `rules`, the rules of its keys.
   Returns `{:value value :problems problems}`: `value` holds what passed, and each other key,
-  value or item is a problem. A rule is a map with `:keys`, or a value rule with `:valid?`
-  and `:must`, and optionally `:each` or `:entries`."
+  value or item is a problem. A rule is a map with `:keys`, a value rule with `:valid?`
+  and `:must`, and optionally `:each` or `:entries`, or `:renamed` with the key's new name.
+  The value of a renamed key counts as the new key's, unless `m` has that one too."
   [rules m path]
   (reduce (fn [acc [k v]]
             (let [p    (conj path k)
@@ -75,6 +82,16 @@
               (cond
                 (nil? rule)
                 (update acc :problems conj {:problem :unknown-key :path p})
+
+                (:renamed rule)
+                (let [to (:renamed rule)]
+                  (if (contains? m to)
+                    (update acc :problems conj {:problem :superseded :path p :by to})
+                    (let [sub (check-map {to (rules to)} {to v} path)]
+                      (-> acc
+                          (update :value merge (:value sub))
+                          (update :problems conj {:problem :renamed :path p :to to})
+                          (update :problems into (:problems sub))))))
 
                 (:keys rule)
                 (if (map? v)
@@ -135,7 +152,7 @@
 
 (defn problem-text
   "The sentence that tells the user about the problem `p`, one of the maps of [[check]]."
-  [{:keys [owner problem path value must] :as p}]
+  [{:keys [owner problem path value must to by] :as p}]
   (if (= :spar owner)
     (spar/problem-text p)
     (case problem
@@ -143,4 +160,6 @@
       :not-a-map   "config.edn must be a map, such as {:theme {:preset \"ocean\"}}, so the defaults are used."
       :unknown-key (str "Ignored the unknown key " (last path)
                         (when (next path) (str " under " (path-text (butlast path)))) " in config.edn.")
+      :renamed     (str (path-text path) " in config.edn is called " to " now. It still works, but rename the key.")
+      :superseded  (str "Ignored " (path-text path) " in config.edn, since its new name " by " is there too.")
       :invalid     (str "Ignored " (path-text path) " " (pr-str value) " in config.edn: it must be " must "."))))

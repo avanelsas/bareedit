@@ -20,9 +20,10 @@
       (is (= {:theme {:preset "default"}} (reader/read-string text))))
     (testing "with the comment marks taken off, it holds every setting with the preset's value"
       (let [theme (:theme (reader/read-string (uncommented text)))]
-        (is (= (assoc (settings/preset-values "default") :preset "default" :ui-font-size 16 :ruler 80) theme))
+        (is (= (assoc (settings/preset-values "default") :preset "default" :ui-font-size 16
+                      :results-font-size 16 :ruler 80) theme))
         (is (= "#ff7b72" (get-in theme [:syntax :dark :keyword])))
-        (is (= 16 (:font-size theme)))))
+        (is (= 16 (:editor-font-size theme)))))
     (testing "with the comment marks taken off, it holds BareSpar's default settings, under :spar"
       (is (= sp/default-settings (:spar (reader/read-string (uncommented text))))))
     (testing "with the comment marks taken off, it shows no folder git ignores"

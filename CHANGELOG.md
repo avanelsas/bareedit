@@ -7,8 +7,16 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Added
+
+- **The results have their own font size.** `:results-font-size` in the settings file sets
+  the results column's size in pixels. Without it, the results are as large as the code.
+
 ### Changed
 
+- **`:font-size` is now `:editor-font-size`.** The name says which part it sets, next to
+  `:ui-font-size` and `:results-font-size`. The old name still works, and a warning
+  asks you to rename it in `config.edn`.
 - **The code gets more room.** The editor starts at about 60% of the window instead of 48%,
   and the file list and the results column start narrower. Drag a divider to change a width.
 
