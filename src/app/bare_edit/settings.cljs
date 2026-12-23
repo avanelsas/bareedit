@@ -29,13 +29,13 @@
 
 (defn preset-values
   "The settings that the built-in preset named `preset` gives, as a settings map.
-  Returns `{:font-family :font-size :syntax {:light :dark}}`, read from BareDOM's own tokens."
+  Returns `{:font-family :editor-font-size :syntax {:light :dark}}`, read from BareDOM's own tokens."
   [preset]
   (let [{:keys [light dark]} (theme/preset-tokens preset)
         colours (fn [tokens] (into {} (for [[k token] colour-tokens] [k (get tokens token)])))]
-    {:font-family (get light theme/tk-font-family-mono)
-     :font-size   (pixels (get light theme/tk-font-size-base))
-     :syntax      {:light (colours light) :dark (colours (merge light dark))}}))
+    {:font-family      (get light theme/tk-font-family-mono)
+     :editor-font-size (pixels (get light theme/tk-font-size-base))
+     :syntax           {:light (colours light) :dark (colours (merge light dark))}}))
 
 (defn- wrapped
   "The printed `items` on lines of at most `width` characters.
@@ -76,7 +76,7 @@
   Only `:preset` is set, and every other setting is a comment with its value."
   ([] (default-text theme/default-preset))
   ([preset]
-   (let [{:keys [font-family font-size syntax]} (preset-values preset)]
+   (let [{:keys [font-family editor-font-size syntax]} (preset-values preset)]
      (str/join
       "\n"
       (concat
@@ -92,7 +92,7 @@
         ""
         (str "  ;; The size of the interface, in pixels, from " (:min p/ui-font-sizes)
              " to " (:max p/ui-font-sizes) ". Without it, the")
-        (str "  ;; browser's default, normally " browser-px ". Code keeps its own :font-size.")
+        (str "  ;; browser's default, normally " browser-px ". Code has its own sizes, below.")
         (str "  ;; :ui-font-size " browser-px)
         ""
         (str "  ;; The column of the guide line in the editor, from " (:min p/ruler-columns)
@@ -101,7 +101,13 @@
         ""
         "  ;; The font of the editor and the results."
         (str "  ;; :font-family " (pr-str font-family))]
-       (when font-size [(str "  ;; :font-size   " font-size)])
+       (when editor-font-size
+         [""
+          "  ;; The font size of the editor, in pixels."
+          (str "  ;; :editor-font-size " editor-font-size)
+          ""
+          "  ;; The font size of the results, in pixels. Without it, :editor-font-size."
+          (str "  ;; :results-font-size " editor-font-size)])
        [""
         "  ;; The colours of code, for light and dark mode."]
        (map #(str "  ;; " %) (colour-lines syntax))

@@ -538,12 +538,23 @@
   (if ui-font-size (str ui-font-size "px") ""))
 
 (defn font-style
-  "The inline style that gives an element the code fonts of the look and feel `config`.
-  It sets `--x-font-family-mono` when `config` names a font, and `--x-font-size-base` to
-  `:font-size` in pixels, or else `medium`."
-  [{:keys [font-family font-size]}]
-  (str (when font-family (str "--x-font-family-mono:" font-family ";"))
-       "--x-font-size-base:" (if font-size (str font-size "px") "medium") ";"))
+  "The inline style that gives an element the code font `family` at `size` pixels.
+  It sets `--x-font-family-mono` unless `family` is `nil`, and `--x-font-size-base`, to
+  `medium` when `size` is `nil`."
+  [family size]
+  (str (when family (str "--x-font-family-mono:" family ";"))
+       "--x-font-size-base:" (if size (str size "px") "medium") ";"))
+
+(defn editor-font-style
+  "The inline style with the editor's font and size in the look and feel `config`."
+  [{:keys [font-family editor-font-size]}]
+  (font-style font-family editor-font-size))
+
+(defn results-font-style
+  "The inline style with the results column's font and size in the look and feel `config`.
+  Without a `:results-font-size` the size is `:editor-font-size`."
+  [{:keys [font-family editor-font-size results-font-size]}]
+  (font-style font-family (or results-font-size editor-font-size)))
 
 (defn ruler-style
   "The inline style that places the editor's guide line for the look and feel `config`.
@@ -570,11 +581,11 @@
   The results column and the assistant pane are always on the page, so the editor never
   moves, and each takes no room while it is closed."
   [{:keys [tabs buffers active paths expanded conn results-open? config spar] :as s} dispatch]
-  (let [active-b   (get buffers active)
-        fonts      (font-style config)
+  (let [active-b     (get buffers active)
+        editor-fonts (editor-font-style config)
         {:keys [bar? open? position]} (pane/layout spar)]
     [:x-theme {:preset (:preset config) :class "app"}
-     [:x-split-pane {:position "22" :class "panes"}
+     [:x-split-pane {:position "20" :class "panes"}
       [:div {:slot "start" :class "files"}
        [:div {:class "bar files-bar"} brand]
        [:div {:class "tree"}
@@ -587,7 +598,7 @@
                   :on-x-tree-toggle (fn [^js e] (dispatch [:expand (vec (.. e -detail -nextExpanded))]))
                   :on-x-tree-select (fn [^js e] (dispatch [:open-file (.. e -detail -id)]))}]]]
       [:x-split-pane {:slot "end" :class (if results-open? "inner" "inner closed")
-                      :position (if results-open? "62" "100") :disabled (not results-open?)}
+                      :position (if results-open? "75" "100") :disabled (not results-open?)}
       [:div {:slot "start" :class "main"}
        ;; the split is always on the page, so the editor never moves; without an open pane
        ;; the pane takes no room
@@ -604,7 +615,7 @@
             (tab-view id (get buffers id) dispatch))]
          ;; hidden while the active file loads, so nothing typed lands in the previous file's text
          [:div {:id "editor" :data-keep true
-                :style (str fonts (ruler-style config) (when (steps/loading? active-b) "display:none"))}]
+                :style (str editor-fonts (ruler-style config) (when (steps/loading? active-b) "display:none"))}]
          ;; render matches children by position, so the message and the find bar come after
          ;; the editor, each in a fixed slot: one that came before would move the editor's
          ;; place, and the editor would be rebuilt
@@ -612,9 +623,9 @@
           (when (empty? tabs)
             [:div {:class "empty"} (if (= conn :closed) "Disconnected. Restart bareedit." "Open a file from the tree.")])]
          [:div {:class "slot"} (find-bar s dispatch)]]
-        [:div {:slot "end" :class "spar-pane" :style fonts} (when open? (pane/pane-view spar (spar-host/open-files s) editor/highlighted))]]
+        [:div {:slot "end" :class "spar-pane" :style editor-fonts} (when open? (pane/pane-view spar (spar-host/open-files s) editor/highlighted))]]
        [:div {:class "slot"} (when bar? (pane/bar-view spar))]]
-      [:div {:slot "end" :class "results-pane" :style fonts} (when results-open? (results-view s dispatch))]]]
+      [:div {:slot "end" :class "results-pane" :style (results-font-style config)} (when results-open? (results-view s dispatch))]]]
      (status-bar s dispatch)
      ;; render matches children by position, so each overlay has a fixed slot and one
      ;; appearing never moves another; the toaster keeps its toasts (:data-keep)

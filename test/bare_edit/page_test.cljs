@@ -204,7 +204,7 @@
 (deftest the-look-and-feel
   (testing "the x-theme picks its own preset until the look and feel arrives"
     (is (nil? (:preset (second (render state (atom [])))))))
-  (let [h (render (assoc state :config {:preset "ocean" :font-family "Menlo, monospace" :font-size 14}) (atom []))]
+  (let [h (render (assoc state :config {:preset "ocean" :font-family "Menlo, monospace" :editor-font-size 14}) (atom []))]
     (testing "then it is the user's"
       (is (= "ocean" (:preset (second h)))))
     (testing "the fonts go on the editor and the results column only, the guide line on the editor"
@@ -214,8 +214,12 @@
                    (elements h :div))))
       (is (nil? (:style (second h)))))
     (testing "a font the file does not name is not set, and code without a size takes the browser's"
-      (is (= "--x-font-size-base:12px;" (page/font-style {:font-size 12})))
-      (is (= "--x-font-size-base:medium;" (page/font-style {}))))))
+      (is (= "--x-font-size-base:12px;" (page/editor-font-style {:editor-font-size 12})))
+      (is (= "--x-font-size-base:medium;" (page/editor-font-style {}))))
+    (testing "the results have their own size, or else the editor's"
+      (is (= "--x-font-size-base:12px;" (page/results-font-style {:editor-font-size 16 :results-font-size 12})))
+      (is (= "--x-font-size-base:16px;" (page/results-font-style {:editor-font-size 16})))
+      (is (= "--x-font-size-base:medium;" (page/results-font-style {}))))))
 
 (deftest the-guide-line
   (is (= "--ruler:80ch;" (page/ruler-style {})))

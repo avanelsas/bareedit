@@ -10,7 +10,7 @@
   :preset "default"
 
   ;; The size of the interface, in pixels, from 12 to 24. Without it, the
-  ;; browser's default, normally 16. Code keeps its own :font-size.
+  ;; browser's default, normally 16. Code has its own sizes, below.
   ;; :ui-font-size 16
 
   ;; The column of the guide line in the editor, from 40 to 200, or false for none.
@@ -18,7 +18,12 @@
 
   ;; The font of the editor and the results.
   ;; :font-family "ui-monospace,'SF Mono',monospace"
-  ;; :font-size   16
+
+  ;; The font size of the editor, in pixels.
+  ;; :editor-font-size 16
+
+  ;; The font size of the results, in pixels. Without it, :editor-font-size.
+  ;; :results-font-size 16
 
   ;; The colours of code, for light and dark mode.
   ;; :syntax {:light {:comment  "#6a737d"

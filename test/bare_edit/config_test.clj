@@ -16,8 +16,9 @@
       (is (= {:config {:preset "default"} :problems []} (theme-check text))))))
 
 (deftest valid-values
-  (is (= {:config {:preset "ocean" :font-family "JetBrains Mono, monospace" :font-size 14} :problems []}
-         (theme-check "{:theme {:preset \"ocean\" :font-family \"JetBrains Mono, monospace\" :font-size 14}}")))
+  (is (= {:config {:preset "ocean" :font-family "JetBrains Mono, monospace" :editor-font-size 14} :problems []}
+         (theme-check "{:theme {:preset \"ocean\" :font-family \"JetBrains Mono, monospace\" :editor-font-size 14}}")))
+  (is (= {:preset "default" :results-font-size 13} (:config (theme-check "{:theme {:results-font-size 13}}"))))
   (is (= {:preset "default" :ui-font-size 18} (:config (theme-check "{:theme {:ui-font-size 18}}")))))
 
 (deftest the-guide-line-has-a-range
@@ -37,16 +38,32 @@
 (deftest wrong-values-fall-back-one-by-one
   (is (= {:config   {:preset "default"}
           :problems [{:problem :unknown-key :path [:theem]}
+                     {:problem :invalid :path [:theme :editor-font-size] :value "14" :must "a number of pixels, such as 14"}
                      {:problem :invalid :path [:theme :font-family] :value "a; b"
                       :must "a list of fonts, such as \"Menlo, monospace\""}
-                     {:problem :invalid :path [:theme :font-size] :value "14" :must "a number of pixels, such as 14"}
                      {:problem :unknown-key :path [:theme :fontsize]}
                      {:problem :invalid :path [:theme :preset] :value "oceen"
                       :must (str "one of \"aurora\", \"default\", \"forest\", \"mono-ai\", \"neo-brutalist\", "
                                  "\"ocean\", \"sunset\", \"warm-mineral\"")}]}
-         (theme-check "{:theme {:preset \"oceen\" :font-family \"a; b\" :font-size \"14\" :fontsize 3} :theem 1}")))
+         (theme-check "{:theme {:preset \"oceen\" :font-family \"a; b\" :editor-font-size \"14\" :fontsize 3} :theem 1}")))
   (testing "a good value stays when another is wrong"
-    (is (= {:preset "forest"} (:config (theme-check "{:theme {:preset \"forest\" :font-size -1}}"))))))
+    (is (= {:preset "forest"} (:config (theme-check "{:theme {:preset \"forest\" :editor-font-size -1}}"))))))
+
+(deftest a-renamed-key-still-works
+  (testing "its value counts as the new key's, and a problem asks to rename it"
+    (is (= {:config   {:preset "ocean" :editor-font-size 14}
+            :problems [{:problem :renamed :path [:theme :font-size] :to :editor-font-size}]}
+           (theme-check "{:theme {:preset \"ocean\" :font-size 14}}"))))
+  (testing "the new key wins when both are there"
+    (is (= {:config   {:preset "default" :editor-font-size 16}
+            :problems [{:problem :superseded :path [:theme :font-size] :by :editor-font-size}]}
+           (theme-check "{:theme {:font-size 14 :editor-font-size 16}}"))))
+  (testing "its value is checked by the new key's rule"
+    (is (= {:config   {:preset "default"}
+            :problems [{:problem :renamed :path [:theme :font-size] :to :editor-font-size}
+                       {:problem :invalid :path [:theme :editor-font-size] :value -1
+                        :must "a number of pixels, such as 14"}]}
+           (theme-check "{:theme {:font-size -1}}")))))
 
 (deftest syntax-colours
   (testing "colours for each mode are kept"
@@ -79,8 +96,12 @@
     "Ignored the unknown key :theem in config.edn."
     {:problem :unknown-key :path [:theme :syntax :dark :strng]}
     "Ignored the unknown key :strng under :theme :syntax :dark in config.edn."
-    {:problem :invalid :path [:theme :font-size] :value "14" :must "a number of pixels, such as 14"}
-    "Ignored :theme :font-size \"14\" in config.edn: it must be a number of pixels, such as 14."))
+    {:problem :renamed :path [:theme :font-size] :to :editor-font-size}
+    ":theme :font-size in config.edn is called :editor-font-size now. It still works, but rename the key."
+    {:problem :superseded :path [:theme :font-size] :by :editor-font-size}
+    "Ignored :theme :font-size in config.edn, since its new name :editor-font-size is there too."
+    {:problem :invalid :path [:theme :editor-font-size] :value "14" :must "a number of pixels, such as 14"}
+    "Ignored :theme :editor-font-size \"14\" in config.edn: it must be a number of pixels, such as 14."))
 
 
 (def ^:private anthropic
