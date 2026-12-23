@@ -7,6 +7,11 @@ the command's options and the keys may still change.
 
 ## [Unreleased]
 
+### Changed
+
+- **The code gets more room.** The editor starts at about 60% of the window instead of 48%,
+  and the file list and the results column start narrower. Drag a divider to change a width.
+
 ## [0.16.0] - 2026-12-22
 
 A review point links to its line, and BareSpar can use DeepSeek.

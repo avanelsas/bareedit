@@ -574,7 +574,7 @@
         fonts      (font-style config)
         {:keys [bar? open? position]} (pane/layout spar)]
     [:x-theme {:preset (:preset config) :class "app"}
-     [:x-split-pane {:position "22" :class "panes"}
+     [:x-split-pane {:position "20" :class "panes"}
       [:div {:slot "start" :class "files"}
        [:div {:class "bar files-bar"} brand]
        [:div {:class "tree"}
@@ -587,7 +587,7 @@
                   :on-x-tree-toggle (fn [^js e] (dispatch [:expand (vec (.. e -detail -nextExpanded))]))
                   :on-x-tree-select (fn [^js e] (dispatch [:open-file (.. e -detail -id)]))}]]]
       [:x-split-pane {:slot "end" :class (if results-open? "inner" "inner closed")
-                      :position (if results-open? "62" "100") :disabled (not results-open?)}
+                      :position (if results-open? "75" "100") :disabled (not results-open?)}
       [:div {:slot "start" :class "main"}
        ;; the split is always on the page, so the editor never moves; without an open pane
        ;; the pane takes no room
